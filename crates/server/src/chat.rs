@@ -283,6 +283,36 @@ pub struct ChatPrefs {
 
 pub const MAX_BODY: usize = 8000;
 
+/// How deep quotes in quotes go in a formatted message. Apps draw every level
+/// inside the one before: a line of thousands of `>` ended the chat in
+/// everyone's app.
+pub const MAX_QUOTES: usize = 8;
+
+/// A formatted message with its quotes no deeper than [`MAX_QUOTES`] (code
+/// blocks stay as they are).
+fn flat_quotes(body: &str) -> String {
+    let mut code = false;
+    let line = |l: &str| {
+        if l.starts_with("```") {
+            code = !code;
+        }
+        if code || !l.starts_with('>') {
+            return l.to_string();
+        }
+        let (mut rest, mut depth) = (l, 0);
+        let mut out = String::with_capacity(l.len());
+        while let Some(r) = rest.strip_prefix('>') {
+            let after = r.strip_prefix(' ').unwrap_or(r);
+            if depth < MAX_QUOTES {
+                out.push_str(&rest[..rest.len() - after.len()]);
+            }
+            (rest, depth) = (after, depth + 1);
+        }
+        out + rest
+    };
+    body.split('\n').map(line).collect::<Vec<_>>().join("\n")
+}
+
 /// What people may do with their own chat messages (Admin Center →
 /// Settings → Meet).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, serde::Deserialize)]
@@ -653,6 +683,7 @@ impl Store {
         if body.len() > MAX_BODY {
             bail!("The message is too long.");
         }
+        let body = &if o.fmt { flat_quotes(body) } else { body.to_string() };
         let t = now();
         let id: i64 = {
             let db = self.db();
@@ -691,6 +722,7 @@ impl Store {
         if text.len() > MAX_BODY {
             bail!("The message is too long.");
         }
+        let text = &if o.fmt { flat_quotes(text) } else { text.to_string() };
         let t = now();
         let (id, fid): (i64, i64) = {
             let db = self.db();
@@ -745,6 +777,11 @@ impl Store {
                 if b.trim().is_empty() || b.len() > MAX_BODY {
                     bail!("The message is empty or too long.");
                 }
+                let formatted = match fmt {
+                    Some(f) => f,
+                    None => self.chat_message(id)?.is_some_and(|m| m.fmt),
+                };
+                let b = &if formatted { flat_quotes(b) } else { b.to_string() };
                 let db = self.db();
                 db.execute("UPDATE chat_messages SET body = ?2, edited = ?3 WHERE id = ?1 AND deleted = 0", params![id, b, now()])?;
                 if let Some(f) = fmt {
@@ -1220,6 +1257,31 @@ mod tests {
         assert!(mentions("Hallo @[Anna Muster](anna@example.com)", "Anna Muster", "anna@example.com"));
         assert!(mentions("@[Alle](everyone) bitte", "Max", "max@example.com"));
         assert!(is_emoji("👍🏽") && is_emoji("🏳️‍🌈") && !is_emoji("ab") && !is_emoji("<b>") && !is_emoji(""));
+    }
+
+    #[test]
+    fn quotes_end_at_a_depth() {
+        assert_eq!(flat_quotes("> a\n>> b\n> > > c\nd > e"), "> a\n>> b\n> > > c\nd > e");
+        assert_eq!(flat_quotes(&(">".repeat(4000) + "tief")), ">".repeat(MAX_QUOTES) + "tief");
+        assert_eq!(flat_quotes(&format!("x\n{}y", "> ".repeat(2000))), format!("x\n{}y", "> ".repeat(MAX_QUOTES)));
+        // Code is kept to the letter.
+        let code = format!("```\n{}\n```", ">".repeat(20));
+        assert_eq!(flat_quotes(&code), code);
+
+        let (s, a) = crate::store::test_store();
+        let anna = s.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let c = s.group_chat("Messe", a.id, &[anna.id]).unwrap();
+        let deep = ">".repeat(5000) + "x";
+        let flat = ">".repeat(MAX_QUOTES) + "x";
+        let m = s.post_chat(c, a.id, &deep, SendOpts { fmt: true, ..Default::default() }).unwrap();
+        assert_eq!(m.body, flat);
+        s.edit_chat_message(m.id, Some(&deep)).unwrap();
+        assert_eq!(s.chat_message(m.id).unwrap().unwrap().body, flat);
+        // Plain text has no quotes.
+        let m = s.post_chat(c, a.id, &deep, SendOpts::default()).unwrap();
+        assert_eq!(m.body, deep);
+        s.edit_chat_message(m.id, Some(&deep)).unwrap();
+        assert_eq!(s.chat_message(m.id).unwrap().unwrap().body, deep);
     }
 
     #[test]

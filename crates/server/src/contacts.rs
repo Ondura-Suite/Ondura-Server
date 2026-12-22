@@ -256,12 +256,12 @@ pub fn parse_vcards(text: &str) -> Vec<Contact> {
                     "CATEGORIES" => c.categories = split_unescaped(&value, ',').into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
                     "PHOTO" => {
                         let v = value.trim();
-                        if let Some(rest) = v.strip_prefix("data:") {
-                            if let Some((_, b64)) = rest.split_once(";base64,") {
-                                c.picture = Some(b64.to_string());
-                            }
-                        } else if params.iter().any(|p| p == "ENCODING=B" || p == "ENCODING=BASE64" || p == "BASE64") {
-                            c.picture = Some(v.to_string());
+                        let b64 = match v.strip_prefix("data:") {
+                            Some(rest) => rest.split_once(";base64,").map(|(_, b)| b),
+                            None => params.iter().any(|p| p == "ENCODING=B" || p == "ENCODING=BASE64" || p == "BASE64").then_some(v),
+                        };
+                        if let Some(b) = b64.and_then(picture_text) {
+                            c.picture = Some(b);
                         }
                     }
                     _ => {}
@@ -270,6 +270,13 @@ pub fn parse_vcards(text: &str) -> Vec<Contact> {
         }
     }
     out
+}
+
+/// The base64 of a contact's photo, or `None` when it is something else: apps
+/// put it into their pages as it is.
+fn picture_text(b64: &str) -> Option<String> {
+    let b: String = b64.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    (!b.is_empty() && b.bytes().all(|c| c.is_ascii_alphanumeric() || b"+/=".contains(&c))).then_some(b)
 }
 
 // ---------------------------------------------------------- contact groups
@@ -380,6 +387,17 @@ mod tests {
         assert_eq!(b.birthday, c.birthday);
         assert_eq!(b.notes, c.notes);
         assert_eq!(b.categories, c.categories);
+    }
+
+    #[test]
+    fn a_photo_is_base64() {
+        let card = |photo: &str| parse_vcards(&format!("BEGIN:VCARD\r\nVERSION:3.0\r\nFN:Anna\r\n{photo}\r\nEND:VCARD\r\n"))[0].picture.clone();
+        assert_eq!(card("PHOTO;ENCODING=b;TYPE=JPEG:/9j/4AAQ\r\n SkZJRg=="), Some("/9j/4AAQSkZJRg==".into()));
+        assert_eq!(card("PHOTO:data:image/png;base64,iVBORw0KGgo="), Some("iVBORw0KGgo=".into()));
+        // Apps show it as it is: nothing that would end the attribute it is in.
+        for bad in ["PHOTO;ENCODING=b:x\" alt=\"y", "PHOTO:data:image/png;base64,a\"><b>x</b>", "PHOTO;ENCODING=b:", "PHOTO:https://example.org/a.png"] {
+            assert_eq!(card(bad), None, "{bad}");
+        }
     }
 
     #[test]

@@ -179,7 +179,13 @@ Content-Security-Policy allows nothing else. So in those pages:
   `http::own_script`, or browsers that say what they fetch it for get `403`.
 
 Values from a document's lines go through `docSafe` when they are read;
-its text is escaped with `esc` where it is shown.
+its text is escaped with `esc` where it is shown. Inside a `style` escaping
+isn't enough, since a `;` starts a further rule: a colour goes in through
+`cssColor`, a font name through `cssFont`, a number as a number
+(`+v || 0`). Colours the server reads from a file are checked to be six hex
+digits (`sheetlook.rs`, `docxfile.rs`, `pptxfile.rs`). Code that draws text of
+others doesn't call itself once per nesting level of that text: a limit
+belongs there (`CHAT_QUOTES`, `chat::MAX_QUOTES`).
 
 ## Documentation
 

@@ -1995,7 +1995,8 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
 .rte-toolbar button { min-width: 30px; height: 30px; padding: 0 7px; border: none; background: none; border-radius: 6px; cursor: pointer; color: var(--text); display: grid; place-items: center; font-size: 14px; }
 .rte-toolbar button:hover { background: var(--surface-hover); }
 .rte-toolbar button svg { width: 16px; height: 16px; }
-.rte { flex: 1; min-height: 220px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; outline: none; background: var(--surface-solid); line-height: 1.5; }
+/* What is written here can come from someone else's draft: it stays inside, wherever its styles put it. */
+.rte { contain: paint; flex: 1; min-height: 220px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; outline: none; background: var(--surface-solid); line-height: 1.5; }
 .rte:focus { border-color: var(--tint); }
 .rte:empty::before { content: attr(data-ph); color: var(--muted); }
 .acfield { position: relative; }
@@ -3467,6 +3468,12 @@ function docSafe(v, key) {
   if (v && typeof v === "object") { for (const k of Object.keys(v)) { const s = docSafe(k); if (s !== k) { delete v[k]; continue; } v[k] = docSafe(v[k], k); } }
   return v;
 }
+// Inside a style escaping isn't enough: a ";" starts a further rule, such as
+// one that lays an element over the whole page or loads a picture from
+// elsewhere. So a colour of a document has to be a colour, and of a font's
+// name only what names are made of is kept.
+const cssColor = (v) => /^(#[0-9a-f]{3,8}|[a-z]{3,20})$/i.test(v || "") ? v : "";
+const cssFont = (v) => String(v || "").replace(/[^\p{L}\p{N} ._+,()@-]/gu, "").slice(0, 100);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmtDate = (s) => s ? new Date(s * 1000).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }) : "";
 // Due dates are days: the time only when one was set (not midnight).
@@ -5153,7 +5160,9 @@ function safeHtml(html) {
   doc.body.querySelectorAll("*").forEach((el) => {
     for (const a of [...el.attributes]) {
       const name = a.name.toLowerCase(), v = a.value.replace(/[\s\u0000-\u001f]/g, "").toLowerCase();
-      if (name.startsWith("on") || name === "srcdoc" || name === "formaction" || name === "xlink:href") el.removeAttribute(a.name);
+      // Names the page knows its own parts by would make it take these for them.
+      if (["id", "name", "slot", "popover", "autofocus", "accesskey", "tabindex", "contenteditable"].includes(name) || name.startsWith("data-") || (name === "class" && v !== "osig")) el.removeAttribute(a.name);
+      else if (name.startsWith("on") || name === "srcdoc" || name === "formaction" || name === "xlink:href") el.removeAttribute(a.name);
       else if (["href", "src", "action", "background", "poster", "data"].includes(name) && /^(javascript|vbscript|data:text|data:application)/.test(v)) el.removeAttribute(a.name);
       else if (name === "style" && /expression|javascript|behavior|binding/.test(v)) el.removeAttribute(a.name);
     }
@@ -7358,7 +7367,7 @@ function openContact(c) {
      <div class="field"><label>${esc(t("notes"))}</label><textarea id="ctNotes" style="min-height:90px">${esc(ct.notes || "")}</textarea></div>`,
     `${c ? `<button class="btn danger" id="ctDel">${esc(t("delete"))}</button>` : ""}<div style="flex:1"></div><button class="btn primary" id="ctSave">${esc(t("save"))}</button>`);
   const drawPic = () => {
-    $("#ctPic").innerHTML = picture ? `<img class="avatar" style="width:56px;height:56px;object-fit:cover" src="data:image/jpeg;base64,${picture}" alt="">` : `<div class="avatar" style="width:56px;height:56px;font-size:20px">${icon("contacts")}</div>`;
+    $("#ctPic").innerHTML = picture ? `<img class="avatar" style="width:56px;height:56px;object-fit:cover" src="data:image/jpeg;base64,${esc(picture)}" alt="">` : `<div class="avatar" style="width:56px;height:56px;font-size:20px">${icon("contacts")}</div>`;
     $("#ctPicRm").style.display = picture ? "" : "none";
   };
   drawPic();
@@ -9792,11 +9801,15 @@ function listSaveView(L, d, st, own) {
   }
   setTimeout(() => $("#lvName").focus(), 0);
 }
-// The rows shown as a CSV file (semicolons for German Excel), with cells
-// that look like formulas made harmless.
+// A cell of a CSV file: what others wrote may look like a formula, which a
+// spreadsheet would run, and is made harmless.
+function csvCell(v) {
+  let s = v == null ? "" : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+  return /[";,\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+// The rows shown as a CSV file (semicolons for German Excel).
 function listCsv(L, cols, items) {
-  const sep = decComma() ? ";" : ",";
-  const cell = (v) => { let s = v == null ? "" : String(v); if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; return /[";,\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
+  const sep = decComma() ? ";" : ",", cell = csvCell;
   const raw = (c, v) => v == null || v === "" ? "" : c.kind === "yesno" ? (v ? t("yes") : t("no")) : c.kind === "number" && decComma() ? String(v).replace(".", ",") : v;
   const lines = [[t("title")].concat(cols.map((c) => c.name), [t("sortModified"), t("modifiedBy")]).map(cell).join(sep)];
   for (const it of items) lines.push([it.title].concat(cols.map((c) => raw(c, it.values[c.id])), [new Date(it.updated * 1000).toISOString().slice(0, 16).replace("T", " "), it.updatedBy]).map(cell).join(sep));
@@ -11491,6 +11504,8 @@ function shEditText(text, keyed) {
 function shStyle(s) {
   const st = {};
   for (const p of (s || "").split(";")) { if (!p) continue; const i = p.indexOf("="); if (i < 0) st[p] = true; else st[p.slice(0, i)] = p.slice(i + 1); }
+  // Another editor wrote this: a colour that is none would end up in the page.
+  for (const k of ["fg", "bg"]) if (k in st && !/^[0-9A-Fa-f]{6}$/.test(st[k])) delete st[k];
   return st;
 }
 // Bordered sides of a style's bd (true: a thin box), in the order t, b, l, r.
@@ -12263,7 +12278,8 @@ async function openSheet(it) {
       for (const a of ranges) for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) { const v = valueAt(s, r, c); all.push(v); if (typeof v === "number") nums.push(v); }
       nums.sort((p, q) => p - q);
       const counts = new Map(); for (const v of all) if (v !== "" && v != null) counts.set(String(v), (counts.get(String(v)) || 0) + 1);
-      list.push({ ranges, rules: f.rules, nums, counts, avg: nums.length ? nums.reduce((p, q) => p + q, 0) / nums.length : 0 });
+      const rules = f.rules.map((r) => ({ ...r, fill: cssColor(r.fill), font: cssColor(r.font), color: cssColor(r.color) || "#638ec6", colors: (r.colors || []).map((c) => cssColor(c) || "#ffffff") }));
+      list.push({ ranges, rules, nums, counts, avg: nums.length ? nums.reduce((p, q) => p + q, 0) / nums.length : 0 });
     }
     S.cfCache = { text: S.text, sid: s.id, list };
     return list;
@@ -12772,7 +12788,7 @@ async function openSheet(it) {
       if (st.b) css.push("font-weight:600"); if (st.i) css.push("font-style:italic");
       if (st.u || st.s) css.push(`text-decoration:${[st.u ? "underline" : "", st.s ? "line-through" : ""].join(" ").trim()}`);
       if (st.fg) css.push(`color:#${st.fg}`); if (st.bg) css.push(`background:#${st.bg}`);
-      if (+st.sz > 0) css.push(`font-size:${Math.round(+st.sz * 4 / 3 * 10) / 10}px`); if (st.fn) css.push(`font-family:'${st.fn.replace(/['"<>]/g, "")}', sans-serif`);
+      if (+st.sz > 0) css.push(`font-size:${Math.round(+st.sz * 4 / 3 * 10) / 10}px`); if (st.fn) css.push(`font-family:'${cssFont(st.fn)}', sans-serif`);
       const cf = S.extras ? cfLook(r, c, v) : null;
       if (cf) { if (cf.fill) css.push(`background:${cf.fill}`); if (cf.font) css.push(`color:${cf.font}`); if (cf.b) css.push("font-weight:600"); if (cf.bar) css.push(`background:linear-gradient(90deg, ${cf.bar}aa ${cf.pct}%, transparent ${cf.pct}%)`); }
       const fa = filterArea(), fbtn = fa && r === fa[0] && c >= fa[1] && c <= fa[3] ? `<span class="shfbtn${S.filters[s.id].show[c] ? " on" : ""}" data-fcol="${c}">▾</span>` : "";
@@ -14390,6 +14406,7 @@ async function openSheet(it) {
 // A chart as SVG: `cats` labels, `series` [{ name, vals, color }].
 function chartPicture(ch, cats, series, w, h) {
   const pal = ["#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47", "#264478", "#9e480e"];
+  series = series.map((s, i) => ({ ...s, color: cssColor(s.color) || pal[i % pal.length] }));
   const n = Math.max(cats.length, ...series.map((s) => s.vals.length), 0);
   const head = ch.title ? 22 : 6, legend = series.length > 1 || ch.kind === "pie" || ch.kind === "doughnut" ? 20 : 4;
   const out = [`<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="shchart" font-family="Calibri, Arial, sans-serif" font-size="11">`, `<rect width="${w}" height="${h}" fill="#fff" stroke="#c8ccd4"/>`];
@@ -14461,7 +14478,7 @@ const TX_LOOK = ["b", "i", "u", "s", "sup", "sub", "fg", "hl", "sz", "f"];
 const txEsc = (s) => String(s).replace(/\\/g, "\\\\").replace(/\t/g, "\\t").replace(/\r/g, "").replace(/\n/g, "\\n");
 const txUnesc = (s) => String(s).replace(/\\(.)/g, (m, c) => c === "t" ? "\t" : c === "n" ? "\n" : c);
 // Looks go into markup as they are (see docSafe); `c` is text (a field's label, an equation) and is escaped where it is shown.
-function txProps(s) { const p = {}; for (const part of String(s || "").split(";")) { if (!part) continue; const i = part.indexOf("="); if (i < 0) p[docSafe(part)] = ""; else { const k = docSafe(part.slice(0, i)); p[k] = k === "c" ? part.slice(i + 1) : docSafe(part.slice(i + 1)); } } return p; }
+function txProps(s) { const p = {}; for (const part of String(s || "").split(";")) { if (!part) continue; const i = part.indexOf("="); if (i < 0) p[docSafe(part)] = ""; else { const k = docSafe(part.slice(0, i)), v = part.slice(i + 1); if (["fg", "hl", "bg"].includes(k) && !/^[0-9A-Fa-f]{6}$/.test(v)) continue; p[k] = k === "c" ? v : docSafe(v); } } return p; }
 function txPropsText(p, order) {
   const out = [];
   for (const k of order) if (k in p && p[k] != null) out.push(p[k] === "" ? k : k + "=" + p[k]);
@@ -14665,7 +14682,7 @@ async function openText(it) {
     if (has("b")) css.push("font-weight:700"); if (has("i")) css.push("font-style:italic");
     const deco = [has("u") ? "underline" : "", has("s") ? "line-through" : ""].filter(Boolean).join(" "); if (deco) css.push(`text-decoration:${deco}`);
     if (p.fg) css.push(`color:#${p.fg}`); if (p.hl) css.push(`background:#${p.hl}`);
-    if (p.sz) css.push(`font-size:${(+p.sz / 2)}pt`); if (p.f) css.push(`font-family:'${p.f.replace(/'/g, "")}'`);
+    if (p.sz) css.push(`font-size:${(+p.sz / 2)}pt`); if (p.f) css.push(`font-family:'${cssFont(p.f)}'`);
     if (has("sup")) css.push("vertical-align:super;font-size:70%"); if (has("sub")) css.push("vertical-align:sub;font-size:70%");
     // Tracked changes: inserted underlined in green, deleted struck through in red.
     if (p.rv === "i") css.push("text-decoration:underline;color:#1a7f37"); else if (p.rv === "d") css.push("text-decoration:line-through;color:#c62828");
@@ -14699,7 +14716,7 @@ async function openText(it) {
   function paraHtml(b, mk) {
     const look = styleLook(b), css = [];
     const a = b.props.a || look.a; if (a && a !== "l") css.push(`text-align:${{ c: "center", r: "right", j: "justify" }[a]}`);
-    if (look.sz) css.push(`font-size:${+look.sz / 2}pt`); if (look.f) css.push(`font-family:'${look.f.replace(/'/g, "")}'`);
+    if (look.sz) css.push(`font-size:${+look.sz / 2}pt`); if (look.f) css.push(`font-family:'${cssFont(look.f)}'`);
     if ("b" in look) css.push("font-weight:700"); if ("i" in look) css.push("font-style:italic"); if (look.fg) css.push(`color:#${look.fg}`);
     if (look.bg) css.push(`background:#${look.bg}`);
     const sb = b.props.sb != null ? +b.props.sb : +look.sb || 0, sa = b.props.sa != null ? +b.props.sa : look.sa != null ? +look.sa : 6;
@@ -15055,7 +15072,12 @@ async function openText(it) {
     $("#mmUse").onclick = () => { document.querySelectorAll(".rbmmtbl [data-i]").forEach((c) => { m.use[+c.dataset.i] = c.checked; }); close(); mmState(); };
   }
   const mmRows = () => T.mm ? T.mm.rows.filter((_, i) => T.mm.use[i]) : [];
-  const mmFill = (text, row) => text.replace(/«([^«»]{1,60})»/g, (all, f) => f in row ? row[f] : all);
+  const mmFill = (text, row) => text.replace(/«([^«»]{1,60})»/g, (all, f) => Object.hasOwn(row, f) ? row[f] : all);
+  // Fills the fields in the text below an element: what a record says is text, never markup.
+  function mmFillText(root, row) {
+    const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) { const n = walk.currentNode; if (n.data.includes("«")) n.data = mmFill(n.data, row); }
+  }
   function mmState() {
     const pos = $("#txMmPos"), rows = mmRows();
     if (pos) pos.textContent = T.mm && T.mm.preview && rows.length ? `${T.mm.at + 1} / ${rows.length}` : T.mm ? String(rows.length) : "–";
@@ -15063,9 +15085,7 @@ async function openText(it) {
   }
   // Preview: the fields of the shown record filled in (the page is read only meanwhile).
   function mmApply() {
-    const row = mmRows()[T.mm.at]; if (!row) return;
-    const walk = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
-    while (walk.nextNode()) { const n = walk.currentNode; if (n.data.includes("«")) n.data = mmFill(n.data, row); }
+    const row = mmRows()[T.mm.at]; if (row) mmFillText(page, row);
   }
   function mmPreview(on) {
     if (!T.mm) { toast(t("rbMmFirst"), true); return; }
@@ -15087,9 +15107,9 @@ async function openText(it) {
   // The whole document for one record, as HTML (header, text, notes).
   function mmPageHtml(row) {
     const was = T.mm.preview; T.mm.preview = false; drawDoc();
-    const html = mmFill(page.innerHTML.replace(/[^<>]+(?=<|$)/g, (txt) => txt), row);
+    const copy = page.cloneNode(true); mmFillText(copy, row);
     T.mm.preview = was; drawDoc();
-    return html;
+    return copy.innerHTML;
   }
   // Envelopes and labels: printed through the print view; with a recipient
   // list loaded, «Fields» in the address are filled in for every recipient.
@@ -15141,7 +15161,7 @@ async function openText(it) {
     const rows = mmRows(); if (!rows.length) { toast(t("rbMmNone"), true); return; }
     if (kind === "print") {
       const pg = T.m.page;
-      printParts(info.name, rows.map((r) => `<div class="txpage" style="width:auto;min-height:0;box-shadow:none;padding:0;break-after:page;font-family:${page.style.fontFamily};font-size:${page.style.fontSize}">${mmPageHtml(r)}</div>`).join(""),
+      printParts(info.name, rows.map((r) => `<div class="txpage" style="width:auto;min-height:0;box-shadow:none;padding:0;break-after:page;font-family:${esc(page.style.fontFamily)};font-size:${page.style.fontSize}">${mmPageHtml(r)}</div>`).join(""),
         `@page{size:${(pg.w / 1440).toFixed(2)}in ${((pg.h || 16838) / 1440).toFixed(2)}in;margin:0.75in ${(pg.r / 1440).toFixed(2)}in 1in ${(pg.l / 1440).toFixed(2)}in}.txpb{break-after:page;border:0;color:transparent}.txmk{display:none}`);
       return;
     }
@@ -15153,7 +15173,7 @@ async function openText(it) {
       for (const r of rows) {
         const addr = (r[to] || "").trim(); if (!/@/.test(addr)) continue;
         const html = mmPageHtml(r).replace(/contenteditable="[^"]*"/g, "");
-        const box = document.createElement("div"); box.innerHTML = html;
+        const box = new DOMParser().parseFromString(html, "text/html").body;
         try { await api("POST", "/send", { to: addr, subject: mmFill(sub, r), html: `<div style="font-family:${page.style.fontFamily.replace(/"/g, "'")};font-size:${page.style.fontSize}">${html}</div>`, text: box.innerText }); sent++; } catch (e) { toast(e.message, true); break; }
       }
       toast(t("rbMmSent").replace("{n}", sent));
@@ -15214,7 +15234,7 @@ async function openText(it) {
     page.style.width = Math.round(pg.w / 15) + "px"; { const pt = Math.round((pg.t || 1080) / 15), pb = Math.round((pg.b || 1440) / 15); page.style.setProperty("--hft", Math.max(0, Math.min(48, pt - 12)) + "px"); page.style.setProperty("--hfb", Math.max(0, Math.min(64, pb - 12)) + "px"); }
     page.style.columnCount = pg.cols > 1 ? pg.cols : ""; page.style.columnGap = pg.cols > 1 ? "47px" : ""; page.style.padding = `${Math.round((pg.t || 1080) / 15)}px ${Math.round(pg.r / 15)}px ${Math.round((pg.b || 1440) / 15)}px ${Math.round(pg.l / 15)}px`;
     const base = T.m.styles.get("") ? T.m.styles.get("").look : {};
-    page.style.fontFamily = base.f ? `'${base.f}', Calibri, Arial, sans-serif` : "Calibri, Arial, sans-serif"; page.style.fontSize = base.sz ? (+base.sz / 2) + "pt" : "11pt";
+    page.style.fontFamily = base.f ? `'${cssFont(base.f)}', Calibri, Arial, sans-serif` : "Calibri, Arial, sans-serif"; page.style.fontSize = base.sz ? (+base.sz / 2) + "pt" : "11pt";
     const bl = T.m.blocks;
     for (let i = 0; i < bl.length; i++) {
       const b = bl[i];
@@ -15739,7 +15759,7 @@ async function openText(it) {
     st.innerHTML = `<option value="">${esc(t("txNormal"))}</option>` + list.filter((s) => !("def" in s.look)).map((s) => `<option value="${esc(s.id)}">${esc(nice(s))}</option>`).join("");
     // The ribbon's gallery shows each style in its own look.
     const gal = $("#txGal"); if (!gal) return;
-    const css = (s) => { const l = (s && s.look) || {}; const out = []; if ("b" in l) out.push("font-weight:700"); if ("i" in l) out.push("font-style:italic"); if (l.fg) out.push(`color:#${l.fg}`); if (l.f) out.push(`font-family:'${l.f.replace(/'/g, "")}'`); if (l.sz) out.push(`font-size:${Math.max(11, Math.min(14, +l.sz / 2))}px`); return out.join(";"); };
+    const css = (s) => { const l = (s && s.look) || {}; const out = []; if ("b" in l) out.push("font-weight:700"); if ("i" in l) out.push("font-style:italic"); if (l.fg) out.push(`color:#${l.fg}`); if (l.f) out.push(`font-family:'${cssFont(l.f)}'`); if (l.sz) out.push(`font-size:${Math.max(11, Math.min(14, +l.sz / 2))}px`); return out.join(";"); };
     const seen = new Set();
     gal.innerHTML = [...st.options].filter((o) => !seen.has(o.textContent) && seen.add(o.textContent)).map((o) => `<button type="button" data-st="${esc(o.value)}" title="${esc(o.textContent)}" style="${esc(css(T.m.styles.get(o.value)))}">${esc(o.textContent)}</button>`).join("");
     gal.querySelectorAll("[data-st]").forEach((g) => { g.onmousedown = (e) => { e.preventDefault(); st.dispatchEvent(new MouseEvent("mousedown")); st.value = g.dataset.st; st.dispatchEvent(new Event("change")); }; });
@@ -16301,7 +16321,7 @@ async function openText(it) {
   $("#txHist").onclick = () => openVersions(it);
   $("#txPrint").onclick = () => {
     const pg = T.m.page;
-    printParts(info.name, `<div class="txpage" style="width:auto;min-height:0;box-shadow:none;padding:0;font-family:${page.style.fontFamily};font-size:${page.style.fontSize}">${page.innerHTML}</div>`,
+    printParts(info.name, `<div class="txpage" style="width:auto;min-height:0;box-shadow:none;padding:0;font-family:${esc(page.style.fontFamily)};font-size:${page.style.fontSize}">${page.innerHTML}</div>`,
       `@page{size:${(pg.w / 1440).toFixed(2)}in ${((pg.h || 16838) / 1440).toFixed(2)}in;margin:${(72 / 96).toFixed(2)}in ${(pg.r / 1440).toFixed(2)}in ${(96 / 96).toFixed(2)}in ${(pg.l / 1440).toFixed(2)}in}.txpb{break-after:page;border:0;color:transparent}.txmk{display:none}`);
   };
   const leave = () => {
@@ -16617,10 +16637,10 @@ async function openSlides(it) {
   const lvlOf = (e, p, k, dflt) => { const d = e.def || {}; const a = d[k] || []; return a[Math.min(p.lvl || 0, a.length - 1)] ?? dflt; };
   function runCss(e, p, r, s) {
     const d = e.def || {};
-    const css = [`font-size:${(r.sz || lvlOf(e, p, "sz", 18)) * s}px`, `font-family:'${String(r.f || d.f || "Calibri").replace(/'/g, "")}',Calibri,Arial,sans-serif`, `color:${r.c || d.c || "#000"}`];
+    const css = [`font-size:${(r.sz || lvlOf(e, p, "sz", 18)) * s}px`, `font-family:'${cssFont(r.f || d.f || "Calibri")}',Calibri,Arial,sans-serif`, `color:${cssColor(r.c || d.c) || "#000"}`];
     if (r.b ?? d.b) css.push("font-weight:700"); if (r.i) css.push("font-style:italic");
     const deco = [r.u ? "underline" : "", r.s ? "line-through" : ""].filter(Boolean).join(" "); if (deco) css.push(`text-decoration:${deco}`);
-    if (r.hl) css.push(`background:${r.hl}`);
+    if (cssColor(r.hl)) css.push(`background:${r.hl}`);
     if (r.bl) css.push(`vertical-align:${r.bl > 0 ? "super" : "sub"};font-size:${(r.sz || lvlOf(e, p, "sz", 18)) * s * (Math.abs(r.bl) >= 20 ? 0.66 : 1)}px`);
     if (r.sp) css.push(`letter-spacing:${r.sp * s}px`);
     if (r.cap === "all") css.push("text-transform:uppercase"); else if (r.cap === "small") css.push("font-variant:small-caps");
@@ -16646,7 +16666,7 @@ async function openSlides(it) {
   }
   const phPrompt = (e) => t(/title|ctrTitle/i.test(e.ph || "") ? "psAddTitle" : "psAddText");
   function elemHtml(e, s, opts) {
-    const st = `left:${e.x * s}px;top:${e.y * s}px;width:${e.w * s}px;height:${e.h * s}px;` + ((e.rot || e.fh || e.fv) ? `transform:rotate(${e.rot || 0}deg) scale(${e.fh ? -1 : 1},${e.fv ? -1 : 1});` : "");
+    const st = `left:${e.x * s}px;top:${e.y * s}px;width:${e.w * s}px;height:${e.h * s}px;` + ((e.rot || e.fh || e.fv) ? `transform:rotate(${+e.rot || 0}deg) scale(${e.fh ? -1 : 1},${e.fv ? -1 : 1});` : "");
     const ro = opts.ro ? " psro" : "";
     // In a show, elements with an entrance effect wait for their click.
     const an = opts.anims && opts.anims.get(e.id);
@@ -16662,7 +16682,7 @@ async function openSlides(it) {
         const ed = P.editing === e.id && P.editCell ? P.editCell : null;
         const rows = tb.cells.map((row, ri) => `<tr style="height:${(tb.rows[ri] || 20) * s}px">${row.map((c, ci) => {
           const on = ed && ed[0] === ri && ed[1] === ci, body = parasHtml({ ...e, paras: c.paras }, s, on);
-          return `<td data-c="${ri},${ci}" style="background:${c.fill && c.fill !== "none" ? esc(c.fill) : "transparent"}">${on ? `<div class="psflow" contenteditable="true" spellcheck="true">${body}</div>` : body}</td>`;
+          return `<td data-c="${ri},${ci}" style="background:${(c.fill !== "none" && cssColor(c.fill)) || "transparent"}">${on ? `<div class="psflow" contenteditable="true" spellcheck="true">${body}</div>` : body}</td>`;
         }).join("")}</tr>`).join("");
         return `<div class="psel${ro}"${id} style="${st}"><table class="pstbl"><colgroup>${tb.cols.map((w) => `<col style="width:${w * s}px">`).join("")}</colgroup>${rows}</table></div>`;
       }
@@ -16677,8 +16697,8 @@ async function openSlides(it) {
       }
       return `<div class="psel psobj${ro}"${id} style="${st}"><span>${esc(t("psObj_" + (e.what || "object")))}</span></div>`;
     }
-    const fill = e.fill && e.fill !== "none" ? e.fill : (e.fill === "none" ? "transparent" : (e.sf || "transparent"));
-    const line = e.line && e.line !== "none" ? e.line : (e.line === "none" ? "" : (e.sl || ""));
+    const fill = cssColor(e.fill && e.fill !== "none" ? e.fill : (e.fill === "none" ? "transparent" : e.sf)) || "transparent";
+    const line = cssColor(e.line && e.line !== "none" ? e.line : (e.line === "none" ? "" : e.sl));
     const lw = line ? Math.max(1, (e.lw || 0.75) * s) : 0;
     const path = psGeomPath(e.geom);
     let shape = "";
@@ -16724,7 +16744,7 @@ async function openSlides(it) {
   function slideHtml(sl, s, opts) {
     const lay = layoutOf(sl);
     const bg = sl.bg || lay.bg || {};
-    const bgCss = bg.img ? `background:#fff url('/mail/api${offPath("/media")}?item=${info.item}&path=${encodeURIComponent(bg.img)}') center/cover` : `background:${esc(bg.c || "#fff")}`;
+    const bgCss = bg.img ? `background:#fff url('/mail/api${offPath("/media")}?item=${info.item}&path=${encodeURIComponent(bg.img)}') center/cover` : `background:${cssColor(bg.c) || "#fff"}`;
     const sz = size();
     const kids = (list) => list.flatMap((e) => e.kids && e.kids.length ? e.kids : []);
     const base = [...(sl.nm ? [] : lay.master || []), ...(lay.items || [])];
@@ -16800,7 +16820,7 @@ async function openSlides(it) {
     if (!e || P.editing) { h.innerHTML = ""; return; }
     const s = P.scale;
     const pts = W ? [["nw", 0, 0], ["n", .5, 0], ["ne", 1, 0], ["e", 1, .5], ["se", 1, 1], ["s", .5, 1], ["sw", 0, 1], ["w", 0, .5]] : [];
-    h.innerHTML = `<div class="psselbox" style="left:${e.x * s}px;top:${e.y * s}px;width:${e.w * s}px;height:${e.h * s}px;${e.rot ? `transform:rotate(${e.rot}deg)` : ""}">${pts.map(([k, fx, fy]) => `<span class="pshd" data-h="${k}" style="left:${fx * 100}%;top:${fy * 100}%"></span>`).join("")}</div>`;
+    h.innerHTML = `<div class="psselbox" style="left:${e.x * s}px;top:${e.y * s}px;width:${e.w * s}px;height:${e.h * s}px;${e.rot ? `transform:rotate(${+e.rot || 0}deg)` : ""}">${pts.map(([k, fx, fy]) => `<span class="pshd" data-h="${k}" style="left:${fx * 100}%;top:${fy * 100}%"></span>`).join("")}</div>`;
   }
   function drawThumbs() {
     const ss = slides(), sz = size(), s = 150 / sz.w;
@@ -18178,7 +18198,7 @@ async function openPdf(it) {
     return { l: Math.min(...xs), t: Math.min(...ys), r: Math.max(...xs), b: Math.max(...ys) };
   }
   function annSvg(a, p) {
-    const c = esc(a.c || P.colors[a.k] || "#000"), id = esc(a.id);
+    const c = cssColor(a.c) || P.colors[a.k] || "#000", id = esc(a.id);
     const quads = []; for (let i = 0; i + 7 < (a.q || []).length; i += 8) quads.push(a.q.slice(i, i + 8));
     if (a.k === "redact") return quads.map((q) => `<polygon data-id="${id}" points="${[[q[0], q[1]], [q[2], q[3]], [q[6], q[7]], [q[4], q[5]]].map(([x, y]) => `${X(p, x)},${Y(p, y)}`).join(" ")}" fill="#000" fill-opacity="0.35" stroke="#d0021b" stroke-width="1.5"/>`).join("");
     if (a.k === "highlight") return quads.map((q) => `<polygon data-id="${id}" points="${[[q[0], q[1]], [q[2], q[3]], [q[6], q[7]], [q[4], q[5]]].map(([x, y]) => `${X(p, x)},${Y(p, y)}`).join(" ")}" fill="${c}" style="mix-blend-mode:multiply" ${a.op ? `fill-opacity="${+a.op}"` : ""}/>`).join("");
@@ -18201,9 +18221,9 @@ async function openPdf(it) {
     if (a.k === "text" && a.r) {
       if (P.editing === a.id) return "";
       const fs = (a.fs || 12) * P.scale;
-      return `<div class="pdtext" data-id="${id}" style="left:${X(p, a.r[0])}px;top:${Y(p, a.r[3])}px;width:${(a.r[2] - a.r[0]) * P.scale}px;height:${(a.r[3] - a.r[1]) * P.scale}px;font-size:${fs}px;color:${esc(a.c || "#000")};${a.bg ? `background:${esc(a.bg)};` : ""}padding:${2 * P.scale}px">${esc(a.t || "")}</div>`;
+      return `<div class="pdtext" data-id="${id}" style="left:${X(p, a.r[0])}px;top:${Y(p, a.r[3])}px;width:${(a.r[2] - a.r[0]) * P.scale}px;height:${(a.r[3] - a.r[1]) * P.scale}px;font-size:${fs}px;color:${cssColor(a.c) || "#000"};${cssColor(a.bg) ? `background:${a.bg};` : ""}padding:${2 * P.scale}px">${esc(a.t || "")}</div>`;
     }
-    if (a.k === "note" && a.r) return `<div class="pdnote" data-id="${id}" title="${esc((a.au ? a.au + ": " : "") + (a.t || ""))}" style="left:${X(p, a.r[0])}px;top:${Y(p, a.r[3])}px;width:${20 * P.scale}px;height:${20 * P.scale}px;background:${esc(a.c || "#ffd400")}"></div>`;
+    if (a.k === "note" && a.r) return `<div class="pdnote" data-id="${id}" title="${esc((a.au ? a.au + ": " : "") + (a.t || ""))}" style="left:${X(p, a.r[0])}px;top:${Y(p, a.r[3])}px;width:${20 * P.scale}px;height:${20 * P.scale}px;background:${cssColor(a.c) || "#ffd400"}"></div>`;
     return "";
   }
   function drawOverlay(el) {
@@ -18238,7 +18258,7 @@ async function openPdf(it) {
     const fs = (a.fs || 12) * P.scale;
     const ta = document.createElement("textarea");
     ta.className = "pdtext pdtextedit";
-    Object.assign(ta.style, { left: X(p, a.r[0]) + "px", top: Y(p, a.r[3]) + "px", width: (a.r[2] - a.r[0]) * P.scale + "px", height: (a.r[3] - a.r[1]) * P.scale + "px", fontSize: fs + "px", color: a.c || "#000", padding: 2 * P.scale + "px", ...(a.bg ? { background: a.bg } : {}) });
+    Object.assign(ta.style, { left: X(p, a.r[0]) + "px", top: Y(p, a.r[3]) + "px", width: (a.r[2] - a.r[0]) * P.scale + "px", height: (a.r[3] - a.r[1]) * P.scale + "px", fontSize: fs + "px", color: cssColor(a.c) || "#000", padding: 2 * P.scale + "px", ...(cssColor(a.bg) ? { background: a.bg } : {}) });
     ta.value = a.t || "";
     el.querySelector(".pdhtml").appendChild(ta);
     ta.onpointerdown = (e) => e.stopPropagation();
@@ -19627,8 +19647,12 @@ function chatMdEscape(s) { return s.split(/(https?:\/\/[^\s<>"'`]+)/).map((p, i)
 function chatMdInline(s, me) {
   const mine = me ? [me.email.toLowerCase()] : [];
   let out = "", i = 0;
-  const closing = (mark, from) => { for (let k = from; k <= s.length - mark.length; k++) { if (s[k] === "\\") { k++; continue; } if (s.startsWith(mark, k) && k > from) return k; } return -1; };
-  const target = (from) => { if (s[from] !== "(") return -1; for (let k = from + 1; k < s.length; k++) { if (s[k] === ")") return k; if (s[k] === " ") return -1; } return -1; };
+  // What was found last is remembered for every mark: text full of opening
+  // marks is then read once, not once per mark.
+  const found = {};
+  const next = (mark, from, find) => { const l = found[mark]; if (l && from >= l.from && (l.at < 0 || from < l.at)) return l.at; const at = find(); found[mark] = { from, at }; return at; };
+  const closing = (mark, from) => next(mark, from, () => { for (let k = from; k <= s.length - mark.length; k++) { if (s[k] === "\\") { k++; continue; } if (s.startsWith(mark, k) && k > from) return k; } return -1; });
+  const target = (from) => { if (s[from] !== "(") return -1; const k = next("(", from, () => { for (let k = from + 1; k < s.length; k++) if (s[k] === ")" || s[k] === " ") return k; return -1; }); return s[k] === ")" ? k : -1; };
   while (i < s.length) {
     const c = s[i];
     if (c === "\\" && i + 1 < s.length) { out += esc(s[i + 1]); i += 2; continue; }
@@ -19661,8 +19685,11 @@ function chatMdInline(s, me) {
   }
   return out;
 }
-// A whole formatted message to HTML.
-function chatMdHtml(md, me) {
+// A whole formatted message to HTML. Quotes in quotes end at a depth nobody
+// writes: every level is made inside the one before, and a line of thousands
+// of ">" ended the chat for everyone in it.
+const CHAT_QUOTES = 8;
+function chatMdHtml(md, me, depth = 1) {
   const lines = String(md || "").split("\n");
   let out = "", para = [];
   const flush = () => { if (para.length) { out += `<p>${para.map((l) => chatMdInline(l, me)).join("<br>")}</p>`; para = []; } };
@@ -19678,8 +19705,9 @@ function chatMdHtml(md, me) {
     if (h) { flush(); out += `<h${h[1].length + 2}>${chatMdInline(h[2], me)}</h${h[1].length + 2}>`; continue; }
     if (/^> ?/.test(l)) {
       flush(); const q = [];
-      for (; i < lines.length && /^> ?/.test(lines[i]); i++) q.push(lines[i].replace(/^> ?/, ""));
-      i--; out += `<blockquote>${chatMdHtml(q.join("\n"), me)}</blockquote>`; continue;
+      const marks = depth < CHAT_QUOTES ? /^> ?/ : /^(> ?)+/;
+      for (; i < lines.length && /^> ?/.test(lines[i]); i++) q.push(lines[i].replace(marks, ""));
+      i--; out += `<blockquote>${chatMdHtml(q.join("\n"), me, depth + 1)}</blockquote>`; continue;
     }
     if (/^- /.test(l) || /^\d{1,3}\. /.test(l)) {
       flush(); const ol = /^\d/.test(l), items = [];
@@ -19864,9 +19892,9 @@ function chatEditor(el, o) {
 }
 function chatLinkify(text, me) {
   const mine = me ? [(me.name || "").split(/\s+/)[0], me.email.split("@")[0], me.email].filter(Boolean).map((w) => w.toLowerCase()) : [];
-  return esc(text).replace(/https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)]/g, (u) => `<a href="${u}" target="_blank" rel="noopener noreferrer">${u}</a>`)
-    .replace(/(^|[^\w@\/])@([\w][\w.\-]*(?:@[\w.\-]*\w)?)/g, (all, pre, w) => { const bare = w.replace(/[.\-]+$/, ""); return `${pre}<span class="chatat${mine.includes(bare.toLowerCase()) ? " me" : ""}">@${bare}</span>${w.slice(bare.length)}`; })
-    .replace(/\n/g, "<br>");
+  const people = (s) => esc(s).replace(/(^|[^\w@\/])@([\w][\w.\-]*(?:@[\w.\-]*\w)?)/g, (all, pre, w) => { const bare = w.replace(/[.\-]+$/, ""); return `${pre}<span class="chatat${mine.includes(bare.toLowerCase()) ? " me" : ""}">@${bare}</span>${w.slice(bare.length)}`; });
+  return String(text == null ? "" : text).split(/(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)])/)
+    .map((p, i) => i % 2 ? `<a href="${esc(p)}" target="_blank" rel="noopener noreferrer">${esc(p)}</a>` : people(p)).join("").replace(/\n/g, "<br>");
 }
 function chatFileHtml(f) {
   const url = "/mail/api/chat/file/" + f.id;
@@ -22117,17 +22145,21 @@ async function onPeerMessage(uid, d) {
     cur.states[uid] = d.state; drawCall();
   }
   // Polls in the call: asked, voted on and ended through the connections; nothing is kept.
+  // Votes come from other people's apps, so only choices the poll has count.
+  const picked = (p, v) => [...new Set((Array.isArray(v) ? v : []).filter((c) => Number.isInteger(c) && c >= 0 && c < p.opts.length))].slice(0, p.multi ? 12 : 1);
   const addPoll = (x, from) => {
     if (!x || typeof x.id !== "string" || typeof x.q !== "string" || !Array.isArray(x.opts) || (cur.polls || []).some((p) => p.id === x.id)) return false;
     const opts = x.opts.filter((o) => typeof o === "string").slice(0, 12).map((o) => o.slice(0, 200));
     if (opts.length < 2) return false;
-    (cur.polls = cur.polls || []).push({ id: x.id.slice(0, 40), from: +x.from || from, q: x.q.slice(0, 500), opts, multi: !!x.multi, anon: !!x.anon, closed: !!x.closed, votes: (x.votes && typeof x.votes === "object") ? x.votes : {} });
+    const poll = { id: x.id.slice(0, 40), from: +x.from || from, q: x.q.slice(0, 500), opts, multi: !!x.multi, anon: !!x.anon, closed: !!x.closed, votes: {} };
+    for (const [u, v] of Object.entries(x.votes || {}).slice(0, 1000)) if (/^-?\d{1,15}$/.test(u)) poll.votes[u] = picked(poll, v);
+    (cur.polls = cur.polls || []).push(poll);
     cur.talk.push({ poll: x.id.slice(0, 40), from: +x.from || from, name: cur.names[x.from || from] || "", at: +x.at || Date.now(), id: "p" + x.id.slice(0, 39) });
     return true;
   };
   if (d.poll && addPoll({ ...d.poll, from: +uid }, +uid)) { if (!cur.talkOpen) cur.talkUnread = (cur.talkUnread || 0) + 1; drawTalk(); }
   if (Array.isArray(d.polls)) { let n = 0; for (const x of d.polls.slice(-50)) if (addPoll(x, +uid)) n++; if (n) { cur.talk.sort((a, b) => a.at - b.at); drawTalk(); } }
-  if (d.vote && typeof d.vote.id === "string") { const p = (cur.polls || []).find((x) => x.id === d.vote.id); if (p && !p.closed) { p.votes[uid] = (Array.isArray(d.vote.choices) ? d.vote.choices : []).filter((c) => Number.isInteger(c) && c >= 0 && c < p.opts.length).slice(0, p.multi ? 12 : 1); drawTalk(); } }
+  if (d.vote && typeof d.vote.id === "string") { const p = (cur.polls || []).find((x) => x.id === d.vote.id); if (p && !p.closed) { p.votes[uid] = picked(p, d.vote.choices); drawTalk(); } }
   if (typeof d.pollEnd === "string") { const p = (cur.polls || []).find((x) => x.id === d.pollEnd); if (p && p.from === +uid) { p.closed = true; drawTalk(); } }
   if (d.state && d.state.cc && !cur.cc && !(cur.ccTold || {})[uid]) { (cur.ccTold = cur.ccTold || {})[uid] = 1; toast(t("ccOther").replace("{n}", cur.names[uid] || "")); }
   if (d.board) gotCallBoard(cur, uid, d.board);
@@ -22757,7 +22789,7 @@ async function callAttendance(cur) {
   const when = (s) => s ? new Date(s * 1000).toLocaleString(locale()) : "";
   const mins = (a) => Math.max(0, Math.round(((a.left || Date.now() / 1000) - a.joined) / 60));
   const rows = [[t("cvAName"), t("cvAEmail"), t("cvARole"), t("cvAJoined"), t("cvALeft"), t("cvAMinutes")]].concat(r.attendance.map((a) => [a.name, a.email, t(callRole(cur, a.id) === "organizer" ? "cvOrganizer" : callRole(cur, a.id) === "attendee" ? "cvAttendee" : "cvPresenter"), when(a.joined), a.left ? when(a.left) : t("cvStillIn"), String(mins(a))]));
-  const csv = "\ufeff" + rows.map((x) => x.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(";")).join("\r\n");
+  const csv = "\ufeff" + rows.map((x) => x.map(csvCell).join(";")).join("\r\n");
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = `${t("cvAttendanceFile")} ${cur.title}.csv`.replace(/[\\/:*?"<>|]/g, "_"); a.click();
 }
 // The people of a call (Teams: Participants), with roles and what the organizer can do.
@@ -23069,8 +23101,7 @@ async function openWebinars() {
   document.querySelectorAll("[data-wcopy]").forEach((b) => b.onclick = () => navigator.clipboard.writeText(b.dataset.wcopy).then(() => toast(t("copied"))).catch(() => {}));
   document.querySelectorAll("[data-wcsv]").forEach((b) => b.onclick = guard(async () => {
     const regs = (await api("GET", `/meet/${b.dataset.wcsv}/registrations`)).registrations || [];
-    const cell = (x) => { x = String(x); if (/^[=+\-@]/.test(x)) x = "'" + x; return '"' + x.replace(/"/g, '""') + '"'; };
-    const csv = "﻿" + [["Name", "E-Mail", "Registered"], ...regs.map((x) => [x.name, x.email, new Date(x.created * 1000).toISOString()])].map((row) => row.map(cell).join(decComma() ? ";" : ",")).join("\r\n");
+    const csv = "﻿" + [["Name", "E-Mail", "Registered"], ...regs.map((x) => [x.name, x.email, new Date(x.created * 1000).toISOString()])].map((row) => row.map(csvCell).join(decComma() ? ";" : ",")).join("\r\n");
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" })); a.download = "registrations.csv"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   }));
   $("#wnGo").onclick = guard(async () => {

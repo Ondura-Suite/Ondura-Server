@@ -157,6 +157,39 @@ pub fn is_image_url(url: &str) -> bool {
     url.strip_prefix("/mail/api/image/").is_some_and(|t| (16..=64).contains(&t.len()) && t.bytes().all(|b| b.is_ascii_hexdigit()))
 }
 
+/// Finds closing marks. The last search for every mark is remembered: text
+/// full of opening marks without a partner is then read once, not once per
+/// mark (a page of 4 MB kept a processor core busy for hours).
+struct Marks<'a> {
+    c: &'a [char],
+    seen: Vec<((char, usize), usize, Option<usize>)>,
+}
+
+impl Marks<'_> {
+    /// Where `mark`, repeated `n` times, comes next from `from` on.
+    fn next(&mut self, from: usize, mark: char, n: usize) -> Option<usize> {
+        let known = self.seen.iter().position(|(key, _, _)| *key == (mark, n));
+        if let Some(k) = known {
+            let (_, start, hit) = self.seen[k];
+            if from >= start && hit.is_none_or(|h| from <= h) {
+                return hit;
+            }
+        }
+        let hit = (from..self.c.len().saturating_sub(n - 1)).find(|&j| self.c[j..j + n].iter().all(|x| *x == mark));
+        match known {
+            Some(k) => self.seen[k] = ((mark, n), from, hit),
+            None => self.seen.push(((mark, n), from, hit)),
+        }
+        hit
+    }
+}
+
+/// An address links are made for (looked at before it is copied: the closing
+/// bracket may be a whole document away).
+fn is_web_url(url: &[char]) -> bool {
+    ["http://", "https://", "mailto:"].iter().any(|p| url.len() >= p.len() && url.iter().zip(p.chars()).all(|(a, b)| a.eq_ignore_ascii_case(&b)))
+}
+
 /// Parse inline formatting.
 pub fn inline(text: &str) -> Vec<Inline> {
     let chars: Vec<char> = text.chars().collect();
@@ -171,7 +204,10 @@ fn parse_inline(c: &[char]) -> Vec<Inline> {
             out.push(Inline::Text(std::mem::take(buf)));
         }
     };
-    let find = |from: usize, pat: &[char]| (from..c.len().saturating_sub(pat.len() - 1)).find(|&j| c[j..j + pat.len()] == *pat);
+    let mut marks = Marks { c, seen: Vec::new() };
+    // The address between two brackets, without spaces around it.
+    let address = |a: usize, b: usize| &c[a..b][c[a..b].iter().take_while(|x| x.is_whitespace()).count()..];
+    let text = |v: &[char]| v.iter().collect::<String>().trim().to_string();
     let mut i = 0;
     while i < c.len() {
         let ch = c[i];
@@ -187,21 +223,22 @@ fn parse_inline(c: &[char]) -> Vec<Inline> {
             continue;
         }
         if ch == '`'
-            && let Some(j) = find(i + 1, &['`'])
+            && let Some(j) = marks.next(i + 1, '`', 1)
         {
             push_text(&mut buf, &mut out);
             out.push(Inline::Code(c[i + 1..j].iter().collect()));
             i = j + 1;
             continue;
         }
-        if (ch == '*' || ch == '_') && i + 1 < c.len() && c[i + 1] == ch {
-            let pat = [ch, ch];
-            if let Some(j) = find(i + 2, &pat).filter(|&j| j > i + 2) {
-                push_text(&mut buf, &mut out);
-                out.push(Inline::Bold(parse_inline(&c[i + 2..j])));
-                i = j + 2;
-                continue;
-            }
+        if (ch == '*' || ch == '_')
+            && i + 1 < c.len()
+            && c[i + 1] == ch
+            && let Some(j) = marks.next(i + 2, ch, 2).filter(|&j| j > i + 2)
+        {
+            push_text(&mut buf, &mut out);
+            out.push(Inline::Bold(parse_inline(&c[i + 2..j])));
+            i = j + 2;
+            continue;
         }
         // `_` only opens emphasis at a word boundary, so snake_case stays text.
         let boundary = ch == '*' || i == 0 || !c[i - 1].is_alphanumeric();
@@ -209,7 +246,7 @@ fn parse_inline(c: &[char]) -> Vec<Inline> {
             && boundary
             && i + 1 < c.len()
             && !c[i + 1].is_whitespace()
-            && let Some(j) = find(i + 1, &[ch]).filter(|&j| j > i + 1 && !c[j - 1].is_whitespace())
+            && let Some(j) = marks.next(i + 1, ch, 1).filter(|&j| j > i + 1 && !c[j - 1].is_whitespace())
         {
             push_text(&mut buf, &mut out);
             out.push(Inline::Italic(parse_inline(&c[i + 1..j])));
@@ -219,12 +256,13 @@ fn parse_inline(c: &[char]) -> Vec<Inline> {
         if ch == '!'
             && i + 1 < c.len()
             && c[i + 1] == '['
-            && let Some(close) = find(i + 2, &[']'])
+            && let Some(close) = marks.next(i + 2, ']', 1)
             && close + 1 < c.len()
             && c[close + 1] == '('
-            && let Some(end) = find(close + 2, &[')'])
+            && let Some(end) = marks.next(close + 2, ')', 1)
+            && end - close < 200
         {
-            let url: String = c[close + 2..end].iter().collect::<String>().trim().to_string();
+            let url = text(&c[close + 2..end]);
             if is_image_url(&url) {
                 push_text(&mut buf, &mut out);
                 out.push(Inline::Image(c[i + 2..close].iter().collect(), url));
@@ -233,19 +271,17 @@ fn parse_inline(c: &[char]) -> Vec<Inline> {
             }
         }
         if ch == '['
-            && let Some(close) = find(i + 1, &[']'])
+            && let Some(close) = marks.next(i + 1, ']', 1)
             && close + 1 < c.len()
             && c[close + 1] == '('
-            && let Some(end) = find(close + 2, &[')'])
+            && let Some(end) = marks.next(close + 2, ')', 1)
+            && let url = address(close + 2, end)
+            && is_web_url(url)
         {
-            let url: String = c[close + 2..end].iter().collect::<String>().trim().to_string();
-            let lower = url.to_ascii_lowercase();
-            if lower.starts_with("http://") || lower.starts_with("https://") || lower.starts_with("mailto:") {
-                push_text(&mut buf, &mut out);
-                out.push(Inline::Link(parse_inline(&c[i + 1..close]), url));
-                i = end + 1;
-                continue;
-            }
+            push_text(&mut buf, &mut out);
+            out.push(Inline::Link(parse_inline(&c[i + 1..close]), text(url)));
+            i = end + 1;
+            continue;
         }
         buf.push(ch);
         i += 1;
@@ -521,6 +557,21 @@ mod tests {
         assert!(!html.contains("<script>") && !html.contains("<b>"));
         assert!(!html.contains("href=\"javascript"));
         assert!(html.contains("&lt;script&gt;"));
+    }
+
+    #[test]
+    fn marks_without_a_partner_are_read_once() {
+        // Each of these took time by the square of its length.
+        for unit in ["[", "`", "*a ", "**a ", "__ a", "![", "[x](", "[x] (", "![x](", "_a ", "[x](http:/", "**a_b[c"] {
+            let text = "x ".to_string() + &unit.repeat(1_000_000 / unit.len());
+            let started = std::time::Instant::now();
+            let html = to_html(&parse(&text)) + &to_html(&parse(&(text + "](x) ) ** __ ` * _")));
+            assert!(started.elapsed().as_secs() < 5, "{unit:?} took {:?}", started.elapsed());
+            assert!(html.len() > 1_000_000, "{unit:?}: {}", html.len());
+        }
+        // What is remembered doesn't change what comes out.
+        let html = to_html(&parse("[a [b](https://x.org) *c [d](x) e* `f [g` **h _i** j_ ![k](https://y.org) [l]( mailto:a@x.org )"));
+        assert_eq!(html, "<p><a href=\"https://x.org\" rel=\"noopener noreferrer\" target=\"_blank\">a [b</a> <em>c [d](x) e</em> <code>f [g</code> <strong>h _i</strong> j_ !<a href=\"https://y.org\" rel=\"noopener noreferrer\" target=\"_blank\">k</a> <a href=\"mailto:a@x.org\" rel=\"noopener noreferrer\" target=\"_blank\">l</a></p>\n");
     }
 
     #[test]

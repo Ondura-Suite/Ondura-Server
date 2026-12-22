@@ -188,7 +188,10 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   or `javascript:` links. Stored files are never handed out as script
   (requests with `Sec-Fetch-Dest: script` and the like get `403`). The
   editors also take quotes and angle brackets out of a document's look
-  values (fonts, colours, ids) when they read it.
+  values (fonts, colours, ids) when they read it, and use a colour only when
+  it is one, so a prepared document can't lay something over the page or load
+  a picture from elsewhere. A mail draft of someone else stays inside the
+  message field, whatever its styles say.
 - **HTML mail.** Shown in a sandboxed frame whose Content-Security-Policy
   blocks scripts and, until the reader allows it, remote pictures, styles and
   fonts (no tracking pixels).

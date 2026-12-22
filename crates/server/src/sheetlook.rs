@@ -56,7 +56,9 @@ fn argb(n: Option<&Node>) -> Option<String> {
 fn srgb(n: Option<&Node>) -> Option<String> {
     let mut found = Vec::new();
     n?.find_all("srgbClr", &mut found);
-    found.first().and_then(|c| c.attr("val")).map(|v| format!("#{}", v.to_ascii_lowercase()))
+    // The colour goes into the drawing as it is, so it has to be one.
+    let v = found.first()?.attr("val")?;
+    (v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}", v.to_ascii_lowercase()))
 }
 
 /// A range like `B2:C9` or `Sheet 1!$A$1:$A$4` (sheet names from the workbook).
@@ -356,6 +358,16 @@ pub fn editable_charts(data: &[u8]) -> HashMap<String, Vec<crate::sheetfile::New
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_colour_is_a_colour() {
+        let of = |val: &str| srgb(Some(&Node::parse(&format!("<c:spPr><a:solidFill><a:srgbClr val=\"{val}\"/></a:solidFill></c:spPr>")).unwrap()));
+        assert_eq!(of("4472C4"), Some("#4472c4".into()));
+        // The apps draw charts with it: nothing but a colour gets through.
+        for bad in ["", "12345", "4472C4FF", "red", "000&quot;/&gt;&lt;b", "ä2345", "url(x)"] {
+            assert_eq!(of(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn chart_and_conditional_format_of_a_libreoffice_file() {
