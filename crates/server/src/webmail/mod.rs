@@ -595,6 +595,9 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
     if method == Method::GET && let Some(id) = api.strip_prefix("/chat/file/") {
         return security_headers(chat_api::download(&app, &user, id));
     }
+    if method == Method::GET && let Some(id) = api.strip_prefix("/chat/thumb/") {
+        return keep_cache(chat_api::thumb(&app, &user, id).await);
+    }
     if method == Method::GET && let Some(id) = api.strip_prefix("/chat/gif/preview/") {
         return security_headers(chat_api::gif_preview(&app, id).await);
     }

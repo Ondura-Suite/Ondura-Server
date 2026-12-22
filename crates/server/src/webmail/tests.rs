@@ -3557,3 +3557,55 @@ async fn photos_have_small_previews() {
     assert_eq!(drive_api::thumb(&app, &stranger, &id).await.status().as_u16(), 404);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Pictures in chats load small versions; what is small or animated comes as
+/// it is, and the small version goes with the picture.
+#[tokio::test]
+async fn chat_pictures_have_small_previews() {
+    use super::chat_api as chat;
+    let dir = std::env::temp_dir().join(format!("ondura-chatpics-{}", uuid::Uuid::new_v4().simple()));
+    let (app, user) = App::test_in(dir.clone());
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let out = app.store.create_user("out@example.com", "Out", "pw", "user").unwrap();
+    let g = chat::open(&app, &user, &body(serde_json::json!({ "emails": ["anna@example.com"], "name": "Team" }))).await.unwrap()["id"].as_i64().unwrap();
+    let encode = |w, h, f| {
+        let mut b = std::io::Cursor::new(Vec::new());
+        image::RgbImage::from_fn(w, h, |x, y| image::Rgb([((x * 7) ^ (y * 13)) as u8, (x * y) as u8, (y * 5) as u8])).write_to(&mut b, f).unwrap();
+        Bytes::from(b.into_inner())
+    };
+    let send = |name: &str, ct: &'static str, data: &Bytes| {
+        let mut h = axum::http::HeaderMap::new();
+        h.insert("content-type", ct.parse().unwrap());
+        let m = chat::upload(&app, &user, &format!("chat={g}&name={name}"), &h, data).unwrap();
+        (m["message"]["id"].as_i64().unwrap(), m["message"]["file"]["id"].as_i64().unwrap().to_string())
+    };
+    async fn read(r: axum::response::Response) -> (String, Bytes) {
+        let ct = r.headers()["content-type"].to_str().unwrap().to_string();
+        (ct, axum::body::to_bytes(r.into_body(), usize::MAX).await.unwrap())
+    }
+    let photo = encode(1600, 1200, image::ImageFormat::Jpeg);
+    let (mid, fid) = send("photo.jpg", "image/jpeg", &photo);
+    let r = chat::thumb(&app, &anna, &fid).await;
+    assert!(r.headers()["Content-Security-Policy"].to_str().unwrap().contains("sandbox"));
+    let (ct, small) = read(r).await;
+    let pic = image::load_from_memory(&small).unwrap();
+    assert_eq!((ct.as_str(), pic.width(), pic.height()), ("image/jpeg", 640, 480));
+    assert!(small.len() * 3 < photo.len());
+    assert_eq!(read(chat::download(&app, &anna, &fid)).await.1, photo);
+    assert_eq!(chat::thumb(&app, &out, &fid).await.status().as_u16(), 404);
+    let little = encode(40, 30, image::ImageFormat::Png);
+    assert_eq!(read(chat::thumb(&app, &anna, &send("a.png", "image/png", &little).1).await).await.1, little);
+    let gif = encode(600, 500, image::ImageFormat::Gif);
+    assert_eq!(read(chat::thumb(&app, &anna, &send("a.gif", "image/gif", &gif).1).await).await, ("image/gif".to_string(), gif));
+    let broken = Bytes::from(vec![7u8; 100_000]);
+    assert_eq!(read(chat::thumb(&app, &anna, &send("b.jpg", "image/jpeg", &broken).1).await).await.1, broken);
+    // Deleted: no preview any more, and nothing of it stays on disk.
+    let kept = app.cfg.cloud.files_dir(&app.cfg.data_dir).join("chat-files").join(g.to_string()).join(format!("{fid}.thumb.jpg"));
+    assert!(kept.exists());
+    chat::edit(&app, &user, &body(serde_json::json!({ "id": mid })), true).unwrap();
+    assert_eq!(chat::thumb(&app, &anna, &fid).await.status().as_u16(), 404);
+    app.store.db().execute("UPDATE chat_messages SET edited = edited - 4000 WHERE id = ?1", [mid]).unwrap();
+    chat::purge_deleted(&app);
+    assert!(!kept.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}

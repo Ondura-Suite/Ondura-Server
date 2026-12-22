@@ -19890,7 +19890,7 @@ function chatLinkify(text, me) {
 }
 function chatFileHtml(f) {
   const url = "/mail/api/chat/file/" + f.id;
-  if (/^image\/(png|jpeg|gif|webp)$/.test(f.contentType)) return `<a class="chatimg" href="${url}" target="_blank" rel="noopener"><img src="${url}" alt="${esc(f.name)}" loading="lazy"></a>`;
+  if (/^image\/(png|jpeg|gif|webp)$/.test(f.contentType)) return `<a class="chatimg" href="${url}" target="_blank" rel="noopener"><img src="/mail/api/chat/thumb/${f.id}" alt="${esc(f.name)}" loading="lazy"></a>`;
   return `<a class="chatfile" href="${url}" download="${esc(f.name)}">${icon(itemIcon({ kind: "file", name: f.name }))}<span><b>${esc(f.name)}</b><small>${esc(fmtBytes(f.size))}</small></span></a>`;
 }
 function updateChatBadge() {
@@ -21495,7 +21495,7 @@ async function drawChatFiles(id, pictures, before, append) {
   const box = $("#chatTabBody"); if (!box || chatState.current !== id) return;
   const url = (m) => "/mail/api/chat/file/" + m.file.id;
   const items = r.files.map((m) => pictures
-    ? `<a class="chatphoto" href="${url(m)}" data-view="${m.file.id}" title="${esc(m.file.name + " · " + m.author + " · " + fmtShort(m.created))}"><img src="${url(m)}" alt="${esc(m.file.name)}" loading="lazy"></a>`
+    ? `<a class="chatphoto" href="${url(m)}" data-view="${m.file.id}" title="${esc(m.file.name + " · " + m.author + " · " + fmtShort(m.created))}"><img src="/mail/api/chat/thumb/${m.file.id}" alt="${esc(m.file.name)}" loading="lazy"></a>`
     : `<a class="chatfilerow" href="${url(m)}" download="${esc(m.file.name)}">${icon(itemIcon({ kind: "file", name: m.file.name }))}<span class="cfn">${esc(m.file.name)}</span><span class="dm">${esc(m.author)}</span><span class="dm">${esc(fmtShort(m.created))}</span><span class="dm">${esc(fmtBytes(m.file.size))}</span></a>`).join("");
   const more = r.more ? `<button class="btn" id="chatFilesMore" style="align-self:center;margin:10px">${esc(t("mtLoadMore"))}</button>` : "";
   if (append) { box.querySelector("#chatFilesMore")?.remove(); box.querySelector(pictures ? ".chatphotos" : ".chatfilelist").insertAdjacentHTML("beforeend", items); box.insertAdjacentHTML("beforeend", more); }

@@ -271,6 +271,75 @@ pub async fn image_preview(app: &Shared, it: &Item, source_file: &Path, want: u3
     Some((out, ct))
 }
 
+/// Longer side of the previews of pictures in chats (shown up to 320 px wide,
+/// sharp on screens with twice the pixels).
+const CHAT_SIZE: u32 = 640;
+/// Pictures up to this size are sent as they are.
+const CHAT_SMALL: u64 = 64 * 1024;
+
+/// Where the preview of a chat picture is kept (next to the picture), and the
+/// marker that there is none.
+fn chat_preview_paths(picture: &Path) -> [(PathBuf, &'static str); 3] {
+    [("thumb.jpg", "image/jpeg"), ("thumb.png", "image/png"), ("thumb.none", "")].map(|(ext, ct)| (picture.with_extension(ext), ct))
+}
+
+/// A small version of a picture sent in a chat, made now if needed. `None`
+/// when the picture itself should be shown: it is small already, it moves
+/// (GIF, animated WebP and PNG), or it can't be scaled down.
+pub async fn chat_preview(app: &Shared, picture: &Path, content_type: &str) -> Option<(PathBuf, &'static str)> {
+    if !["image/jpeg", "image/png", "image/webp"].contains(&content_type) {
+        return None;
+    }
+    let len = std::fs::metadata(picture).ok()?.len();
+    if len <= CHAT_SMALL || len > MAX_IMAGE {
+        return None;
+    }
+    let [jpg, png, none] = chat_preview_paths(picture);
+    let cached = || [&jpg, &png].into_iter().find(|(p, _)| p.exists()).cloned();
+    if let Some(hit) = cached() {
+        return Some(hit);
+    }
+    if none.0.exists() {
+        return None;
+    }
+    let _permit = limiter().acquire().await.ok()?;
+    if let Some(hit) = cached() {
+        return Some(hit);
+    }
+    let name = |p: Option<&Path>| p.and_then(Path::file_name).map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let tries = Tries::start(&app.cfg.data_dir, &format!("chat-preview-{}-{}", name(picture.parent()), name(Some(picture))));
+    let made = match tries {
+        Some(_tries) => {
+            let src = picture.to_path_buf();
+            tokio::task::spawn_blocking(move || if moves(&src) { None } else { scale_image(&src, CHAT_SIZE) }).await.ok().flatten()
+        }
+        None => None,
+    };
+    let Some((data, alpha)) = made.filter(|(d, _)| (d.len() as u64) < len) else {
+        let _ = std::fs::write(&none.0, b"");
+        return None;
+    };
+    let out = if alpha { png } else { jpg };
+    // Written aside first: a picture asked for meanwhile is never half there.
+    let part = picture.with_extension("thumb.part");
+    std::fs::write(&part, data).and_then(|_| std::fs::rename(&part, &out.0)).ok()?;
+    Some(out)
+}
+
+/// Remove the preview of a chat picture (when the picture is removed).
+pub fn forget_chat_preview(picture: &Path) {
+    for (p, _) in chat_preview_paths(picture) {
+        let _ = std::fs::remove_file(p);
+    }
+}
+
+/// Whether a WebP or PNG picture is animated.
+fn moves(src: &Path) -> bool {
+    let open = || std::fs::File::open(src).ok().map(std::io::BufReader::new);
+    open().and_then(|f| image::codecs::webp::WebPDecoder::new(f).ok()).is_some_and(|d| d.has_animation())
+        || open().and_then(|f| image::codecs::png::PngDecoder::new(f).ok()).is_some_and(|d| d.is_apng().unwrap_or(false))
+}
+
 /// Decode a HEIF/AVIF picture (its primary image, rotated as stored) to a
 /// PNG in `tmp`.
 async fn decode_heif(src: &Path, tmp: &Path) -> Option<PathBuf> {

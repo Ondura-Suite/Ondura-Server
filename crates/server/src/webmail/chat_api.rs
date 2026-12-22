@@ -438,6 +438,28 @@ pub fn download(app: &Shared, user: &User, id: &str) -> axum::response::Response
     r
 }
 
+/// GET /chat/thumb/<id> — a small version of a picture for the conversation
+/// and the Photos tab, for the same people as the file. The file itself where
+/// a small one makes no sense (see [`crate::thumbs::chat_preview`]).
+pub async fn thumb(app: &Shared, user: &User, id: &str) -> axum::response::Response {
+    use axum::http::{HeaderValue, header};
+    let full = download(app, user, id);
+    if !full.status().is_success() {
+        return full;
+    }
+    let Some((chat, _, _, ct)) = id.parse().ok().and_then(|id| app.store.chat_file(id).ok().flatten()) else { return full };
+    let Some((path, ct)) = crate::thumbs::chat_preview(app, &files_dir(app, chat).join(id), &ct.to_ascii_lowercase()).await else { return full };
+    let Some(mut small) = crate::filebody::answer(&path) else { return full };
+    let h = small.headers_mut();
+    for name in ["content-security-policy", "x-content-type-options", "cache-control"] {
+        if let Some(v) = full.headers().get(name) {
+            h.insert(name, v.clone());
+        }
+    }
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(ct));
+    small
+}
+
 /// GET /chat/files?chat=&pictures=1&before= — everything sent as a file in
 /// a conversation (the Files tab), or the pictures and GIFs (the Photos
 /// tab), newest first, 100 at a time.
@@ -613,7 +635,9 @@ pub fn purge_deleted(app: &Shared) {
     match app.store.purge_deleted_chat_messages() {
         Ok(files) => {
             for (chat, f) in files {
-                let _ = std::fs::remove_file(files_dir(app, chat).join(f.to_string()));
+                let path = files_dir(app, chat).join(f.to_string());
+                crate::thumbs::forget_chat_preview(&path);
+                let _ = std::fs::remove_file(path);
             }
         }
         Err(e) => tracing::warn!("purging deleted chat messages failed: {e:#}"),

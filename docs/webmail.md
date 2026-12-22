@@ -814,7 +814,10 @@ search in the conversation and *More options*. *Files* and *Photos* list
 everything ever sent in the conversation, not only the messages loaded
 (`GET /mail/api/chat/files?chat=&pictures=1&before=`, 100 at a time, newest
 first; pictures and GIFs under *Photos*, everything else under *Files*); a
-picture opens over the page. The message box has emoji, file, picture, GIF
+picture opens over the page. The conversation and *Photos* load pictures as
+small versions (`GET /mail/api/chat/thumb/<id>`, at most 640 px, kept next to
+the file; files up to 64 KB and animated pictures come as they are), the
+original only when a picture is opened or saved. The message box has emoji, file, picture, GIF
 and *+* (poll, meet now, new meeting) beside the text, and the send button.
 **Meeting chats**: the first person with an account who joins a meeting link
 makes its conversation (kind `meeting`, named after the meeting, column
@@ -887,7 +890,7 @@ and room accounts can't be chatted with. Endpoints: `GET /mail/api/chats`, `GET 
 /mail/api/chat/react` (`{ "id", "emoji" }`, toggles), `POST
 /mail/api/chat/typing` (`{ "chat" }`), `POST
 /mail/api/chat/file?chat=&name=&text=` (the file as request body, its type
-as `Content-Type`), `GET /mail/api/chat/file/<id>`, `POST
+as `Content-Type`), `GET /mail/api/chat/file/<id>`, `GET /mail/api/chat/thumb/<id>`, `POST
 /mail/api/chat/message/edit` / `…/delete` (`{ "id", "body"? }`), `POST
 /mail/api/chat/read`, `…/member` (`{ "chat", "email" }`), `…/rename`,
 `…/leave` (`{ "chat" }`), `…/settings` (`{ "chat", "pinned"?, "muted"?,
