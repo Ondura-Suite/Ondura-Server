@@ -633,8 +633,11 @@ Tables `online_archives`, `online_archive_folders`, `litigation_holds` and
 
 *Who may send*: anyone (also from outside), people of the organisation
 (signed in here; mail from other servers is refused with `550 5.7.1` at
-`RCPT`), or members only (by any of their addresses). People here who may
-not send get a bounce. Endpoints: `GET /admin/api/groups`, `POST
+`RCPT`), or members only (by any of their addresses). A member outside is
+known by the address their server gives, so with `verify_incoming` that
+server has to be one the address's domain names in its SPF record. People
+here who may not send get a bounce. A list's address is its own also in a
+domain with a catch-all alias. Endpoints: `GET /admin/api/groups`, `POST
 /admin/api/groups` (`{ address, name, kind: "list"|"team", who:
 "anyone"|"org"|"members", members: [addresses] }`), `POST
 /admin/api/groups/<id>` (`{ name, who, members }`), `DELETE
@@ -1327,7 +1330,7 @@ Classic Outlook for Windows (MAPI) is not supported; use Ondura Mail on Windows.
 
 ## Mail flow
 
-**Incoming**: other servers deliver to port 25. Ondura Server accepts mail only for its domains, checks SPF, DKIM and DMARC (result in the `Authentication-Results` header), rejects mail that fails DMARC with `p=reject` and puts `p=quarantine` failures and spam into the junk folder.
+**Incoming**: other servers deliver to port 25. Ondura Server accepts mail only for its domains, checks SPF, DKIM and DMARC (result in the `Authentication-Results` header), rejects mail that fails DMARC with `p=reject` and puts `p=quarantine` failures and spam into the junk folder. DMARC speaks for the one domain in `From` and says nothing about a message that names addresses of several domains there; such a message could show anyone's address next to one of its own, so it is rejected as well (with `enforce_dmarc = false` it goes to the junk folder). Mail from people here names exactly one sender, an address they may send from.
 
 **Outgoing**: messages to other domains are signed with the domain's DKIM key and delivered via the recipient's MX hosts, with opportunistic TLS. Failed attempts are retried after 5, 10 and 30 minutes, then every few hours; after `queue_lifetime_days` the sender gets a non-delivery report. The queue is visible in the Admin Center and with `ondura-server queue list`.
 

@@ -230,6 +230,13 @@ fn search_text_of(msg: &mail_parser::Message<'_>) -> String {
     collapsed.chars().take(64 * 1024).collect()
 }
 
+/// The authors a message names: every address of every From line. There
+/// should be one; with several, each reader program shows another one.
+pub fn authors(raw: &[u8]) -> Vec<Person> {
+    let Some(msg) = parse(raw) else { return vec![] };
+    msg.header_values(mail_parser::HeaderName::From).flat_map(|v| persons(v.as_address())).collect()
+}
+
 /// The Sender header (who sent the message on behalf of From), if any.
 pub fn sender(raw: &[u8]) -> Option<Person> {
     let msg = parse(raw)?;
@@ -637,14 +644,14 @@ pub fn has_header(raw: &[u8], name: &str) -> bool {
 pub fn remove_header(raw: &[u8], name: &str) -> Vec<u8> {
     let end = find_header_end(raw);
     let head = String::from_utf8_lossy(&raw[..end]).into_owned();
-    let prefix = format!("{}:", name.to_ascii_lowercase());
     let mut out = String::with_capacity(head.len());
     let mut skipping = false;
     for line in head.split_inclusive('\n') {
         if skipping && (line.starts_with(' ') || line.starts_with('\t')) {
             continue;
         }
-        skipping = line.to_ascii_lowercase().starts_with(&prefix);
+        // `From :` is the same header (RFC 5322, 4.5).
+        skipping = line.split_once(':').is_some_and(|(n, _)| n.trim_end().eq_ignore_ascii_case(name));
         if !skipping {
             out.push_str(line);
         }

@@ -2838,6 +2838,11 @@ impl Store {
         if let Some(id) = lookup(&address)? {
             return Ok(Some((id, true)));
         }
+        // A distribution list isn't an account: its mail goes to its members,
+        // not to the one who takes what nobody has.
+        if db.query_row("SELECT 1 FROM mail_groups WHERE address = ?1 AND kind = 'list'", [&address], |r| r.get::<_, i64>(0)).optional()?.is_some() {
+            return Ok(None);
+        }
         if let Some((base, _)) = local.split_once('+')
             && let Some(id) = lookup(&format!("{base}@{domain}"))?
         {

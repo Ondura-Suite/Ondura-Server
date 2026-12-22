@@ -73,8 +73,11 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   own.
 - **SMTP.** No open relay: port 25 takes mail for local domains only, relaying
   needs authentication on the submission ports, and submission refuses a
-  spoofed `From`. SPF, DKIM and DMARC are evaluated on inbound mail (DMARC
-  optionally enforced), outbound mail is DKIM-signed. Header values with
+  spoofed `From`, also a second address or a second `From` line next to an
+  allowed one. SPF, DKIM and DMARC are evaluated on inbound mail (DMARC
+  optionally enforced); a message whose `From` names several domains, which
+  DMARC doesn't cover, is refused like one that fails. Outbound mail is
+  DKIM-signed. Header values with
   control characters are encoded, so a display name can't inject headers.
   Per-command and TLS-handshake timeouts bound slow-loris behaviour; size and
   line limits bound memory per connection. From other servers a message ends

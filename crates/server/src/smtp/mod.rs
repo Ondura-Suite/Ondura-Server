@@ -279,7 +279,13 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                 let list = if local && user_id.is_none() { s.app.store.group_by_address(&addr).ok().flatten().filter(|g| g.kind == "list") } else { None };
                 if let Some(g) = &list {
                     let sender = s.mail_from.clone().unwrap_or_default();
-                    if !s.app.store.may_send_to_group(g, &sender, s.mode != Mode::Inbound).unwrap_or(false) {
+                    let mut may = s.app.store.may_send_to_group(g, &sender, s.mode != Mode::Inbound).unwrap_or(false);
+                    // Any server can name a member's address: the member's
+                    // domain has to vouch for it.
+                    if may && g.who == "members" && s.mode == Mode::Inbound && s.app.cfg.smtp.verify_incoming && s.app.dns.is_some() {
+                        may = s.spf_pass().await;
+                    }
+                    if !may {
                         s.refuse(&mut conn, &addr, "550 5.7.1 You may not send to this group").await?;
                         continue;
                     }
@@ -622,6 +628,10 @@ impl Session {
         {
             let verdict = verify_message(dns, &raw, self.ip(), self.helo.as_deref().unwrap_or(""), &mail_from, self.app.mail_hostname()).await;
             headers.push(("Authentication-Results".into(), verdict.header));
+            if verdict.unclear_from && self.app.cfg.smtp.enforce_dmarc {
+                info!(from = %mail_from, peer = %self.peer, "rejected: authors of several domains");
+                return "550 5.7.1 The message names more than one sender in From".into();
+            }
             if verdict.reject && self.app.cfg.smtp.enforce_dmarc {
                 info!(from = %mail_from, peer = %self.peer, "rejected by DMARC policy");
                 return "550 5.7.1 Rejected by the DMARC policy of the sender domain".into();
@@ -848,6 +858,8 @@ pub struct Verdict {
     pub header: String,
     pub reject: bool,
     pub quarantine: bool,
+    /// From names addresses of several domains, so no check covers it.
+    pub unclear_from: bool,
     /// The results that count for the spam score.
     pub auth: antispam::Auth,
 }
@@ -857,8 +869,10 @@ pub async fn verify_message(dns: &mail_auth::MessageAuthenticator, raw: &[u8], i
     use mail_auth::dmarc::Policy;
     use mail_auth::{AuthenticatedMessage, AuthenticationResults, DmarcResult, dmarc::verify::DmarcParameters, spf::verify::SpfParameters};
     let Some(msg) = AuthenticatedMessage::parse(raw) else {
-        return Verdict { header: format!("{hostname}; none"), reject: false, quarantine: false, auth: Default::default() };
+        let unclear_from = unclear_from(raw, &[]);
+        return Verdict { header: format!("{hostname}; none"), reject: false, quarantine: unclear_from, unclear_from, auth: Default::default() };
     };
+    let unclear_from = unclear_from(raw, &msg.from);
     let sender = if mail_from.is_empty() { format!("postmaster@{helo}") } else { mail_from.to_string() };
     let spf = dns.verify_spf(SpfParameters::verify_mail_from(ip, helo, hostname, &sender)).await;
     let dkim = dns.verify_dkim(&msg).await;
@@ -871,15 +885,31 @@ pub async fn verify_message(dns: &mail_auth::MessageAuthenticator, raw: &[u8], i
         .with_dmarc_result(&dmarc)
         .to_string();
     let header = header.trim_start_matches("Authentication-Results:").trim().trim_end_matches("\r\n").to_string();
-    let failed = matches!(dmarc.result(), DmarcResult::Fail(_));
+    let failed = unclear_from || matches!(dmarc.result(), DmarcResult::Fail(_));
     let auth = antispam::Auth {
         spf_fail: spf.result() == mail_auth::SpfResult::Fail,
         spf_softfail: spf.result() == mail_auth::SpfResult::SoftFail,
         dkim_fail: !dkim.is_empty() && dkim.iter().all(|d| matches!(d.result(), mail_auth::DkimResult::Fail(_) | mail_auth::DkimResult::PermError(_))),
         dmarc_fail: failed,
-        dmarc_enforced_pass: matches!(dmarc.result(), DmarcResult::Pass) && matches!(dmarc.policy(), Policy::Quarantine | Policy::Reject),
+        dmarc_enforced_pass: !unclear_from && matches!(dmarc.result(), DmarcResult::Pass) && matches!(dmarc.policy(), Policy::Quarantine | Policy::Reject),
     };
-    Verdict { header, reject: failed && dmarc.policy() == Policy::Reject, quarantine: failed && dmarc.policy() == Policy::Quarantine, auth }
+    Verdict { header, reject: failed && dmarc.policy() == Policy::Reject, quarantine: unclear_from || (failed && dmarc.policy() == Policy::Quarantine), unclear_from, auth }
+}
+
+/// Whether it isn't clear which domain wrote a message: DMARC is about the
+/// one domain in From and says nothing when there are several (RFC 7489,
+/// 6.6.1), so a message could name anyone next to an address of its own.
+/// `checked` is what the DMARC check read from the message; it has to be
+/// what people are shown.
+fn unclear_from(raw: &[u8], checked: &[String]) -> bool {
+    let shown = mime::authors(raw);
+    if checked.is_empty() && !shown.is_empty() {
+        return true;
+    }
+    let mut domains: Vec<String> = shown.iter().map(|p| p.email.as_str()).chain(checked.iter().map(String::as_str)).filter_map(|a| a.rsplit_once('@')).map(|(_, d)| d.trim_end_matches('.').to_lowercase()).collect();
+    domains.sort();
+    domains.dedup();
+    domains.len() > 1
 }
 
 #[cfg(test)]
@@ -927,6 +957,35 @@ mod tests {
         app.store.update_user(user.id, None, None, None, Some(false)).unwrap();
         assert!(say(&mut c, "MAIL FROM:<niklas@example.com>").await.starts_with("421"));
         assert_eq!(c.read(&mut [0u8; 16]).await.unwrap(), 0);
+    }
+
+    #[test]
+    fn a_message_has_one_author_domain() {
+        let check = |head: &str| {
+            let raw = format!("{head}To: a@example.com\r\n\r\nx");
+            let checked = mail_auth::AuthenticatedMessage::parse(raw.as_bytes()).map(|m| m.from.clone()).unwrap_or_default();
+            unclear_from(raw.as_bytes(), &checked)
+        };
+        for clear in [
+            "From: Chef <chef@bank.example>\r\n",
+            "From: \"chef@bank.example\" <x@other.example>\r\n",
+            "From: Chef <chef@bank.example>, Info <info@BANK.example>\r\n",
+            "From: =?utf-8?q?M=C3=BCller=2C_Eva?= <eva@bank.example>\r\n",
+            "From: Eva\r\n <eva@bank.example>\r\n",
+            "From: MAILER-DAEMON\r\n",
+            "Subject: none\r\n",
+        ] {
+            assert!(!check(clear), "{clear}");
+        }
+        for unclear in [
+            "From: Chef <chef@bank.example>, x@other.example\r\n",
+            "From: x@other.example\r\nFrom: Chef <chef@bank.example>\r\n",
+            "From: Chef <chef@bank.example>\r\nFROM: x@other.example\r\n",
+            "From : Chef <chef@bank.example>\r\nFrom: x@other.example\r\n",
+            "From: Team: chef@bank.example, x@other.example;\r\n",
+        ] {
+            assert!(check(unclear), "{unclear}");
+        }
     }
 
     #[test]

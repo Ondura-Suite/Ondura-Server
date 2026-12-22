@@ -51,6 +51,11 @@ async fn send_checked(app: &Shared, user: &User, raw: Vec<u8>, opts: Options, su
     // Only the server sets Sender: on behalf of someone, it names the person
     // who actually sent the message.
     raw = mime::remove_header(&raw, "Sender");
+    // One author, checked here: of several, others would see one that wasn't.
+    let authors = mime::authors(&raw).len();
+    if authors > 1 {
+        bail!("A message has one sender, this one names {authors} in From");
+    }
     let from = match &meta.from {
         Some(f) => {
             if !allowed.iter().any(|a| a.eq_ignore_ascii_case(&f.email)) && !app.store.delivers_to(user.id, &f.email)? {
@@ -59,6 +64,11 @@ async fn send_checked(app: &Shared, user: &User, raw: Vec<u8>, opts: Options, su
                 }
                 raw = mime::prepend_headers(&raw, &[("Sender".into(), mime::format_person(&user.person()))]);
             }
+            if !super::outbound::wire_safe(&f.email) {
+                bail!("The address {:?} is not valid.", f.email);
+            }
+            // Written anew, so everyone reads from it the address checked here.
+            raw = mime::prepend_headers(&mime::remove_header(&raw, "From"), &[("From".into(), mime::format_person(f))]);
             f.email.to_ascii_lowercase()
         }
         None => {
@@ -190,6 +200,41 @@ mod tests {
 
         let spoof = b"From: boss@example.com\r\nTo: anna@example.com\r\n\r\nx".to_vec();
         assert!(send(&app, &user, spoof, Options::default()).await.is_err());
+        // Nobody else next to one's own address either, in whatever way.
+        for from in [
+            "From: niklas@example.com, boss@example.com",
+            "From: boss@example.com, niklas@example.com",
+            "From: boss@example.com\r\nFrom: niklas@example.com",
+            "From: niklas@example.com\r\nFrom: boss@example.com",
+            "From : boss@example.com\r\nFrom: niklas@example.com",
+            "From: niklas@example.com\r\nfrom : boss@example.com",
+        ] {
+            let raw = format!("{from}\r\nTo: anna@example.com\r\n\r\nx").into_bytes();
+            assert!(send(&app, &user, raw, Options::default()).await.is_err(), "{from}");
+        }
+        assert_eq!(app.store.items(inbox.id, 0, 10).unwrap().len(), 1);
+        // What was checked is what everyone reads.
+        let raw = "Subject: Hi\r\nFROM : =?utf-8?q?J=C3=B6rg=2C?=\r\n =?utf-8?q?_M=2E?= <Niklas@example.com>\r\nTo: anna@example.com\r\n\r\nx".as_bytes().to_vec();
+        send(&app, &user, raw, Options::default()).await.unwrap();
+        let last = app.store.items(inbox.id, 0, 10).unwrap().into_iter().max_by_key(|i| i.id).unwrap();
+        let text = String::from_utf8_lossy(&app.store.mime(last.id).unwrap().unwrap()).into_owned();
+        assert_eq!(text.lines().filter(|l| l.to_ascii_lowercase().starts_with("from")).count(), 1, "{text}");
+        assert_eq!(crate::mime::parse_meta(text.as_bytes()).from.unwrap(), crate::model::Person { name: "Jörg, M.".into(), email: "Niklas@example.com".into() });
+    }
+
+    #[tokio::test]
+    async fn a_list_keeps_its_mail_in_a_catch_all_domain() {
+        let (app, user) = crate::app::App::test();
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        app.store.add_alias("@example.com", user.id).unwrap();
+        let g = app.store.add_group("team@example.com", "Team", "list", "org", 0, 0).unwrap();
+        app.store.set_group_members(g.id, &["anna@example.com".into()]).unwrap();
+        let raw = b"From: niklas@example.com\r\nTo: team@example.com\r\nSubject: List\r\n\r\nx".to_vec();
+        send(&app, &user, raw, Options::default()).await.unwrap();
+        let count = |u: i64| app.store.items(app.store.folder_by_role(u, "inbox").unwrap().unwrap().id, 0, 10).unwrap().len();
+        assert_eq!((count(anna.id), count(user.id)), (1, 0));
+        // Its address isn't one the owner of the catch-all sends from.
+        assert!(!app.store.delivers_to(user.id, "team@example.com").unwrap() && app.store.delivers_to(user.id, "anything@example.com").unwrap());
     }
 
     #[tokio::test]
