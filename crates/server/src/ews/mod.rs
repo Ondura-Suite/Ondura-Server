@@ -233,8 +233,7 @@ pub fn item_ref(ctx: &Ctx, n: &Node) -> EwsResult<ItemRef> {
         "OccurrenceItemId" => {
             let master = n.attr("RecurringMasterId").and_then(parse_item_id).ok_or_else(EwsError::not_found)?.item();
             let index: usize = n.attr("InstanceIndex").and_then(|i| i.parse().ok()).filter(|i| *i >= 1).ok_or_else(EwsError::not_found)?;
-            let item = ctx.app.store.item(master)?.ok_or_else(EwsError::not_found)?;
-            let e = item.event().ok_or_else(EwsError::not_found)?;
+            let e = load_item(ctx, ItemRef::Item(master))?.event().ok_or_else(EwsError::not_found)?;
             let occ = e.occurrences(e.start, e.start + 400 * 366 * 86_400);
             let o = occ.get(index - 1).ok_or_else(|| EwsError::new("ErrorCalendarOccurrenceIndexIsOutOfRecurrenceRange", "The occurrence index is out of range."))?;
             Ok(ItemRef::Occurrence(master, o.original_start))

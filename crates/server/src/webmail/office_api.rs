@@ -269,10 +269,11 @@ struct SaveBody {
 pub fn save(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
     let b: SaveBody = parse(body)?;
     let sess = app.store.office_session(b.item).map_err(internal)?.ok_or_else(not_found)?;
+    let write = who.may(app, b.item, sess.doc_id).ok_or_else(not_found)?;
     if sess.doc_id != b.doc {
         return Ok(json!({ "saved": false, "conflict": true }));
     }
-    if who.may(app, b.item, b.doc) != Some(true) {
+    if !write {
         return Err((StatusCode::FORBIDDEN, "You can't change this file.".into()));
     }
     let by = match who {
@@ -509,10 +510,11 @@ pub fn revisions(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         _ => return Err(bad("Only text documents have tracked changes here.")),
     };
     let sess = app.store.office_session(b.item).map_err(internal)?.ok_or_else(not_found)?;
+    let write = Who::User(user).may(app, b.item, sess.doc_id).ok_or_else(not_found)?;
     if sess.doc_id != b.doc {
         return Ok(json!({ "saved": false, "conflict": true }));
     }
-    if Who::User(user).may(app, b.item, b.doc) != Some(true) {
+    if !write {
         return Err((StatusCode::FORBIDDEN, "You can't change this file.".into()));
     }
     let saved = write_back(app, Some(user), user.id, b.item, b.doc, b.rev, &HashMap::new(), None)?;
@@ -759,7 +761,7 @@ pub fn mention(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         if !addr.contains('@') {
             continue;
         }
-        let Some(u) = app.store.resolve_address(addr).ok().flatten().and_then(|(uid, _)| app.store.user(uid).ok().flatten()) else { continue };
+        let Some(u) = app.store.user_of_address(addr).ok().flatten() else { continue };
         if u.id == user.id || !u.enabled || can.iter().any(|x| x.id == u.id) || missing.contains(&u.email) {
             continue;
         }
