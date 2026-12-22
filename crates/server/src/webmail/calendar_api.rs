@@ -1,6 +1,7 @@
 //! Calendar endpoints: list a date range, create/update/delete, respond.
 
 use axum::body::Bytes;
+use futures::StreamExt;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -88,9 +89,8 @@ fn occurrence_json(item_id: i64, folder: i64, e: &Event, times: (i64, i64, i64),
 /// The first Ondura Meet link in a description (`…/meet/join/<token>`).
 pub(crate) fn meeting_link(text: &str) -> Option<String> {
     let at = text.find("/meet/join/")?;
-    let start = text[..at].rfind(|c: char| c.is_whitespace() || c == '<' || c == '"' || c == '(').map_or(0, |i| i + 1);
+    let prefix = text[..at].rsplit(|c: char| c.is_whitespace() || c == '<' || c == '"' || c == '(').next().unwrap_or("");
     let token: String = text[at + 11..].chars().take_while(|c| c.is_ascii_hexdigit()).collect();
-    let prefix = &text[start..at];
     if !crate::meetings::is_token(&token) || !(prefix.starts_with("https://") || prefix.starts_with("http://")) {
         return None;
     }
@@ -805,12 +805,15 @@ pub fn subscription_events(app: &Shared, user: &User, query: &str) -> ApiResult 
 
 /// Fetch subscribed calendars that are due again. Run in the background.
 pub async fn refresh_subscriptions(app: &Shared) {
-    let stale = app.store.stale_subscriptions(crate::store::now() - REFRESH_EVERY, 5).unwrap_or_default();
-    for s in stale {
-        let r = fetch_feed(&s.url).await;
-        if let Err(e) = &r {
-            tracing::info!(id = s.id, "calendar subscription not updated: {e}");
-        }
-        let _ = app.store.set_subscription_result(s.id, r.as_deref().map_err(|e| e.as_str()));
-    }
+    let stale = app.store.stale_subscriptions(crate::store::now() - REFRESH_EVERY, 50).unwrap_or_default();
+    // Several at once: one slow server doesn't keep the others waiting.
+    futures::stream::iter(stale)
+        .for_each_concurrent(10, |s| async move {
+            let r = fetch_feed(&s.url).await;
+            if let Err(e) = &r {
+                tracing::info!(id = s.id, "calendar subscription not updated: {e}");
+            }
+            let _ = app.store.set_subscription_result(s.id, r.as_deref().map_err(|e| e.as_str()));
+        })
+        .await;
 }

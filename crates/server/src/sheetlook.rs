@@ -49,7 +49,7 @@ fn rels(zip: &Archive, part: &str) -> HashMap<String, String> {
 /// "#rrggbb" from an ARGB or RGB colour attribute.
 fn argb(n: Option<&Node>) -> Option<String> {
     let v = n?.attr("rgb")?;
-    let v = if v.len() == 8 { &v[2..] } else { v };
+    let v = if v.len() == 8 { v.get(2..)? } else { v };
     (v.len() == 6 && v.chars().all(|c| c.is_ascii_hexdigit())).then(|| format!("#{}", v.to_ascii_lowercase()))
 }
 

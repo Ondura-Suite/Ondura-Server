@@ -10,10 +10,12 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
+use std::time::Duration;
 
 use anyhow::{anyhow, bail, Context, Result};
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use base64::Engine;
+use futures::StreamExt;
 use ring::rand::{SecureRandom, SystemRandom};
 use ring::signature::{EcdsaKeyPair, KeyPair, ECDSA_P256_SHA256_FIXED_SIGNING};
 use ring::{aead, agreement, hkdf};
@@ -257,31 +259,49 @@ pub fn public_key(app: &Shared) -> Option<String> {
 /// language (`msg(true)` is German). Subscriptions the push service says are
 /// gone are removed.
 pub async fn send(app: &Shared, user_id: i64, msg: &(dyn Fn(bool) -> Message + Sync)) {
-    let Some(v) = vapid(app) else { return };
+    send_all(app, user_id, &[both(msg)]).await;
+}
+
+/// A message in English and in German.
+type Both = [Message; 2];
+
+fn both(msg: &dyn Fn(bool) -> Message) -> Both {
+    [msg(false), msg(true)]
+}
+
+/// Several messages in their order, to all browsers at once: a slow push
+/// service holds up its own browser only.
+async fn send_all(app: &Shared, user_id: i64, messages: &[Both]) {
+    let Some(v) = vapid(app).filter(|_| !messages.is_empty()) else { return };
     let Ok(subs) = app.store.push_subscriptions(user_id) else { return };
-    let contact = format!("mailto:postmaster@{}", app.cfg.hostname);
-    for s in subs {
-        let Ok(payload) = serde_json::to_vec(&msg(s.lang.starts_with("de"))) else { continue };
-        let result = async {
-            let body = encrypt(&payload, &s.p256dh, &s.auth)?;
-            let headers = [
-                ("Authorization", v.authorization(&s.endpoint, &contact)?),
-                ("Content-Encoding", "aes128gcm".to_string()),
-                ("Content-Type", "application/octet-stream".to_string()),
-                ("TTL", "86400".to_string()),
-                ("Urgency", "normal".to_string()),
-            ];
-            crate::fetch::post(&s.endpoint, &headers, &body).await
+    let to = |s: Subscription| async move {
+        for m in messages {
+            send_to(app, v, &s, &m[usize::from(s.lang.starts_with("de"))]).await;
         }
-        .await;
-        match result {
-            Ok(404 | 410) => {
-                let _ = app.store.drop_push_endpoint(&s.endpoint);
-            }
-            Ok(code) if !(200..300).contains(&code) => tracing::debug!(code, "push service refused a message"),
-            Ok(_) => {}
-            Err(e) => tracing::debug!("push failed: {e:#}"),
+    };
+    futures::future::join_all(subs.into_iter().map(to)).await;
+}
+
+async fn send_to(app: &Shared, v: &Vapid, s: &Subscription, msg: &Message) {
+    let result = async {
+        let body = encrypt(&serde_json::to_vec(msg)?, &s.p256dh, &s.auth)?;
+        let headers = [
+            ("Authorization", v.authorization(&s.endpoint, &format!("mailto:postmaster@{}", app.cfg.hostname))?),
+            ("Content-Encoding", "aes128gcm".to_string()),
+            ("Content-Type", "application/octet-stream".to_string()),
+            ("TTL", "86400".to_string()),
+            ("Urgency", "normal".to_string()),
+        ];
+        crate::fetch::post(&s.endpoint, &headers, &body).await
+    }
+    .await;
+    match result {
+        Ok(404 | 410) => {
+            let _ = app.store.drop_push_endpoint(&s.endpoint);
         }
+        Ok(code) if !(200..300).contains(&code) => tracing::debug!(code, "push service refused a message"),
+        Ok(_) => {}
+        Err(e) => tracing::debug!("push failed: {e:#}"),
     }
 }
 
@@ -381,105 +401,122 @@ pub fn due_reminders(app: &Shared, user_id: i64, since: i64, until: i64) -> Vec<
     out
 }
 
-/// One run of the push job: new notices and due reminders for every account
-/// with a subscription. `since` is the end of the previous run.
 /// When an urgent chat message was last pushed to someone again.
 fn urgent_sent() -> &'static std::sync::Mutex<std::collections::HashMap<(i64, i64), i64>> {
     static M: std::sync::OnceLock<std::sync::Mutex<std::collections::HashMap<(i64, i64), i64>>> = std::sync::OnceLock::new();
     M.get_or_init(Default::default)
 }
 
+/// Accounts served at once, and how long one of them may take.
+const AT_ONCE: usize = 16;
+const LONGEST: Duration = Duration::from_secs(60);
+
+/// One run of the push job: new notices and due reminders for every account
+/// with a subscription. `since` is the end of the previous run.
 pub async fn run(app: &Shared, since: i64, until: i64) {
     let Ok(users) = app.store.push_users() else { return };
-    for uid in users {
-        if !matches!(app.store.user(uid), Ok(Some(u)) if u.enabled) {
-            continue;
-        }
-        // Notices from the bell, newer than the last one pushed.
-        if let Ok(list) = app.store.activities(uid, 20) {
-            let newest = list.iter().map(|a| a.id).max().unwrap_or(0);
-            // On the first run for an account nothing old is sent; it starts from here.
-            if let Ok(Some(mark)) = app.store.push_mark(uid) {
-                // Mentions and replies in chat come with the chat's own
-                // notification; reactions only show in the activity.
-                for a in list.iter().rev().filter(|a| a.id > mark && !a.read && !matches!(a.kind.as_str(), "chat_mention" | "chat_reply" | "chat_reaction")) {
-                    let url = if a.link.starts_with('/') { a.link.clone() } else { "/mail".into() };
-                    let msg = |de: bool| Message { title: notice_text(&a.kind, &a.actor, &a.subject, de), body: a.detail.clone(), url: url.clone(), tag: format!("activity-{}", a.id) };
-                    send(app, uid, &msg).await;
-                }
-            }
-            let _ = app.store.set_push_mark(uid, newest);
-        }
-        // Chat messages not read yet, one notification per conversation.
-        if let Ok(mark) = app.store.chat_push_mark(uid) {
-            let newest = app.store.chat_last_id().unwrap_or(0);
-            if let Some(mark) = mark {
-                let mut per_chat: Vec<(i64, String, String, usize)> = Vec::new();
-                let me = app.store.user(uid).ok().flatten();
-                let prefs = app.store.settings(uid).map(|s| s.meet).unwrap_or_default();
-                for crate::chat::ChatNotice { chat, author, text, name, direct, channel, .. } in app.store.chat_to_notify(uid, mark).unwrap_or_default() {
-                    let mentioned = !direct && me.as_ref().is_some_and(|u| crate::chat::mentions(&text, &u.name, &u.email));
-                    // Channel posts reach phones only when they mention someone;
-                    // with message notifications off only mentions come.
-                    if (channel || !prefs.messages) && !(mentioned && prefs.mentions) {
-                        continue;
-                    }
-                    let text = if prefs.previews { text } else { String::new() };
-                    let who = if mentioned { format!("@ {author}") } else { author.clone() };
-                    let title = if direct || name.is_empty() { who } else { format!("{who} · {name}") };
-                    let text = if !prefs.previews { "…".to_string() } else if text.is_empty() { "📎".to_string() } else { text.chars().take(200).collect() };
-                    match per_chat.iter_mut().find(|c| c.0 == chat) {
-                        Some(c) => {
-                            c.1 = title;
-                            c.2 = text;
-                            c.3 += 1;
-                        }
-                        None => per_chat.push((chat, title, text, 1)),
-                    }
-                }
-                // "Do not disturb": no chat notifications (urgent messages
-                // still come again below, like Teams' priority notifications).
-                let dnd = app.store.presence_choice(uid).is_ok_and(|c| c == "dnd");
-                for (chat, title, text, n) in per_chat.into_iter().filter(|_| !dnd) {
-                    let msg = |de: bool| Message {
-                        title: title.clone(),
-                        body: if n > 1 { format!("{text} (+{} {})", n - 1, if de { "weitere" } else { "more" }) } else { text.clone() },
-                        url: format!("/meet/{chat}"),
-                        tag: format!("chat-{chat}"),
-                    };
-                    send(app, uid, &msg).await;
-                }
-            }
-            let _ = app.store.set_chat_push_mark(uid, newest);
-        }
-        // Urgent messages: again every two minutes for twenty minutes, until read.
-        let now = crate::store::now();
-        for (n, created) in app.store.urgent_unread(uid, now - 1200).unwrap_or_default() {
-            {
-                let mut sent = urgent_sent().lock().unwrap_or_else(|e| e.into_inner());
-                if sent.get(&(uid, n.id)).is_some_and(|at| now - at < 115) || now - created < 100 {
-                    continue;
-                }
-                sent.insert((uid, n.id), now);
-                sent.retain(|_, at| *at > now - 1800);
-            }
-            let title = if n.direct || n.name.is_empty() { format!("‼ {}", n.author) } else { format!("‼ {} · {}", n.author, n.name) };
-            let msg = |de: bool| Message { title: title.clone(), body: format!("{}: {}", if de { "Dringend" } else { "Urgent" }, n.text.chars().take(200).collect::<String>()), url: format!("/meet/{}", n.chat), tag: format!("chat-{}", n.chat) };
-            send(app, uid, &msg).await;
-        }
-        for (key, title, body, url) in due_reminders(app, uid, since, until) {
-            {
-                let mut sent = sent_reminders().lock().unwrap_or_else(|e| e.into_inner());
-                if sent.contains_key(&key) {
-                    continue;
-                }
-                sent.insert(key, until);
-                sent.retain(|_, at| *at > until - 86_400);
-            }
-            let msg = |de: bool| Message { title: format!("{} {title}", if de { "Erinnerung:" } else { "Reminder:" }), body: body.clone(), url: url.clone(), tag: format!("reminder-{}-{}", key.0, key.1) };
-            send(app, uid, &msg).await;
-        }
+    let one = |uid| {
+        let app = app.clone();
+        crate::services::apart("push notices", async move {
+            let messages = waiting(&app, uid, since, until);
+            let _ = tokio::time::timeout(LONGEST, send_all(&app, uid, &messages)).await;
+        })
+    };
+    futures::stream::iter(users).map(one).buffer_unordered(AT_ONCE).for_each(|_| std::future::ready(())).await;
+}
+
+/// What an account is to be told now. It counts as told from here on:
+/// losing a notification is better than getting it every half minute.
+fn waiting(app: &Shared, uid: i64, since: i64, until: i64) -> Vec<Both> {
+    let mut out = Vec::new();
+    if !matches!(app.store.user(uid), Ok(Some(u)) if u.enabled) {
+        return out;
     }
+    // Notices from the bell, newer than the last one pushed.
+    if let Ok(list) = app.store.activities(uid, 20) {
+        let newest = list.iter().map(|a| a.id).max().unwrap_or(0);
+        // On the first run for an account nothing old is sent; it starts from here.
+        if let Ok(Some(mark)) = app.store.push_mark(uid) {
+            // Mentions and replies in chat come with the chat's own
+            // notification; reactions only show in the activity.
+            for a in list.iter().rev().filter(|a| a.id > mark && !a.read && !matches!(a.kind.as_str(), "chat_mention" | "chat_reply" | "chat_reaction")) {
+                let url = if a.link.starts_with('/') { a.link.clone() } else { "/mail".into() };
+                let msg = |de: bool| Message { title: notice_text(&a.kind, &a.actor, &a.subject, de), body: a.detail.clone(), url: url.clone(), tag: format!("activity-{}", a.id) };
+                out.push(both(&msg));
+            }
+        }
+        let _ = app.store.set_push_mark(uid, newest);
+    }
+    // Chat messages not read yet, one notification per conversation.
+    if let Ok(mark) = app.store.chat_push_mark(uid) {
+        let newest = app.store.chat_last_id().unwrap_or(0);
+        if let Some(mark) = mark {
+            let mut per_chat: Vec<(i64, String, String, usize)> = Vec::new();
+            let me = app.store.user(uid).ok().flatten();
+            let prefs = app.store.settings(uid).map(|s| s.meet).unwrap_or_default();
+            for crate::chat::ChatNotice { chat, author, text, name, direct, channel, .. } in app.store.chat_to_notify(uid, mark).unwrap_or_default() {
+                let mentioned = !direct && me.as_ref().is_some_and(|u| crate::chat::mentions(&text, &u.name, &u.email));
+                // Channel posts reach phones only when they mention someone;
+                // with message notifications off only mentions come.
+                if (channel || !prefs.messages) && !(mentioned && prefs.mentions) {
+                    continue;
+                }
+                let text = if prefs.previews { text } else { String::new() };
+                let who = if mentioned { format!("@ {author}") } else { author.clone() };
+                let title = if direct || name.is_empty() { who } else { format!("{who} · {name}") };
+                let text = if !prefs.previews { "…".to_string() } else if text.is_empty() { "📎".to_string() } else { text.chars().take(200).collect() };
+                match per_chat.iter_mut().find(|c| c.0 == chat) {
+                    Some(c) => {
+                        c.1 = title;
+                        c.2 = text;
+                        c.3 += 1;
+                    }
+                    None => per_chat.push((chat, title, text, 1)),
+                }
+            }
+            // "Do not disturb": no chat notifications (urgent messages
+            // still come again below, like Teams' priority notifications).
+            let dnd = app.store.presence_choice(uid).is_ok_and(|c| c == "dnd");
+            for (chat, title, text, n) in per_chat.into_iter().filter(|_| !dnd) {
+                let msg = |de: bool| Message {
+                    title: title.clone(),
+                    body: if n > 1 { format!("{text} (+{} {})", n - 1, if de { "weitere" } else { "more" }) } else { text.clone() },
+                    url: format!("/meet/{chat}"),
+                    tag: format!("chat-{chat}"),
+                };
+                out.push(both(&msg));
+            }
+        }
+        let _ = app.store.set_chat_push_mark(uid, newest);
+    }
+    // Urgent messages: again every two minutes for twenty minutes, until read.
+    let now = crate::store::now();
+    for (n, created) in app.store.urgent_unread(uid, now - 1200).unwrap_or_default() {
+        {
+            let mut sent = urgent_sent().lock().unwrap_or_else(|e| e.into_inner());
+            if sent.get(&(uid, n.id)).is_some_and(|at| now - at < 115) || now - created < 100 {
+                continue;
+            }
+            sent.insert((uid, n.id), now);
+            sent.retain(|_, at| *at > now - 1800);
+        }
+        let title = if n.direct || n.name.is_empty() { format!("‼ {}", n.author) } else { format!("‼ {} · {}", n.author, n.name) };
+        let msg = |de: bool| Message { title: title.clone(), body: format!("{}: {}", if de { "Dringend" } else { "Urgent" }, n.text.chars().take(200).collect::<String>()), url: format!("/meet/{}", n.chat), tag: format!("chat-{}", n.chat) };
+        out.push(both(&msg));
+    }
+    for (key, title, body, url) in due_reminders(app, uid, since, until) {
+        {
+            let mut sent = sent_reminders().lock().unwrap_or_else(|e| e.into_inner());
+            if sent.contains_key(&key) {
+                continue;
+            }
+            sent.insert(key, until);
+            sent.retain(|_, at| *at > until - 86_400);
+        }
+        let msg = |de: bool| Message { title: format!("{} {title}", if de { "Erinnerung:" } else { "Reminder:" }), body: body.clone(), url: url.clone(), tag: format!("reminder-{}-{}", key.0, key.1) };
+        out.push(both(&msg));
+    }
+    out
 }
 
 #[cfg(test)]

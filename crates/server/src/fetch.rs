@@ -12,8 +12,10 @@ use anyhow::{anyhow, bail, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::TlsConnector;
+use tokio_rustls::client::TlsStream;
 
 const TIMEOUT: Duration = Duration::from_secs(15);
+const LONGEST: Duration = Duration::from_secs(120);
 const MAX_REDIRECTS: usize = 3;
 
 /// Whether an address is one the server may connect to on a user's behalf.
@@ -30,27 +32,25 @@ pub fn is_public(ip: IpAddr) -> bool {
                 || v4.is_multicast()
                 || o[0] == 0
                 || (o[0] == 100 && (o[1] & 0xc0) == 64) // 100.64.0.0/10 shared address space
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0) // 192.0.0.0/24 protocol assignments
                 || (o[0] == 198 && (o[1] & 0xfe) == 18) // 198.18.0.0/15 benchmarking
                 || o[0] >= 240)
         }
         IpAddr::V6(v6) => {
-            if let Some(v4) = v6.to_ipv4_mapped() {
-                return is_public(IpAddr::V4(v4));
-            }
             let s = v6.segments();
-            // IPv4-compatible (::a.b.c.d) and NAT64 (64:ff9b::/96) addresses
-            // reach an IPv4 address: judge that one.
-            if (s[..6].iter().all(|x| *x == 0) && (s[6] != 0 || s[7] > 1)) || (s[0] == 0x64 && s[1] == 0xff9b && s[2..6].iter().all(|x| *x == 0)) {
-                let o = v6.octets();
-                return is_public(IpAddr::V4(std::net::Ipv4Addr::new(o[12], o[13], o[14], o[15])));
+            let v4 = |hi: u16, lo: u16| is_public(IpAddr::V4(((u32::from(hi) << 16) | u32::from(lo)).into()));
+            match s {
+                // An address that reaches an IPv4 address counts as that one:
+                // IPv4-mapped (::ffff:a.b.c.d), NAT64 and 6to4.
+                [0, 0, 0, 0, 0, 0xffff, ..] | [0x64, 0xff9b, 0, 0, 0, 0, ..] => v4(s[6], s[7]),
+                [0x2002, ..] => v4(s[1], s[2]),
+                // Protocol assignments (Teredo, benchmarking) and documentation.
+                [0x2001, x, ..] => x >= 0x200 && x != 0xdb8,
+                [0x3fff, x, ..] => x >= 0x1000,
+                // What the internet uses is in 2000::/3. The rest is local,
+                // reserved or multicast.
+                _ => (s[0] & 0xe000) == 0x2000,
             }
-            !(v6.is_loopback()
-                || v6.is_unspecified()
-                || v6.is_multicast()
-                || (s[0] & 0xfe00) == 0xfc00 // unique local
-                || (s[0] & 0xffc0) == 0xfe80 // link local
-                || (s[0] & 0xffc0) == 0xfec0 // site local (deprecated)
-                || (s[0] == 0x2001 && s[1] == 0x0db8)) // documentation
         }
     }
 }
@@ -85,7 +85,7 @@ fn parse_url(url: &str) -> Result<Url> {
         _ => (authority, if https { 443 } else { 80 }),
     };
     let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
-    if host.is_empty() || path.chars().any(|c| c.is_control() || c == ' ') {
+    if host.is_empty() || url.contains(|c: char| c.is_control() || c == ' ') {
         bail!("invalid address");
     }
     Ok(Url { https, host, port, path: path.split('#').next().unwrap_or("/").to_string() })
@@ -132,40 +132,71 @@ pub async fn get_start(url: &str, max_bytes: usize, accept: &str) -> Result<Vec<
     fetch(url, max_bytes, accept, true).await
 }
 
-async fn fetch(url: &str, max_bytes: usize, accept: &str, cut: bool) -> Result<Vec<u8>> {
-    let mut url = url.to_string();
-    for _ in 0..=MAX_REDIRECTS {
-        let u = parse_url(&url)?;
-        let addrs: Vec<SocketAddr> = tokio::time::timeout(TIMEOUT, tokio::net::lookup_host((u.host.as_str(), u.port))).await.map_err(|_| anyhow!("lookup timeout"))??.collect();
-        let addr = addrs.iter().copied().find(|a| is_public(a.ip())).ok_or_else(|| anyhow!("the address is not reachable from the internet"))?;
-        if addrs.iter().any(|a| !is_public(a.ip())) {
-            bail!("the address is not reachable from the internet");
-        }
-        let tcp = tokio::time::timeout(TIMEOUT, TcpStream::connect(addr)).await.map_err(|_| anyhow!("connect timeout"))??;
-        let raw = if u.https {
-            let name = rustls::pki_types::ServerName::try_from(u.host.clone())?;
-            let mut tls = tokio::time::timeout(TIMEOUT, TlsConnector::from(crate::tls::client_config(true)).connect(name, tcp)).await.map_err(|_| anyhow!("TLS timeout"))??;
-            exchange(&mut tls, &u, max_bytes, accept, cut).await?
-        } else {
-            let mut tcp = tcp;
-            exchange(&mut tcp, &u, max_bytes, accept, cut).await?
-        };
-        let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| anyhow!("no response body"))?;
-        let head = String::from_utf8_lossy(&raw[..split]).to_string();
-        let body = &raw[split + 4..];
-        let status: u16 = head.lines().next().and_then(|l| l.split_whitespace().nth(1)).and_then(|c| c.parse().ok()).unwrap_or(0);
-        if (300..400).contains(&status) {
-            let loc = head.lines().find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case("location")).map(|(_, v)| v.trim().to_string()));
-            let Some(loc) = loc else { bail!("redirect without a location") };
-            url = if loc.starts_with('/') { format!("{}://{}:{}{}", if u.https { "https" } else { "http" }, u.host, u.port, loc) } else { loc };
-            continue;
-        }
-        if status != 200 {
-            bail!("the server answered with status {status}");
-        }
-        return Ok(body.to_vec());
+/// A whole request ends in time, however slowly the other side sends: who
+/// runs it decides that, and other work waits behind it.
+async fn in_time<T>(longest: Duration, work: impl Future<Output = Result<T>>) -> Result<T> {
+    tokio::time::timeout(longest, work).await.map_err(|_| anyhow!("the server is too slow"))?
+}
+
+/// Connects to the first address of the host that answers.
+async fn connect(u: &Url, public_only: bool) -> Result<TcpStream> {
+    let addrs: Vec<SocketAddr> = tokio::time::timeout(TIMEOUT, tokio::net::lookup_host((u.host.as_str(), u.port))).await.map_err(|_| anyhow!("lookup timeout"))??.collect();
+    if public_only && addrs.iter().any(|a| !is_public(a.ip())) {
+        bail!("the address is not reachable from the internet");
     }
-    bail!("too many redirects")
+    let mut last = anyhow!("the address can't be resolved");
+    for addr in addrs {
+        match tokio::time::timeout(TIMEOUT, TcpStream::connect(addr)).await {
+            Ok(Ok(tcp)) => return Ok(tcp),
+            Ok(Err(e)) => last = e.into(),
+            Err(_) => last = anyhow!("connect timeout"),
+        }
+    }
+    Err(last)
+}
+
+async fn connect_tls(u: &Url, public_only: bool) -> Result<TlsStream<TcpStream>> {
+    let tcp = connect(u, public_only).await?;
+    let name = rustls::pki_types::ServerName::try_from(u.host.clone())?;
+    Ok(tokio::time::timeout(TIMEOUT, TlsConnector::from(crate::tls::client_config(true)).connect(name, tcp)).await.map_err(|_| anyhow!("TLS timeout"))??)
+}
+
+/// Status, header lines and body of an answer.
+fn answer(raw: &[u8]) -> Result<(u16, String, &[u8])> {
+    let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| anyhow!("no response body"))?;
+    let head = String::from_utf8_lossy(&raw[..split]).into_owned();
+    Ok((status(&head).unwrap_or(0), head, &raw[split + 4..]))
+}
+
+fn status(head: &str) -> Option<u16> {
+    head.lines().next()?.split_whitespace().nth(1)?.parse().ok()
+}
+
+async fn fetch(url: &str, max_bytes: usize, accept: &str, cut: bool) -> Result<Vec<u8>> {
+    in_time(LONGEST, async {
+        let mut url = url.to_string();
+        for _ in 0..=MAX_REDIRECTS {
+            let u = parse_url(&url)?;
+            let raw = if u.https {
+                exchange(&mut connect_tls(&u, true).await?, &u, max_bytes, accept, cut).await?
+            } else {
+                exchange(&mut connect(&u, true).await?, &u, max_bytes, accept, cut).await?
+            };
+            let (status, head, body) = answer(&raw)?;
+            if (300..400).contains(&status) {
+                let loc = head.lines().find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case("location")).map(|(_, v)| v.trim().to_string()));
+                let Some(loc) = loc else { bail!("redirect without a location") };
+                url = if loc.starts_with('/') { format!("{}://{}:{}{}", if u.https { "https" } else { "http" }, u.host, u.port, loc) } else { loc };
+                continue;
+            }
+            if status != 200 {
+                bail!("the server answered with status {status}");
+            }
+            return Ok(body.to_vec());
+        }
+        bail!("too many redirects")
+    })
+    .await
 }
 
 /// A request to a service the administrator configured, such as a sign-in
@@ -182,19 +213,26 @@ pub async fn public_request(method: &str, url: &str, headers: &[(&str, String)],
 }
 
 async fn request(method: &str, url: &str, headers: &[(&str, String)], body: &[u8], max: usize, public_only: bool) -> Result<(u16, Vec<u8>)> {
-    let u = parse_url(url)?;
-    if !u.https || url.trim().starts_with("webcal://") {
+    let u = parse_https(url)?;
+    in_time(LONGEST, async {
+        let mut tls = connect_tls(&u, public_only).await?;
+        send(&mut tls, "1.0", method, &u, headers, body).await?;
+        let raw = read_all(&mut tls, max, false).await?;
+        let (status, _, body) = answer(&raw)?;
+        Ok((status, body.to_vec()))
+    })
+    .await
+}
+
+fn parse_https(url: &str) -> Result<Url> {
+    if !url.trim().starts_with("https://") {
         bail!("only https addresses are supported");
     }
-    let addrs: Vec<SocketAddr> = tokio::time::timeout(TIMEOUT, tokio::net::lookup_host((u.host.as_str(), u.port))).await.map_err(|_| anyhow!("lookup timeout"))??.collect();
-    if public_only && addrs.iter().any(|a| !is_public(a.ip())) {
-        bail!("the address is not reachable from the internet");
-    }
-    let addr = *addrs.first().ok_or_else(|| anyhow!("the address can't be resolved"))?;
-    let tcp = tokio::time::timeout(TIMEOUT, TcpStream::connect(addr)).await.map_err(|_| anyhow!("connect timeout"))??;
-    let name = rustls::pki_types::ServerName::try_from(u.host.clone())?;
-    let mut tls = tokio::time::timeout(TIMEOUT, TlsConnector::from(crate::tls::client_config(true)).connect(name, tcp)).await.map_err(|_| anyhow!("TLS timeout"))??;
-    let mut req = format!("{method} {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: Ondura\r\nConnection: close\r\n", u.path, u.host);
+    parse_url(url)
+}
+
+async fn send(tls: &mut TlsStream<TcpStream>, version: &str, method: &str, u: &Url, headers: &[(&str, String)], body: &[u8]) -> Result<()> {
+    let mut req = format!("{method} {} HTTP/{version}\r\nHost: {}\r\nUser-Agent: Ondura\r\nConnection: close\r\n", u.path, u.host);
     if !body.is_empty() || method == "POST" {
         req.push_str(&format!("Content-Length: {}\r\n", body.len()));
     }
@@ -207,49 +245,29 @@ async fn request(method: &str, url: &str, headers: &[(&str, String)], body: &[u8
     req.push_str("\r\n");
     tls.write_all(req.as_bytes()).await?;
     tls.write_all(body).await?;
-    let raw = read_all(&mut tls, max, false).await?;
-    let split = raw.windows(4).position(|w| w == b"\r\n\r\n").ok_or_else(|| anyhow!("no response body"))?;
-    let head = String::from_utf8_lossy(&raw[..split]).to_string();
-    let status: u16 = head.lines().next().and_then(|l| l.split_whitespace().nth(1)).and_then(|c| c.parse().ok()).unwrap_or(0);
-    Ok((status, raw[split + 4..].to_vec()))
+    Ok(())
 }
 
 /// POST a body to an `https` URL on a public address (Web Push services).
 /// Returns the HTTP status; redirects are not followed.
 pub async fn post(url: &str, headers: &[(&str, String)], body: &[u8]) -> Result<u16> {
-    let u = parse_url(url)?;
-    if !u.https || url.trim().starts_with("webcal://") {
-        bail!("only https addresses are supported");
-    }
-    let addrs: Vec<SocketAddr> = tokio::time::timeout(TIMEOUT, tokio::net::lookup_host((u.host.as_str(), u.port))).await.map_err(|_| anyhow!("lookup timeout"))??.collect();
-    if addrs.is_empty() || addrs.iter().any(|a| !is_public(a.ip())) {
-        bail!("the address is not reachable from the internet");
-    }
-    let tcp = tokio::time::timeout(TIMEOUT, TcpStream::connect(addrs[0])).await.map_err(|_| anyhow!("connect timeout"))??;
-    let name = rustls::pki_types::ServerName::try_from(u.host.clone())?;
-    let mut tls = tokio::time::timeout(TIMEOUT, TlsConnector::from(crate::tls::client_config(true)).connect(name, tcp)).await.map_err(|_| anyhow!("TLS timeout"))??;
-    let mut req = format!("POST {} HTTP/1.1\r\nHost: {}\r\nUser-Agent: Ondura\r\nContent-Length: {}\r\nConnection: close\r\n", u.path, u.host, body.len());
-    for (k, v) in headers {
-        if v.contains(['\r', '\n']) || k.contains(['\r', '\n', ':']) {
-            bail!("invalid header");
+    let u = parse_https(url)?;
+    in_time(TIMEOUT * 2, async {
+        let mut tls = connect_tls(&u, true).await?;
+        send(&mut tls, "1.1", "POST", &u, headers, body).await?;
+        // Only the status line matters.
+        let mut head = Vec::new();
+        let mut tmp = [0u8; 1024];
+        while !head.windows(2).any(|w| w == b"\r\n") && head.len() < 8192 {
+            let n = tokio::time::timeout(TIMEOUT, tls.read(&mut tmp)).await.map_err(|_| anyhow!("read timeout"))??;
+            if n == 0 {
+                break;
+            }
+            head.extend_from_slice(&tmp[..n]);
         }
-        req.push_str(&format!("{k}: {v}\r\n"));
-    }
-    req.push_str("\r\n");
-    tls.write_all(req.as_bytes()).await?;
-    tls.write_all(body).await?;
-    // Only the status line matters.
-    let mut head = Vec::new();
-    let mut tmp = [0u8; 1024];
-    while !head.windows(2).any(|w| w == b"\r\n") && head.len() < 8192 {
-        let n = tokio::time::timeout(TIMEOUT, tls.read(&mut tmp)).await.map_err(|_| anyhow!("read timeout"))??;
-        if n == 0 {
-            break;
-        }
-        head.extend_from_slice(&tmp[..n]);
-    }
-    let line = String::from_utf8_lossy(&head);
-    line.lines().next().and_then(|l| l.split_whitespace().nth(1)).and_then(|c| c.parse().ok()).ok_or_else(|| anyhow!("no HTTP status"))
+        status(&String::from_utf8_lossy(&head)).ok_or_else(|| anyhow!("no HTTP status"))
+    })
+    .await
 }
 
 #[cfg(test)]
@@ -258,10 +276,10 @@ mod tests {
 
     #[test]
     fn only_public_addresses() {
-        for ip in ["127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.1.1", "100.64.1.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "::127.0.0.1", "64:ff9b::a00:1", "fec0::1"] {
+        for ip in ["127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.1.1", "100.64.1.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "::127.0.0.1", "64:ff9b::a00:1", "fec0::1", "192.0.0.192", "::", "ff02::1", "64:ff9b:1::a00:1", "2002:a00:1::1", "2001::1", "2001:db8::1", "3fff:1::1", "100::1"] {
             assert!(!is_public(ip.parse().unwrap()), "{ip}");
         }
-        for ip in ["1.1.1.1", "88.198.1.1", "2a01:4f8::1", "64:ff9b::808:808"] {
+        for ip in ["1.1.1.1", "88.198.1.1", "2a01:4f8::1", "64:ff9b::808:808", "::ffff:8.8.8.8", "2001:470::1", "2001:4860:4860::8888", "2606:4700::1111", "2003::1", "2002:808:808::1"] {
             assert!(is_public(ip.parse().unwrap()), "{ip}");
         }
     }
@@ -274,6 +292,7 @@ mod tests {
         assert!(!u.https && u.port == 8080 && u.path == "/");
         assert!(parse_url("ftp://x").is_err());
         assert!(parse_url("https://user@example.org/").is_err());
+        assert!(parse_url("http://example.org\r\nX: y/").is_err() && parse_url("http://exa mple.org/").is_err());
     }
 
     #[tokio::test]
@@ -282,5 +301,23 @@ mod tests {
         assert!(get("http://localhost/x.ics", 1000).await.unwrap_err().to_string().contains("not reachable"));
         assert!(post("https://127.0.0.1/push", &[], b"x").await.is_err());
         assert!(post("http://push.example.org/x", &[], b"x").await.unwrap_err().to_string().contains("https"));
+        assert!(public_request("GET", "https://127.0.0.1/x", &[], &[], 1000).await.unwrap_err().to_string().contains("not reachable"));
+    }
+
+    /// A server that sends a little now and then doesn't keep others waiting
+    /// for longer than the whole request may take.
+    #[tokio::test]
+    async fn slow_answers_end() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut c = TcpStream::connect(l.local_addr().unwrap()).await.unwrap();
+        let (mut s, _) = l.accept().await.unwrap();
+        let drip = tokio::spawn(async move {
+            while s.write_all(b"x").await.is_ok() {
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        });
+        let e = in_time(Duration::from_millis(200), read_all(&mut c, 1 << 20, false)).await.unwrap_err();
+        assert!(e.to_string().contains("too slow"), "{e}");
+        drip.abort();
     }
 }

@@ -1,13 +1,16 @@
 //! Outbound queue: delivery to remote servers via MX (or a configured
 //! relay), retries with back-off, bounces.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::panic::AssertUnwindSafe;
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
+use futures::{FutureExt, StreamExt};
 use tokio::net::TcpStream;
+use tokio::task::JoinSet;
 use tracing::{info, warn};
 
 use crate::app::Shared;
@@ -26,24 +29,72 @@ pub enum Outcome {
     Temporary(String),
 }
 
+/// Messages under way at once, and those of them to the same domain (or all
+/// of them, through a relay). Who runs the other server decides how long a
+/// delivery takes: with several at once, a slow one holds up its own mail
+/// and not everybody's.
+const AT_ONCE: usize = 20;
+const PER_DOMAIN: usize = 3;
+/// Domains served at once by one message.
+const DOMAINS_AT_ONCE: usize = 5;
+
+/// The longest a delivery to one domain may take, however slowly its servers
+/// answer.
+const LONGEST: Duration = Duration::from_secs(20 * 60);
+
 /// Queue worker: runs forever.
 pub async fn run(app: Shared) {
+    work_off(app, |app, msg| async move { attempt(&app, msg).await }).await;
+}
+
+struct UnderWay {
+    id: i64,
+    domains: BTreeSet<String>,
+}
+
+async fn work_off<W: Future<Output = ()> + Send + 'static>(app: Shared, attempt: impl Fn(Shared, QueuedMessage) -> W) {
+    let mut tasks: JoinSet<()> = JoinSet::new();
+    let mut under_way: HashMap<tokio::task::Id, UnderWay> = HashMap::new();
     loop {
-        match app.store.due_messages(20) {
-            Ok(list) => {
-                for msg in list {
-                    let app = app.clone();
-                    // One message at a time per worker keeps the load predictable.
-                    attempt(&app, msg).await;
-                }
+        let due = app.store.due_messages(500).unwrap_or_else(|e| {
+            warn!("queue: {e:#}");
+            Vec::new()
+        });
+        for (id, recipients) in due {
+            if under_way.len() >= AT_ONCE {
+                break;
             }
-            Err(e) => warn!("queue: {e:#}"),
+            let domains: BTreeSet<String> = match &app.cfg.smtp.relay {
+                Some(relay) => [relay.clone()].into(),
+                None => recipients.iter().map(|r| domain_of(r)).collect(),
+            };
+            let full = |d: &String| under_way.values().filter(|u| u.domains.contains(d)).count() >= PER_DOMAIN;
+            if under_way.values().any(|u| u.id == id) || domains.iter().any(full) {
+                continue;
+            }
+            match app.store.start_attempt(id, backoff) {
+                Ok(Some(msg)) => {
+                    under_way.insert(tasks.spawn(attempt(app.clone(), msg)).id(), UnderWay { id, domains });
+                }
+                Ok(None) => {}
+                Err(e) => warn!(id, "queue: {e:#}"),
+            }
         }
         tokio::select! {
+            Some(done) = tasks.join_next_with_id() => {
+                let task = done.as_ref().map_or_else(|e| e.id(), |(id, ())| *id);
+                if let (Some(u), Err(e)) = (under_way.remove(&task), done) {
+                    warn!(id = u.id, "delivery attempt broke off: {}", crate::services::failure(e));
+                }
+            }
             _ = app.queue_wake.notified() => {}
             _ = tokio::time::sleep(Duration::from_secs(30)) => {}
         }
     }
+}
+
+fn domain_of(address: &str) -> String {
+    address.rsplit_once('@').map(|(_, d)| d.to_ascii_lowercase()).unwrap_or_default()
 }
 
 fn backoff(attempts: i64) -> i64 {
@@ -54,8 +105,7 @@ fn backoff(attempts: i64) -> i64 {
 async fn attempt(app: &Shared, msg: QueuedMessage) {
     let mut by_domain: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for r in &msg.recipients {
-        let d = r.rsplit_once('@').map(|(_, d)| d.to_ascii_lowercase()).unwrap_or_default();
-        by_domain.entry(d).or_default().push(r.clone());
+        by_domain.entry(domain_of(r)).or_default().push(r.clone());
     }
     let mut retry = Vec::new();
     let mut failed = Vec::new();
@@ -64,8 +114,11 @@ async fn attempt(app: &Shared, msg: QueuedMessage) {
     let log = |outcome: LogOutcome, rcpt: &str, reason: &str| {
         maillog::record(&app.store, Event { direction: Direction::Out, outcome, sender: &msg.sender, recipient: rcpt, subject: &subject, reason, peer: "" });
     };
-    for (domain, rcpts) in by_domain {
-        let results = deliver_domain(app, &domain, &msg.sender, &rcpts, &msg.mime).await;
+    let (sender, raw) = (msg.sender.as_str(), msg.mime.as_slice());
+    let deliver = |(domain, rcpts): (String, Vec<String>)| async move { in_bounds(&rcpts, LONGEST, deliver_domain(app, &domain, sender, &rcpts, raw)).await };
+    let at_once = if app.cfg.smtp.relay.is_some() { 1 } else { DOMAINS_AT_ONCE };
+    let mut domains = futures::stream::iter(by_domain).map(deliver).buffer_unordered(at_once);
+    while let Some(results) = domains.next().await {
         for (rcpt, outcome) in results {
             match outcome {
                 Outcome::Delivered => {
@@ -104,6 +157,21 @@ async fn attempt(app: &Shared, msg: QueuedMessage) {
     if let Err(e) = result {
         warn!("queue update failed: {e:#}");
     }
+}
+
+/// A delivery to one domain, over after `longest` at the latest. What the
+/// servers there answer concerns their recipients only: the outcome for the
+/// message's other domains is kept, so nobody gets it a second time.
+async fn in_bounds(rcpts: &[String], longest: Duration, delivery: impl Future<Output = Vec<(String, Outcome)>>) -> Vec<(String, Outcome)> {
+    let why = match tokio::time::timeout(longest, AssertUnwindSafe(delivery).catch_unwind()).await {
+        Ok(Ok(results)) => return results,
+        Ok(Err(p)) => {
+            warn!("delivery broke off: {}", crate::services::panic_text(p));
+            "internal error"
+        }
+        Err(_) => "the mail server is too slow",
+    };
+    rcpts.iter().map(|r| (r.clone(), Outcome::Temporary(why.into()))).collect()
 }
 
 /// MX hosts of a domain, best first. `Err` for a null MX.
@@ -391,6 +459,73 @@ mod tests {
             all
         });
         (port, h)
+    }
+
+    /// What stands in a reply is the other server's to decide.
+    #[tokio::test]
+    async fn odd_replies_are_errors() {
+        use tokio::io::AsyncWriteExt;
+        for (reply, ok) in [
+            ("220-mx\r\n220 h\u{e4}llo\r\n".to_string(), true),
+            ("22\u{e4}0 mx\r\n".into(), false),
+            ("2\u{20ac}\r\n".into(), false),
+            ("ab\r\n".into(), false),
+            ("\r\n".into(), false),
+            ("250-more\r\n".repeat(5000), false),
+        ] {
+            let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let c = TcpStream::connect(l.local_addr().unwrap()).await.unwrap();
+            let (mut s, _) = l.accept().await.unwrap();
+            let text = reply.clone();
+            let writing = tokio::spawn(async move { s.write_all(text.as_bytes()).await });
+            let got = Conn::new(Stream::Plain(c)).read_reply().await;
+            assert_eq!(got.is_ok(), ok, "{reply:.40}: {got:?}");
+            let _ = writing.await;
+        }
+    }
+
+    /// One message that hangs and one that breaks the program off hold up
+    /// only themselves.
+    #[tokio::test]
+    async fn nobody_holds_up_the_queue() {
+        let (app, _) = crate::app::App::test();
+        let id = |to: &str| app.store.enqueue("a@example.com", &[to.to_string()], b"Subject: x\r\n\r\n").unwrap();
+        let (hangs, breaks) = (id("x@slow.example"), id("x@broken.example"));
+        let others: Vec<i64> = (0..AT_ONCE * 2).map(|n| id(&format!("x@d{n}.example"))).collect();
+        // More to a domain that is slow don't take all the places either.
+        let slow: Vec<i64> = (0..AT_ONCE * 2).map(|n| id(&format!("y{n}@slow.example"))).collect();
+        let last = id("x@last.example");
+        let worker = tokio::spawn(work_off(app.clone(), |app, msg| async move {
+            match msg.recipients[0].as_str() {
+                to if to.ends_with("@slow.example") => std::future::pending().await,
+                "x@broken.example" => panic!("broken"),
+                _ => app.store.dequeue(msg.id).unwrap(),
+            }
+        }));
+        let waiting = || app.store.queue().unwrap().iter().map(|m| m.id).collect::<Vec<_>>();
+        for _ in 0..100 {
+            if waiting().len() == 2 + slow.len() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        worker.abort();
+        let left = waiting();
+        assert!(!left.iter().any(|i| *i == last || others.contains(i)) && left.contains(&hangs), "{left:?}");
+        // Both count as tried and wait their turn, also over a restart.
+        for m in app.store.queue().unwrap().iter().filter(|m| m.id == hangs || m.id == breaks) {
+            assert!(m.attempts == 1 && m.next_attempt >= now() + 290, "{}: {}", m.attempts, m.next_attempt);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_domain_answers_for_its_own_recipients() {
+        let to = ["a@x.example".to_string()];
+        let temporary = |r: Vec<(String, Outcome)>| matches!(r.as_slice(), [(a, Outcome::Temporary(_))] if a == "a@x.example");
+        assert!(temporary(in_bounds(&to, Duration::from_millis(50), std::future::pending()).await));
+        assert!(temporary(in_bounds(&to, LONGEST, async { panic!("odd answer") }).await));
+        let fine = vec![(to[0].clone(), Outcome::Delivered)];
+        assert_eq!(in_bounds(&to, LONGEST, std::future::ready(fine.clone())).await, fine);
     }
 
     /// An address is the sender's to write (a `To:` line, an SMTP command,

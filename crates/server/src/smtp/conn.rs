@@ -58,6 +58,9 @@ impl AsyncWrite for Stream {
     }
 }
 
+/// Lines a server may answer a command with.
+const MAX_REPLY_LINES: usize = 200;
+
 pub struct Conn {
     pub stream: Stream,
     buf: Vec<u8>,
@@ -204,10 +207,11 @@ impl Conn {
         let mut lines = Vec::new();
         loop {
             let line = self.read_line(8192).await?.ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?;
-            if line.len() < 3 {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, format!("bad reply: {line}")));
+            let bad = |what: &str| io::Error::new(io::ErrorKind::InvalidData, format!("{what}: {line}"));
+            let code: u16 = line.get(..3).and_then(|c| c.parse().ok()).ok_or_else(|| bad("bad reply"))?;
+            if lines.len() >= MAX_REPLY_LINES {
+                return Err(bad("the reply doesn't end"));
             }
-            let code: u16 = line[..3].parse().map_err(|_| io::Error::new(io::ErrorKind::InvalidData, format!("bad reply: {line}")))?;
             let more = line.as_bytes().get(3) == Some(&b'-');
             lines.push(line.get(4..).unwrap_or("").to_string());
             if !more {

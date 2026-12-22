@@ -1211,6 +1211,7 @@ CREATE TABLE IF NOT EXISTS fed_outbox (
     last_error TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS fed_outbox_due ON fed_outbox (next_try);
+CREATE INDEX IF NOT EXISTS fed_outbox_contact ON fed_outbox (contact_id, id);
 CREATE TABLE IF NOT EXISTS presence (
     user_id INTEGER PRIMARY KEY,
     status TEXT NOT NULL,
@@ -3752,11 +3753,28 @@ impl Store {
         Ok(id)
     }
 
-    pub fn due_messages(&self, limit: i64) -> Result<Vec<QueuedMessage>> {
+    /// Messages whose next attempt is due, longest waiting first: their ids
+    /// and recipients.
+    pub fn due_messages(&self, limit: i64) -> Result<Vec<(i64, Vec<String>)>> {
         let db = self.db_read();
-        let st = db.prepare("SELECT id, sender, recipients, mime, attempts, next_attempt, created, last_error FROM queue WHERE next_attempt <= ?1 ORDER BY next_attempt LIMIT ?2")?;
-        let rows = st.query_map(params![now(), limit], queue_from_row)?;
-        Ok(rows)
+        let st = db.prepare("SELECT id, recipients FROM queue WHERE next_attempt <= ?1 ORDER BY next_attempt, id LIMIT ?2")?;
+        st.query_map(params![now(), limit], |r| {
+            let recipients: String = r.get(1)?;
+            Ok((r.get(0)?, serde_json::from_str(&recipients).unwrap_or_default()))
+        })
+    }
+
+    /// A message for an attempt to deliver it. The attempt counts from here
+    /// on: one that breaks off, or whose outcome can't be written (a full
+    /// disk), comes again after `pause` seconds (told the attempts before),
+    /// not at once and over and over.
+    pub fn start_attempt(&self, id: i64, pause: impl Fn(i64) -> i64) -> Result<Option<QueuedMessage>> {
+        let db = self.db();
+        let msg = db.query_row("SELECT id, sender, recipients, mime, attempts, next_attempt, created, last_error FROM queue WHERE id = ?1", [id], queue_from_row).optional()?;
+        if let Some(m) = &msg {
+            db.execute("UPDATE queue SET attempts = attempts + 1, next_attempt = ?2 WHERE id = ?1", params![id, now() + pause(m.attempts)])?;
+        }
+        Ok(msg)
     }
 
     pub fn queue(&self) -> Result<Vec<QueuedMessage>> {
@@ -3767,9 +3785,10 @@ impl Store {
     }
 
     /// Keep only the recipients still to be tried and schedule the next attempt.
+    /// An attempt (see [`Store::start_attempt`]) didn't reach `recipients`.
     pub fn defer(&self, id: i64, recipients: &[String], next_attempt: i64, error: &str) -> Result<()> {
         self.db().execute(
-            "UPDATE queue SET recipients = ?1, attempts = attempts + 1, next_attempt = ?2, last_error = ?3 WHERE id = ?4",
+            "UPDATE queue SET recipients = ?1, next_attempt = ?2, last_error = ?3 WHERE id = ?4",
             params![serde_json::to_string(recipients)?, next_attempt, error, id],
         )?;
         Ok(())

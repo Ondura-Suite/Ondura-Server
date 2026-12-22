@@ -468,6 +468,8 @@ pub fn rtf_paragraphs(data: &[u8]) -> Vec<(String, u8)> {
     // Depth at which a skipped group started, if inside one.
     let (mut depth, mut skip_from) = (0usize, None::<usize>);
     let mut i = 0;
+    // `n` bytes on, and to the end of the character that is there.
+    let past = |i: usize, n: usize| (i + n..b.len()).find(|j| s.is_char_boundary(*j)).unwrap_or(b.len());
     let push = |out: &mut Vec<(String, u8)>, cur: &mut String| {
         let t = clean(cur);
         if !t.is_empty() {
@@ -500,7 +502,7 @@ pub fn rtf_paragraphs(data: &[u8]) -> Vec<(String, u8)> {
                     {
                         cur.push(char::from(v));
                     }
-                    i += 3;
+                    i = past(i, 3);
                 } else if c.is_ascii_alphabetic() {
                     let start = i;
                     while i < b.len() && b[i].is_ascii_alphabetic() {
@@ -528,7 +530,7 @@ pub fn rtf_paragraphs(data: &[u8]) -> Vec<(String, u8)> {
                                 }
                                 // The fallback character that follows.
                                 if b.get(i).is_some_and(|&x| x != b'\\' && x != b'{' && x != b'}') {
-                                    i += 1;
+                                    i = past(i, 1);
                                 }
                             }
                             _ => {}
@@ -538,7 +540,7 @@ pub fn rtf_paragraphs(data: &[u8]) -> Vec<(String, u8)> {
                     if skip_from.is_none() && matches!(c, b'\\' | b'{' | b'}') {
                         cur.push(char::from(c));
                     }
-                    i += 1;
+                    i = past(i, 1);
                 }
             }
             b'\r' | b'\n' => i += 1,

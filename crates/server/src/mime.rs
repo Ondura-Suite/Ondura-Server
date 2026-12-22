@@ -630,23 +630,7 @@ pub fn with_files(raw: &[u8], files: Vec<File>, hostname: &str) -> Vec<u8> {
 
 /// Remove the Bcc header from a message before it leaves the server.
 pub fn strip_bcc(raw: &[u8]) -> Vec<u8> {
-    let header_end = find_header_end(raw);
-    let (head, body) = raw.split_at(header_end);
-    let head = String::from_utf8_lossy(head);
-    let mut out = String::with_capacity(head.len());
-    let mut skipping = false;
-    for line in head.split_inclusive('\n') {
-        let folded = line.starts_with([' ', '\t']);
-        if !folded {
-            skipping = line.len() >= 4 && line[..4].eq_ignore_ascii_case("bcc:");
-        }
-        if !skipping {
-            out.push_str(line);
-        }
-    }
-    let mut v = out.into_bytes();
-    v.extend_from_slice(body);
-    v
+    without_fields(raw, |name, _| name.eq_ignore_ascii_case("bcc") || name.eq_ignore_ascii_case("resent-bcc")).into_owned()
 }
 
 /// Offset just past the blank line ending the header (or the end).
@@ -962,6 +946,10 @@ mod tests {
         let s = String::from_utf8(strip_bcc(SAMPLE)).unwrap();
         assert!(!s.contains("secret@"));
         assert!(s.contains("Subject:"));
+        // However it is written, and nothing else changes.
+        let raw = b"To: a@b.c\r\nBcc : secret@x\r\n\tsecret@y\r\nSubject: caf\xe9 \xc3\xa4\r\nRESENT-BCC:secret@z\r\n\r\nBcc: text\r\n";
+        assert_eq!(strip_bcc(raw), b"To: a@b.c\r\nSubject: caf\xe9 \xc3\xa4\r\n\r\nBcc: text\r\n");
+        assert_eq!(strip_bcc("\u{e4}cc: a\r\n\r\n".as_bytes()), "\u{e4}cc: a\r\n\r\n".as_bytes());
     }
 
     #[test]

@@ -9,7 +9,7 @@ use ondura_wbxml::Element;
 use crate::mime;
 use crate::model::{
     self, Address, Attendee, AttendeeKind, BusyStatus, Contact, Event, Exception, Frequency, Importance, Note, Person, Recurrence, Response, Sensitivity, Task,
-    flags,
+    day_of, flags, representable,
 };
 use crate::store::Item;
 use crate::tzinfo;
@@ -54,16 +54,13 @@ pub fn compact(ts: i64) -> String {
 /// Parse both the compact (`20261122T090000Z`) and the ISO form.
 pub fn parse_date(s: &str) -> Option<i64> {
     let s = s.trim();
-    if let Ok(d) = DateTime::parse_from_rfc3339(s) {
-        return Some(d.timestamp());
-    }
     let z = s.trim_end_matches('Z');
-    for fmt in ["%Y%m%dT%H%M%S", "%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S"] {
-        if let Ok(d) = NaiveDateTime::parse_from_str(z, fmt) {
-            return Some(d.and_utc().timestamp());
-        }
-    }
-    NaiveDate::parse_from_str(&s[..10.min(s.len())], "%Y-%m-%d").ok().map(|d| d.and_hms_opt(0, 0, 0).expect("midnight").and_utc().timestamp())
+    DateTime::parse_from_rfc3339(s)
+        .map(|d| d.timestamp())
+        .ok()
+        .or_else(|| ["%Y%m%dT%H%M%S", "%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S"].iter().find_map(|fmt| Some(NaiveDateTime::parse_from_str(z, fmt).ok()?.and_utc().timestamp())))
+        .or_else(|| Some(NaiveDate::parse_from_str(day_of(s)?, "%Y-%m-%d").ok()?.and_hms_opt(0, 0, 0)?.and_utc().timestamp()))
+        .and_then(representable)
 }
 
 fn bool01(b: bool) -> &'static str {
@@ -699,20 +696,18 @@ fn opt_push(d: &mut Element, name: &str, v: &str) {
     }
 }
 
-fn date_only_iso(s: &str) -> String {
-    format!("{}T00:00:00.000Z", &s[..10.min(s.len())])
+fn push_day(d: &mut Element, name: &str, day: Option<&String>) {
+    if let Some(day) = day.and_then(|s| day_of(s)) {
+        d.push_text(name, format!("{day}T00:00:00.000Z"));
+    }
 }
 
 pub fn contact(c: &Contact, prefs: &BodyPrefs, version: f32) -> Element {
     let mut d = Element::new("AirSync:ApplicationData");
-    if let Some(b) = &c.anniversary {
-        d.push_text("Contacts:Anniversary", date_only_iso(b));
-    }
+    push_day(&mut d, "Contacts:Anniversary", c.anniversary.as_ref());
     opt_push(&mut d, "Contacts:AssistantName", &c.assistant);
     opt_push(&mut d, "Contacts:AssistantPhoneNumber", &c.assistant_phone);
-    if let Some(b) = &c.birthday {
-        d.push_text("Contacts:Birthday", date_only_iso(b));
-    }
+    push_day(&mut d, "Contacts:Birthday", c.birthday.as_ref());
     if !c.notes.is_empty() {
         d.push(body(prefs, &c.notes, None, None, false));
     }

@@ -208,10 +208,15 @@ async fn supervise(app: Shared, id: &'static str, generation: u64) {
     let mut delay = 5u64;
     loop {
         app.services.set(id, generation, State::Running, "");
+        let started = std::time::Instant::now();
         let error = match run_once(&app, id).await {
             Ok(()) => "stopped by itself".to_string(),
             Err(e) => format!("{e:#}"),
         };
+        // It ran for a while: not the failure from before.
+        if started.elapsed() > std::time::Duration::from_secs(900) {
+            delay = 5;
+        }
         warn!(service = id, "service failed, starting again in {delay} s: {error}");
         app.services.set(id, generation, State::Failed, &error);
         tokio::time::sleep(std::time::Duration::from_secs(delay)).await;
@@ -307,15 +312,38 @@ async fn run_once(app: &Shared, id: &str) -> Result<()> {
             // certificate) ends at once; the others go on.
             Ok(Ok(())) => continue,
             Ok(Err(e)) => return Err(e),
-            Err(e) if e.is_panic() => return Err(anyhow!("crashed: {}", panic_text(e))),
+            Err(e) if e.is_panic() => return Err(anyhow!("crashed: {}", failure(e))),
             Err(e) => return Err(anyhow!("{e}")),
         }
     }
     Ok(())
 }
 
-fn panic_text(e: tokio::task::JoinError) -> String {
-    let p = e.into_panic();
+/// Runs one piece of background work in a task of its own. Most of it reads
+/// what others wrote (mail, calendars, answers of other servers): what trips
+/// over that ends here, and the loop goes on with the rest. `None` when the
+/// work didn't get to its end.
+pub async fn apart<R: Send + 'static>(what: &str, work: impl Future<Output = R> + Send + 'static) -> Option<R> {
+    // Stopping the service drops the set and with it the work.
+    let mut set = JoinSet::new();
+    set.spawn(work);
+    set.join_next().await?.map_err(|e| warn!("{what} broke off: {}", failure(e))).ok()
+}
+
+/// The same for work that blocks, on the thread that calls it.
+pub fn held<R>(what: &str, work: impl FnOnce() -> R) -> Option<R> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).map_err(|p| warn!("{what} broke off: {}", panic_text(p))).ok()
+}
+
+/// Why a task ended before its time.
+pub fn failure(e: tokio::task::JoinError) -> String {
+    match e.try_into_panic() {
+        Ok(p) => panic_text(p),
+        Err(_) => "stopped".into(),
+    }
+}
+
+pub fn panic_text(p: Box<dyn std::any::Any + Send>) -> String {
     p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned()).unwrap_or_else(|| "panic".into())
 }
 
@@ -490,6 +518,14 @@ pub fn web_part(path: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What breaks off ends alone.
+    #[tokio::test]
+    async fn work_kept_apart() {
+        assert_eq!(apart("a test", async { 1 }).await, Some(1));
+        assert_eq!(apart("a test", async { "x".parse::<i32>().unwrap() }).await, None);
+        assert_eq!((held("a test", || 1), held("a test", || "x".parse::<i32>().unwrap())), (Some(1), None));
+    }
 
     #[test]
     fn web_parts() {

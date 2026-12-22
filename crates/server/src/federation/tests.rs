@@ -29,7 +29,16 @@ pub(super) fn fake_discover(domain: &str) -> Option<Remote> {
     Some(r)
 }
 
+/// Servers that take a call and never answer.
+fn stuck() -> &'static Mutex<Vec<String>> {
+    static S: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    &S
+}
+
 pub(super) async fn fake_call(base: &str, path: &str, _host: &str, time: i64, sig: &str, body: &[u8]) -> Option<Answer> {
+    if stuck().lock().unwrap().iter().any(|h| base.ends_with(h.as_str())) {
+        return std::future::pending().await;
+    }
     let app = servers().lock().unwrap().iter().find(|a| format!("https://{}", a.hostname()) == base).cloned()?;
     let mut h = axum::http::HeaderMap::new();
     h.insert("ondura-fed-time", time.to_string().parse().unwrap());
@@ -351,4 +360,41 @@ fn what_was_found_is_remembered_within_bounds() {
     }
     assert_eq!(map.len(), MAX_FOUND);
     assert!(!map.contains_key("d0.example") && map.contains_key(&format!("d{}.example", MAX_FOUND + 4)));
+}
+
+/// A server that doesn't answer holds up only what goes there, and the
+/// messages to one person arrive in their order.
+#[tokio::test]
+async fn a_slow_server_holds_up_nobody_else() {
+    let (a, anna, _) = server("kappa");
+    let (_slow, sam, slow_domain) = server("lambda");
+    let (fast, ben, _) = server("my");
+    let to_sam = open_chat(&a, &anna, &sam.email).await.unwrap();
+    let to_ben = open_chat(&a, &anna, &ben.email).await.unwrap();
+    let from_anna = fast.store.fed_contact_chat(&fast.store.fed_contact_of(ben.id, &anna.email).unwrap().unwrap()).unwrap();
+    stuck().lock().unwrap().push(slow_domain);
+    post(&a, &anna, to_sam, "Hallo Sam", None).await.unwrap();
+    for text in ["eins", "zwei", "drei"] {
+        post(&a, &anna, to_ben, text, None).await.unwrap();
+    }
+    let worker = tokio::spawn(run(a.clone()));
+    let mut got = Vec::new();
+    for _ in 0..100 {
+        got = messages(&fast, &ben, from_anna).into_iter().map(|m| m.body).collect();
+        if got.len() == 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    worker.abort();
+    assert_eq!(got, ["eins", "zwei", "drei"]);
+    assert_eq!(a.store.fed_outbox_state().unwrap().0, 1);
+
+    // One that waits for its next try keeps the later ones behind it.
+    let sam_id = a.store.fed_contact_of(anna.id, &sam.email).unwrap().unwrap().id;
+    post(&a, &anna, to_sam, "Noch da?", None).await.unwrap();
+    a.store.pause_fed(&[sam_id], 60, "no answer").unwrap();
+    assert!(a.store.due_fed().unwrap().is_empty() && a.store.next_fed(sam_id).unwrap().is_none());
+    a.store.pause_fed(&[sam_id], 0, "").unwrap();
+    assert_eq!(a.store.next_fed(sam_id).unwrap().map(|p| (p.attempts, p.body.contains("Hallo Sam"))), Some((2, true)));
 }

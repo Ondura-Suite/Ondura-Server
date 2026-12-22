@@ -1111,37 +1111,43 @@ pub async fn send_due(app: &Shared) {
 async fn send_scheduled(app: &Shared, id: i64, user_id: i64) {
     let Ok(Some(body)) = app.store.take_scheduled_mail(user_id, id) else { return };
     let Ok(Some(user)) = app.store.user(user_id) else { return };
+    let file = || crate::services::held("filing a scheduled message", || to_drafts(app, &user, &body)).unwrap_or_default();
     // Nothing goes out for an account that was disabled in the meantime.
     if !user.enabled {
-        let _ = match NativeScheduled::of(&body) {
-            Some(n) => n.back_to_drafts(app, &user).map(|_| ()).map_err(|_| ()),
-            None => draft(app, &user, &Bytes::from(body)).map(|_| ()).map_err(|_| ()),
-        };
+        file();
         return;
     }
+    let (a, u, b) = (app.clone(), user.clone(), body.clone());
+    let sent = crate::services::apart("sending a scheduled message", async move { send_kept(&a, &u, &b).await }).await;
+    if let Err(msg) = sent.unwrap_or_else(|| Err("internal error".into())) {
+        tracing::warn!(user = %user.email, "scheduled mail not sent: {msg}");
+        let _ = app.store.add_activity(user.id, (0, "Ondura"), "send_failed", &file(), &msg, "/mail");
+    }
+}
+
+/// Send a message from its kept request.
+async fn send_kept(app: &Shared, user: &User, body: &str) -> Result<(), String> {
     // A message the Ondura client built itself (`/api/v1/submit` with `sendAt`).
-    if let Some(n) = NativeScheduled::of(&body) {
-        let options = crate::smtp::submit::Options { recipients: n.recipients.clone(), save_copy: n.save_copy, ..Default::default() };
-        if let Err(e) = crate::smtp::submit::send(app, &user, n.mime.clone(), options).await {
-            let msg = e.to_string();
-            tracing::warn!(user = %user.email, "scheduled mail not sent: {msg}");
-            let _ = n.back_to_drafts(app, &user);
-            let _ = app.store.add_activity(user.id, (0, "Ondura"), "send_failed", &n.subject(), &msg, "/mail");
-        }
-        return;
+    if let Some(n) = NativeScheduled::of(body) {
+        let options = crate::smtp::submit::Options { recipients: n.recipients, save_copy: n.save_copy, ..Default::default() };
+        return crate::smtp::submit::send(app, user, n.mime, options).await.map(|_| ()).map_err(|e| e.to_string());
     }
     let result = async {
-        let c: Compose = serde_json::from_str(&body).map_err(|e| bad(e.to_string()))?;
-        let out = build_outgoing(app, &user, &c)?;
-        send_now(app, &user, &c, out).await
+        let c: Compose = serde_json::from_str(body).map_err(|e| bad(e.to_string()))?;
+        let out = build_outgoing(app, user, &c)?;
+        send_now(app, user, &c, out).await
+    };
+    result.await.map(|_| ()).map_err(|(_, msg)| msg)
+}
+
+/// A scheduled message filed in Drafts again; returns its subject.
+fn to_drafts(app: &Shared, user: &User, body: &str) -> String {
+    if let Some(n) = NativeScheduled::of(body) {
+        let _ = n.back_to_drafts(app, user);
+        return n.subject();
     }
-    .await;
-    if let Err((_, msg)) = result {
-        tracing::warn!(user = %user.email, "scheduled mail not sent: {msg}");
-        let subject = serde_json::from_str::<serde_json::Value>(&body).ok().and_then(|v| v["subject"].as_str().map(str::to_string)).unwrap_or_default();
-        let _ = draft(app, &user, &Bytes::from(body));
-        let _ = app.store.add_activity(user.id, (0, "Ondura"), "send_failed", &subject, &msg, "/mail");
-    }
+    let _ = draft(app, user, &Bytes::from(body.to_string()));
+    serde_json::from_str::<Value>(body).ok().and_then(|v| v["subject"].as_str().map(str::to_string)).unwrap_or_default()
 }
 
 /// A scheduled message as the Ondura client built it: the whole message and
@@ -1286,7 +1292,7 @@ fn return_snoozed(app: &Shared, user_id: i64, item_id: i64, folder_id: i64) {
 /// scheduled-mail job.
 pub fn wake_snoozed(app: &Shared) {
     for (item, user, folder) in app.store.due_snoozed_mail(crate::store::now()).unwrap_or_default() {
-        return_snoozed(app, user, item, folder);
+        crate::services::held("returning a snoozed message", || return_snoozed(app, user, item, folder));
     }
 }
 

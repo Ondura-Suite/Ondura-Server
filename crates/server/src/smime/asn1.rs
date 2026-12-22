@@ -123,8 +123,10 @@ impl<'a> Node<'a> {
 
     /// A UTCTime or GeneralizedTime as Unix seconds.
     pub fn time(&self) -> Result<i64> {
-        let s = String::from_utf8_lossy(self.content).into_owned();
-        let s = s.trim_end_matches('Z');
+        let s = std::str::from_utf8(self.content)?.trim_end_matches('Z');
+        if !s.is_ascii() {
+            bail!("bad time");
+        }
         let (y, rest) = match self.tag {
             UTC_TIME if s.len() >= 10 => {
                 let yy: i64 = s[..2].parse()?;

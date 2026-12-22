@@ -400,10 +400,10 @@ pub fn shift_formula(f: &str, dr: i64, dc: i64) -> String {
             let digits: String = b[ds..j].iter().collect();
             let ends = j >= b.len() || !(b[j].is_alphanumeric() || b[j] == '_' || b[j] == '(' || b[j] == '!');
             if !letters.is_empty() && letters.len() <= 3 && !digits.is_empty() && ends
-                && let (Some(col), Ok(row)) = (col_index(&letters), digits.parse::<i64>())
+                && let (Some(col), Ok(row)) = (col_index(&letters), digits.parse::<u32>())
             {
                 let col = if col_abs { col as i64 } else { col as i64 + dc };
-                let row = if row_abs { row } else { row + dr };
+                let row = if row_abs { i64::from(row) } else { i64::from(row) + dr };
                 if col < 0 || row < 1 {
                     out.push_str("#REF!");
                 } else {
@@ -888,7 +888,7 @@ pub(crate) fn font_size(v: &str) -> Option<String> {
 
 fn hex6(v: &str) -> Option<String> {
     let v = v.trim_start_matches('#');
-    let v = if v.len() == 8 { &v[2..] } else { v };
+    let v = if v.len() == 8 { v.get(2..)? } else { v };
     (v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit())).then(|| v.to_ascii_uppercase())
 }
 
@@ -1759,6 +1759,14 @@ fn sheet_title(name: &str, i: usize) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn colours() {
+        assert_eq!((hex6("#ff00aa").as_deref(), hex6("80FF00aa").as_deref()), (Some("FF00AA"), Some("FF00AA")));
+        for odd in ["a\u{e4}aaaaa", "#\u{20ac}\u{20ac}aa", "\u{e4}\u{e4}\u{e4}", ""] {
+            assert_eq!(hex6(odd), None, "{odd}");
+        }
+    }
 
     #[test]
     fn references_and_shifting() {

@@ -998,24 +998,25 @@ pub fn send_scheduled(app: &Shared) {
         Err(e) => return tracing::warn!("scheduled chat messages: {e:#}"),
     };
     for s in due {
-        // Still in the conversation?
-        if !matches!(app.store.chat_joined(s.chat_id, s.user_id), Ok(Some(_))) {
-            continue;
-        }
-        let Ok(Some(user)) = app.store.user(s.user_id) else { continue };
-        if !user.enabled {
-            continue;
-        }
-        // Blocked in the meantime: the message isn't delivered.
-        if writable(app, &user, s.chat_id).is_err() {
-            continue;
-        }
-        let reply_to = (s.reply_to > 0).then_some(s.reply_to);
-        let o = crate::chat::SendOpts { reply_to, fmt: s.fmt, importance: s.importance, forward: None };
-        match app.store.post_chat(s.chat_id, s.user_id, &s.body, o) {
-            Ok(m) => note_mentions(app, &user, s.chat_id, &s.body, s.fmt, m.id),
-            Err(e) => tracing::warn!("sending a scheduled chat message failed: {e:#}"),
-        }
+        crate::services::held("sending a scheduled chat message", || send_one_scheduled(app, &s));
+    }
+}
+
+fn send_one_scheduled(app: &Shared, s: &crate::chat::Scheduled) {
+    // Still in the conversation?
+    if !matches!(app.store.chat_joined(s.chat_id, s.user_id), Ok(Some(_))) {
+        return;
+    }
+    let Ok(Some(user)) = app.store.user(s.user_id) else { return };
+    // Blocked in the meantime: the message isn't delivered.
+    if !user.enabled || writable(app, &user, s.chat_id).is_err() {
+        return;
+    }
+    let reply_to = (s.reply_to > 0).then_some(s.reply_to);
+    let o = crate::chat::SendOpts { reply_to, fmt: s.fmt, importance: s.importance, forward: None };
+    match app.store.post_chat(s.chat_id, s.user_id, &s.body, o) {
+        Ok(m) => note_mentions(app, &user, s.chat_id, &s.body, s.fmt, m.id),
+        Err(e) => tracing::warn!("sending a scheduled chat message failed: {e:#}"),
     }
 }
 

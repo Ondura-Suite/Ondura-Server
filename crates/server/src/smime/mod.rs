@@ -603,12 +603,15 @@ impl Store {
 /// Fetch the revocation lists and OCSP answers that are due. Runs one at a
 /// time.
 pub async fn refresh_crls(store: &Store) {
-    static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-    if RUNNING.swap(true, std::sync::atomic::Ordering::SeqCst) {
-        return;
+    static RUNNING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let Ok(_running) = RUNNING.try_lock() else { return };
+    // One that can't be read is noted like one that can't be fetched, or it
+    // would come first every time and the others never.
+    fn read<T>(parse: impl FnOnce() -> Result<T>) -> Result<T> {
+        crate::services::held("reading a revocation answer", parse).unwrap_or_else(|| Err(anyhow!("it can't be read")))
     }
     for url in store.smime_crls_due(now()).unwrap_or_default() {
-        let got = crate::fetch::get_bytes(&url, MAX_CRL_BYTES, "application/pkix-crl, */*").await.and_then(|d| crl::Crl::parse(&d).map(|l| (d, l)));
+        let got = crate::fetch::get_bytes(&url, MAX_CRL_BYTES, "application/pkix-crl, */*").await.and_then(|d| read(|| crl::Crl::parse(&d)).map(|l| (d, l)));
         let r = match got {
             Ok((data, list)) => {
                 // Keep DER, also for lists served as PEM.
@@ -625,7 +628,7 @@ pub async fn refresh_crls(store: &Store) {
         }
     }
     for url in store.smime_ocsp_due(now()).unwrap_or_default() {
-        let got = crate::fetch::get_bytes(&url, MAX_OCSP_BYTES, "application/ocsp-response").await.and_then(|d| ocsp::Response::parse(&d).map(|r| (d, r)));
+        let got = crate::fetch::get_bytes(&url, MAX_OCSP_BYTES, "application/ocsp-response").await.and_then(|d| read(|| ocsp::Response::parse(&d)).map(|r| (d, r)));
         let r = match got {
             Ok((der, resp)) => {
                 let (status, this_update, next_update) = resp.summary();
@@ -640,7 +643,6 @@ pub async fn refresh_crls(store: &Store) {
             tracing::warn!("storing an OCSP answer failed: {e:#}");
         }
     }
-    RUNNING.store(false, std::sync::atomic::Ordering::SeqCst);
 }
 
 // --------------------------------------------------------- message level

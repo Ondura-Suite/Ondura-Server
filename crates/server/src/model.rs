@@ -398,6 +398,7 @@ impl Recurrence {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Exception {
     /// Start of the occurrence as given by the pattern (UTC timestamp).
+    #[serde(deserialize_with = "time")]
     pub original_start: i64,
     #[serde(default)]
     pub deleted: bool,
@@ -407,9 +408,9 @@ pub struct Exception {
     pub location: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "opt_time")]
     pub start: Option<i64>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "opt_time")]
     pub end: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub all_day: Option<bool>,
@@ -438,7 +439,9 @@ pub struct Event {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub body_html: Option<String>,
     /// UTC timestamps. All-day events start and end at local midnight of `tz`.
+    #[serde(deserialize_with = "time")]
     pub start: i64,
+    #[serde(deserialize_with = "time")]
     pub end: i64,
     #[serde(default)]
     pub all_day: bool,
@@ -514,14 +517,34 @@ pub fn tz_or_default(name: &str) -> Tz {
     name.parse().unwrap_or_else(|_| default_tz())
 }
 
-fn last_day_of_month(year: i32, month: u32) -> u32 {
-    let (y, m) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
-    NaiveDate::from_ymd_opt(y, m, 1).expect("valid date").pred_opt().expect("valid date").day()
+/// Times from the year 1 to 9999. Dates can hold more, but not much: one
+/// near their end is over it with the next step of a series or the offset
+/// of a time zone, and that ends the program where it happens.
+const TIMES: std::ops::RangeInclusive<i64> = -62_135_596_800..=253_402_300_799;
+
+/// A time someone else wrote, if a calendar can do anything with it.
+pub fn representable(at: i64) -> Option<i64> {
+    TIMES.contains(&at).then_some(at)
 }
 
-fn add_months(year: i32, month: u32, add: i64) -> (i32, u32) {
+/// Times in stored events and from the apps, moved into that range.
+fn time<'de, D: serde::Deserializer<'de>>(d: D) -> Result<i64, D::Error> {
+    Ok(i64::deserialize(d)?.clamp(*TIMES.start(), *TIMES.end()))
+}
+
+fn opt_time<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
+    Ok(Option::<i64>::deserialize(d)?.map(|t| t.clamp(*TIMES.start(), *TIMES.end())))
+}
+
+fn last_day_of_month(year: i32, month: u32) -> u32 {
+    (28..=31).rev().find(|d| NaiveDate::from_ymd_opt(year, month, *d).is_some()).unwrap_or(28)
+}
+
+/// The month `add` months on; `None` after the year 9999.
+fn add_months(year: i32, month: u32, add: i64) -> Option<(i32, u32)> {
     let total = year as i64 * 12 + (month as i64 - 1) + add;
-    ((total.div_euclid(12)) as i32, (total.rem_euclid(12) + 1) as u32)
+    let y = i32::try_from(total.div_euclid(12)).ok().filter(|y| *y <= 9999)?;
+    Some((y, (total.rem_euclid(12) + 1) as u32))
 }
 
 /// The `week`th day of `month` matching `days` (5 = last). Several days in
@@ -599,7 +622,8 @@ impl Event {
                     if !push(d, &mut out) {
                         break;
                     }
-                    d += Duration::days(interval);
+                    let Some(next) = d.checked_add_signed(Duration::days(interval)) else { break };
+                    d = next;
                 }
             }
             Frequency::Weekly => {
@@ -608,15 +632,13 @@ impl Event {
                 let mut week_start = first - Duration::days(offset);
                 'outer: for _ in 0..MAX_STEPS {
                     for i in 0..7 {
-                        let d = week_start + Duration::days(i);
+                        let Some(d) = week_start.checked_add_signed(Duration::days(i)) else { break 'outer };
                         if r.days & day_bit(d.weekday()) != 0 && !push(d, &mut out) {
                             break 'outer;
                         }
                     }
-                    week_start += Duration::days(7 * interval);
-                    if week_start > limit {
-                        break;
-                    }
+                    let Some(next) = week_start.checked_add_signed(Duration::days(7 * interval)).filter(|w| *w <= limit) else { break };
+                    week_start = next;
                 }
             }
             Frequency::Monthly | Frequency::MonthlyNth | Frequency::Yearly | Frequency::YearlyNth => {
@@ -625,7 +647,7 @@ impl Event {
                 let (y0, m0) = if yearly { (first.year(), r.month.clamp(1, 12)) } else { (first.year(), first.month()) };
                 // Yearly series whose month lies before the start month begin next year.
                 for k in 0..MAX_STEPS {
-                    let (y, m) = add_months(y0, m0, k * step);
+                    let Some((y, m)) = add_months(y0, m0, k * step) else { break };
                     let d = match r.freq {
                         Frequency::Monthly | Frequency::Yearly => {
                             let day = r.day_of_month.clamp(1, 31).min(last_day_of_month(y, m));
@@ -711,6 +733,11 @@ pub fn local_midnight(tz: Tz, date: NaiveDate) -> i64 {
 
 
 // ---------------------------------------------------------------- contacts
+
+/// The day (`YYYY-MM-DD`) a text begins with, if it is one.
+pub fn day_of(s: &str) -> Option<&str> {
+    s.get(..10).filter(|d| NaiveDate::parse_from_str(d, "%Y-%m-%d").is_ok())
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Address {

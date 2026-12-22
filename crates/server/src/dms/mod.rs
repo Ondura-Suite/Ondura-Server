@@ -1091,15 +1091,20 @@ pub fn work(app: &crate::app::App) -> usize {
         }
         let Ok(Some(d)) = app.store.dms_doc(id) else { continue };
         let work = dir(app).join("work").join(id.to_string());
-        let (text, _) = extract::text_of(&file_path(app, owner, id), &d.file_name, &d.content_type, state == "ocr", &work);
+        // One document that can't be read doesn't keep the others waiting.
+        let read = || extract::text_of(&file_path(app, owner, id), &d.file_name, &d.content_type, state == "ocr", &work).0;
+        let text = crate::services::held("reading a document", read).unwrap_or_default();
         if app.store.dms_set_text(id, &text, "ready").is_ok() {
-            let m = model(&app.store, owner);
-            let _ = classify(&app.store, id, m.as_ref());
+            let assign = || {
+                let m = model(&app.store, owner);
+                let _ = classify(&app.store, id, m.as_ref());
+            };
+            crate::services::held("assigning a document", assign);
             done += 1;
         }
     }
     for owner in app.store.dms_stale_archives().unwrap_or_default() {
-        let _ = train(&app.store, owner, false);
+        crate::services::held("learning from an archive", || train(&app.store, owner, false).is_ok());
     }
     for (owner, id) in app.store.dms_trashed_before(now() - TRASH_DAYS * 86400).unwrap_or_default() {
         let _ = purge(app, owner, id);

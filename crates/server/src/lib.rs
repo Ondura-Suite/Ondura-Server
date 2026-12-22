@@ -866,9 +866,9 @@ pub(crate) async fn jobs_loop(feeds: Arc<App>) -> Result<()> {
         // Once a day (and shortly after start): drop pictures no note or
         // document uses any more, after 30 days.
         if rounds % 288 == 2 {
-            match feeds.store.purge_unused_images(30 * 86_400) {
-                Ok(n) if n > 0 => tracing::info!(removed = n, "unused pictures removed"),
-                Err(e) => tracing::warn!("picture clean-up failed: {e:#}"),
+            match services::held("picture clean-up", || feeds.store.purge_unused_images(30 * 86_400)) {
+                Some(Ok(n)) if n > 0 => tracing::info!(removed = n, "unused pictures removed"),
+                Some(Err(e)) => tracing::warn!("picture clean-up failed: {e:#}"),
                 _ => {}
             }
         }
@@ -890,9 +890,11 @@ pub(crate) async fn jobs_loop(feeds: Arc<App>) -> Result<()> {
             let _ = tokio::task::spawn_blocking(move || webmail::office_api::save_idle(&app)).await;
         }
         // Monday mornings: the weekly site digest.
-        digest::run(&feeds).await;
+        let app = feeds.clone();
+        services::apart("the site digest", async move { digest::run(&app).await }).await;
         // Mail held in the quarantine: tell the recipients.
-        quarantine::notify(&feeds).await;
+        let app = feeds.clone();
+        services::apart("the quarantine notices", async move { quarantine::notify(&app).await }).await;
         // Directory sync from LDAP / AD when it is due.
         {
             let app = feeds.clone();
@@ -954,8 +956,10 @@ pub(crate) async fn jobs_loop(feeds: Arc<App>) -> Result<()> {
                 }
             }
         }
-        webmail::calendar_api::refresh_subscriptions(&feeds).await;
-        smime::refresh_crls(&feeds.store).await;
+        let app = feeds.clone();
+        services::apart("refreshing subscribed calendars", async move { webmail::calendar_api::refresh_subscriptions(&app).await }).await;
+        let app = feeds.clone();
+        services::apart("refreshing revocation lists", async move { smime::refresh_crls(&app.store).await }).await;
         let _ = feeds.store.purge_audit(feeds.audit_retention_days());
     }
 }
@@ -983,7 +987,8 @@ pub(crate) async fn scheduler_loop(later: Arc<App>) -> Result<()> {
         people.dedup();
         for u in people {
             if let Ok(Some(user)) = later.store.user(u) {
-                calendar_mirror::mirror_now(&later, &user).await;
+                let app = later.clone();
+                services::apart("copies for mail apps", async move { calendar_mirror::mirror_now(&app, &user).await }).await;
             }
         }
     }
@@ -1038,5 +1043,7 @@ mod bootstrap_tests {
     }
 }
 
+#[cfg(test)]
+mod hostile_text;
 #[cfg(test)]
 mod office_robustness;

@@ -251,9 +251,7 @@ pub fn parse_vcards(text: &str) -> Vec<Contact> {
                         // 19800521 or 1980-05-21 (times dropped).
                         let d = d.split('T').next().unwrap_or("");
                         let iso = if d.len() == 8 && d.bytes().all(|b| b.is_ascii_digit()) { format!("{}-{}-{}", &d[..4], &d[4..6], &d[6..]) } else { d.to_string() };
-                        if iso.len() == 10 {
-                            c.birthday = Some(iso);
-                        }
+                        c.birthday = crate::model::day_of(&iso).map(str::to_string);
                     }
                     "CATEGORIES" => c.categories = split_unescaped(&value, ',').into_iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
                     "PHOTO" => {

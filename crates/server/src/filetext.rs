@@ -108,7 +108,10 @@ pub fn index_files(app: &crate::app::Shared, limit: i64) -> usize {
             break;
         }
         let path = crate::webmail::drive_api::file_path(app, f.drive, f.id);
-        let text = std::fs::read(&path).ok().and_then(|d| crate::dlp::attachment_text(&f.name, &f.content_type, &d)).unwrap_or_default();
+        // A file nothing can read counts as read, or it would come first
+        // every time and the others never.
+        let read = || std::fs::read(&path).ok().and_then(|d| crate::dlp::attachment_text(&f.name, &f.content_type, &d));
+        let text = crate::services::held("reading a file's text", read).flatten().unwrap_or_default();
         if app.store.set_file_text(f.id, f.updated, &text).is_ok() {
             n += 1;
         }

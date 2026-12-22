@@ -111,6 +111,10 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   picture's size) never decide how much memory is set aside: running out
   of it ends the server as well. `office_robustness.rs` makes every number
   in sample files and editor text huge, one name at a time.
+  Text is never cut at a byte that may lie inside a character, and dates
+  outside the years 1 to 9999 aren't accepted: `hostile_text.rs` puts odd
+  characters and numbers at every position of invitations, contacts, mail,
+  certificates and documents.
   The parsers run in randomised smoke tests on every CI run and in
   coverage-guided fuzzers; see [docs/fuzzing.md](docs/fuzzing.md).
 - **Text from senders in what the server writes.** A subject, a name or
@@ -157,6 +161,20 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   federation counters. The single sign-on provider's discovery document is
   kept for ten minutes instead of being fetched for every sign-in someone
   starts.
+- **Requests to other servers.** Addresses that people enter or that come
+  with a mail (calendar feeds, link previews, push services, revocation
+  lists, sender logos, MTA-STS policies, other Ondura servers) are only
+  fetched from public addresses, which is checked after the name lookup and
+  again for every redirect. A request has a deadline as a whole, not only
+  for each read.
+- **Other people's pace.** A slow server or a broken message holds up only
+  itself. Up to 20 messages are delivered at once, at most three of them to
+  one domain and for at most 20 minutes per domain; other Ondura servers,
+  push services and calendar feeds are served side by side. What makes a
+  background job break off is noted in the log and left out, and the job
+  goes on with the rest. A delivery attempt counts from its start, so a
+  message isn't sent over and over when the result can't be written (a full
+  disk).
 - **Script in the web app.** The web app and the Admin Center run only their
   own script: each response names it with a fresh nonce in the
   Content-Security-Policy, so markup that reaches a page some other way (a

@@ -5,6 +5,7 @@ use chrono_tz::Tz;
 
 use crate::model::{
     Attendee, AttendeeKind, BusyStatus, Event, Exception, Frequency, Person, Recurrence, Response, Sensitivity, WEEKDAYS, day_bit, default_tz, local_midnight,
+    representable,
 };
 use crate::tzinfo;
 
@@ -104,18 +105,20 @@ fn parse_time(p: &Prop) -> Option<(i64, bool, Tz)> {
     let v = p.value.trim();
     let tz = p.param("TZID").and_then(|t| tzinfo::from_windows_name(t.trim_matches('"'))).unwrap_or_else(default_tz);
     if p.param("VALUE").is_some_and(|v| v.eq_ignore_ascii_case("DATE")) || (v.len() == 8 && !v.contains('T')) {
-        let d = NaiveDate::parse_from_str(&v[..8.min(v.len())], "%Y%m%d").ok()?;
-        return Some((local_midnight(tz, d), true, tz));
+        let d = NaiveDate::parse_from_str(v.get(..8)?, "%Y%m%d").ok()?;
+        return Some((representable(local_midnight(tz, d))?, true, tz));
     }
     if let Some(z) = v.strip_suffix('Z') {
         let dt = NaiveDateTime::parse_from_str(z, "%Y%m%dT%H%M%S").ok()?;
-        return Some((dt.and_utc().timestamp(), false, if p.param("TZID").is_some() { tz } else { default_tz() }));
+        return Some((representable(dt.and_utc().timestamp())?, false, if p.param("TZID").is_some() { tz } else { default_tz() }));
     }
     let dt = NaiveDateTime::parse_from_str(v, "%Y%m%dT%H%M%S").ok()?;
     let ts = tz.from_local_datetime(&dt).earliest().map(|d| d.timestamp()).unwrap_or_else(|| dt.and_utc().timestamp());
-    Some((ts, false, tz))
+    Some((representable(ts)?, false, tz))
 }
 
+/// Seconds; `None` also beyond four hundred years, which no event lasts and
+/// no reminder waits.
 fn parse_duration(s: &str) -> Option<i64> {
     // [+-]P[nW][nD][T[nH][nM][nS]]
     let s = s.trim();
@@ -133,13 +136,14 @@ fn parse_duration(s: &str) -> Option<i64> {
             'W' | 'D' | 'H' | 'M' | 'S' => {
                 let n: i64 = num.parse().ok()?;
                 num.clear();
-                total += n * match c {
+                let unit = match c {
                     'W' => 604_800,
                     'D' => 86_400,
                     'H' => 3600,
                     'M' => 60,
                     _ => 1,
                 };
+                total = n.checked_mul(unit)?.checked_add(total).filter(|t| *t <= 400 * 366 * 86_400)?;
             }
             _ => return None,
         }
@@ -170,10 +174,7 @@ fn parse_rrule(v: &str, start_local: NaiveDateTime, tz: Tz) -> Option<Recurrence
             "BYDAY" => {
                 for d in val.split(',') {
                     let d = d.trim();
-                    if d.len() < 2 {
-                        continue;
-                    }
-                    let (n, day) = d.split_at(d.len() - 2);
+                    let Some((n, day)) = d.len().checked_sub(2).and_then(|i| d.split_at_checked(i)) else { continue };
                     let Some(idx) = DAYS.iter().position(|x| day.eq_ignore_ascii_case(x)) else { continue };
                     byday.push((n.parse().unwrap_or(0), day_bit(WEEKDAYS[idx])));
                 }

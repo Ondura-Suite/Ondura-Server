@@ -47,7 +47,7 @@ pub(crate) fn app_of_path(path: &str) -> Option<(Option<&'static str>, usize)> {
     if matches!(lower.trim_end_matches('/'), "/mail" | "/mail/calendar" | "/mail/contacts") {
         return Some((Some("mail"), "/mail".len()));
     }
-    let seg = lower[1..].split('/').next().unwrap_or("");
+    let seg = lower.strip_prefix('/')?.split('/').next().unwrap_or("");
     let app = match seg {
         "sharepoint" => "sites",
         "chat" => "meet",

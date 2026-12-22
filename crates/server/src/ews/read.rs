@@ -5,7 +5,7 @@ use chrono_tz::Tz;
 
 use super::write::{parse_days_of_week, parse_index, parse_month};
 use crate::mime;
-use crate::model::{Address, Attendee, AttendeeKind, BusyStatus, Contact, Event, Frequency, Importance, Person, Recurrence, Response, Sensitivity, Task, flags};
+use crate::model::{Address, Attendee, AttendeeKind, BusyStatus, Contact, Event, Frequency, Importance, Person, Recurrence, Response, Sensitivity, Task, day_of, flags, representable};
 use crate::tzinfo;
 use crate::xml::Node;
 
@@ -13,18 +13,18 @@ use crate::xml::Node;
 pub fn parse_time(s: &str, tz: Tz) -> Option<i64> {
     let s = s.trim();
     if let Ok(d) = DateTime::parse_from_rfc3339(s) {
-        return Some(d.timestamp());
+        return representable(d.timestamp());
     }
     for fmt in ["%Y-%m-%dT%H:%M:%S%.f", "%Y-%m-%dT%H:%M:%S", "%Y-%m-%dT%H:%M"] {
         if let Ok(d) = NaiveDateTime::parse_from_str(s, fmt) {
-            return tz.from_local_datetime(&d).earliest().map(|x| x.timestamp());
+            return tz.from_local_datetime(&d).earliest().and_then(|x| representable(x.timestamp()));
         }
     }
     let date = s.split(['+', 'Z']).next().unwrap_or(s);
     NaiveDate::parse_from_str(date.trim_end_matches('-'), "%Y-%m-%d")
         .ok()
         .and_then(|d| tz.from_local_datetime(&d.and_hms_opt(0, 0, 0)?).earliest())
-        .map(|x| x.timestamp())
+        .and_then(|x| representable(x.timestamp()))
 }
 
 pub fn persons(n: Option<&Node>) -> Vec<Person> {
@@ -238,10 +238,10 @@ pub fn apply_contact(n: &Node, mut c: Contact) -> Contact {
         c.categories = cats;
     }
     if let Some(b) = n.text_of("Birthday") {
-        c.birthday = Some(b.get(..10).unwrap_or(b).to_string());
+        c.birthday = day_of(b).map(str::to_string);
     }
     if let Some(b) = n.text_of("WeddingAnniversary") {
-        c.anniversary = Some(b.get(..10).unwrap_or(b).to_string());
+        c.anniversary = day_of(b).map(str::to_string);
     }
     if let Some(ch) = n.child("Children") {
         c.children = ch.children_named("String").map(|s| s.text.trim().to_string()).collect();

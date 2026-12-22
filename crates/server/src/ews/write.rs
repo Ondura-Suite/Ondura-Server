@@ -10,7 +10,7 @@ use chrono_tz::Tz;
 use super::{Ctx, Shape, bool_str, class_element, folder_id, push};
 use crate::mime;
 use crate::model::{
-    AttendeeKind, BusyStatus, Contact, Event, Frequency, ItemKind, Occurrence, Person, Recurrence, Response, Task, WEEKDAYS, flags,
+    AttendeeKind, BusyStatus, Contact, Event, Frequency, ItemKind, Occurrence, Person, Recurrence, Response, Task, WEEKDAYS, day_of, flags,
 };
 use crate::store::{Folder, Item};
 use crate::tzinfo;
@@ -773,10 +773,10 @@ fn contact_xml(item: &Item, c: &Contact, shape: &Shape, find: bool) -> String {
         }
     }
     opt(&mut s, "contacts:AssistantName", "AssistantName", &c.assistant);
-    if let Some(b) = &c.birthday
+    if let Some(b) = c.birthday.as_deref().and_then(day_of)
         && shape.wants("contacts:Birthday", true)
     {
-        push(&mut s, "Birthday", &format!("{}T11:59:00Z", &b[..10.min(b.len())]));
+        push(&mut s, "Birthday", &format!("{b}T11:59:00Z"));
     }
     opt(&mut s, "contacts:BusinessHomePage", "BusinessHomePage", &c.web_page);
     if !c.children.is_empty() && shape.wants("contacts:Children", true) {
@@ -797,10 +797,10 @@ fn contact_xml(item: &Item, c: &Contact, shape: &Shape, find: bool) -> String {
     opt(&mut s, "contacts:OfficeLocation", "OfficeLocation", &c.office);
     opt(&mut s, "contacts:SpouseName", "SpouseName", &c.spouse);
     opt(&mut s, "contacts:Surname", "Surname", &c.last_name);
-    if let Some(b) = &c.anniversary
+    if let Some(b) = c.anniversary.as_deref().and_then(day_of)
         && shape.wants("contacts:WeddingAnniversary", true)
     {
-        push(&mut s, "WeddingAnniversary", &format!("{}T11:59:00Z", &b[..10.min(b.len())]));
+        push(&mut s, "WeddingAnniversary", &format!("{b}T11:59:00Z"));
     }
     s.push_str("</t:Contact>");
     s

@@ -50,6 +50,7 @@ use ring::signature::{ED25519, Ed25519KeyPair, KeyPair, UnparsedPublicKey};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::Digest;
+use tokio::task::JoinSet;
 
 use crate::app::{App, Shared};
 use crate::db::{OptionalExtension, params};
@@ -589,11 +590,40 @@ impl Store {
         Ok(())
     }
 
-    /// Calls waiting to go out that are due.
-    fn due_fed(&self, limit: i64) -> Result<Vec<Pending>> {
+    /// Contacts whose oldest waiting call is due, longest waiting first. A
+    /// contact's later calls wait behind it, so they arrive in order.
+    fn due_fed(&self) -> Result<Vec<i64>> {
         let db = self.db_read();
-        let st = db.prepare("SELECT id, contact_id, op, body, attempts, created FROM fed_outbox WHERE next_try <= ?1 ORDER BY id LIMIT ?2")?;
-        st.query_map(params![now(), limit], |r| Ok(Pending { id: r.get(0)?, contact_id: r.get(1)?, op: r.get(2)?, body: r.get(3)?, attempts: r.get(4)?, created: r.get(5)? }))
+        let st = db.prepare("SELECT contact_id FROM fed_outbox WHERE next_try <= ?1 AND id IN (SELECT MIN(id) FROM fed_outbox GROUP BY contact_id) ORDER BY id")?;
+        st.query_map([now()], |r| r.get(0))
+    }
+
+    /// The oldest call waiting for a contact, if it is due.
+    fn next_fed(&self, contact_id: i64) -> Result<Option<Pending>> {
+        let oldest = self
+            .db_read()
+            .query_row("SELECT id, op, body, attempts, created, next_try FROM fed_outbox WHERE contact_id = ?1 ORDER BY id LIMIT 1", [contact_id], |r| {
+                Ok(Pending { id: r.get(0)?, op: r.get(1)?, body: r.get(2)?, attempts: r.get(3)?, created: r.get(4)?, next_try: r.get(5)? })
+            })
+            .optional()?;
+        Ok(oldest.filter(|p| p.next_try <= now()))
+    }
+
+    /// What waits first for each contact comes again in `pause` seconds.
+    fn pause_fed(&self, contacts: &[i64], pause: i64, error: &str) -> Result<()> {
+        let db = self.db();
+        for c in contacts {
+            db.execute(
+                "UPDATE fed_outbox SET attempts = attempts + 1, next_try = ?2, last_error = ?3 WHERE id = (SELECT MIN(id) FROM fed_outbox WHERE contact_id = ?1)",
+                params![c, now() + pause, error],
+            )?;
+        }
+        Ok(())
+    }
+
+    fn drop_fed(&self, id: i64) -> Result<()> {
+        self.db().execute("DELETE FROM fed_outbox WHERE id = ?1", [id])?;
+        Ok(())
     }
 
     /// How many calls wait to go out, and the oldest's last error.
@@ -609,11 +639,11 @@ impl Store {
 /// A call waiting in the outbox.
 struct Pending {
     id: i64,
-    contact_id: i64,
     op: String,
     body: String,
     attempts: i64,
     created: i64,
+    next_try: i64,
 }
 
 fn bell() -> &'static tokio::sync::Notify {
@@ -625,60 +655,114 @@ fn wake() {
     bell().notify_one();
 }
 
+/// Servers called at once, and how long one of them has per turn.
+const AT_ONCE: usize = 16;
+const TURN: Duration = Duration::from_secs(60);
+
 /// The `federation` service: sends what waits in the outbox, in order per
-/// contact, retrying with growing pauses.
+/// contact, retrying with growing pauses. A slow server holds up only what
+/// goes there.
 pub async fn run(app: Shared) -> Result<()> {
+    let mut tasks = JoinSet::new();
+    let mut under_way: HashMap<tokio::task::Id, String> = HashMap::new();
     loop {
-        if let Err(e) = send_due(&app).await {
-            tracing::warn!("federation outbox: {e:#}");
+        match due_by_server(&app) {
+            Ok(due) => {
+                for (domain, contacts) in due {
+                    if under_way.len() < AT_ONCE && !under_way.values().any(|d| *d == domain) {
+                        let (a, d) = (app.clone(), domain.clone());
+                        under_way.insert(tasks.spawn(async move { send_to(&a, &d, &contacts).await }).id(), domain);
+                    }
+                }
+            }
+            Err(e) => tracing::warn!("federation outbox: {e:#}"),
         }
-        let _ = tokio::time::timeout(Duration::from_secs(30), bell().notified()).await;
+        tokio::select! {
+            Some(done) = tasks.join_next_with_id() => {
+                let (task, error) = match done {
+                    Ok((id, r)) => (id, r.err().map(|e| format!("{e:#}"))),
+                    Err(e) => (e.id(), Some(crate::services::failure(e))),
+                };
+                let domain = under_way.remove(&task).unwrap_or_default();
+                if let Some(e) = error {
+                    tracing::warn!("federation outbox for {domain}: {e}");
+                    // Not again at once.
+                    tokio::time::sleep(Duration::from_secs(5)).await;
+                }
+            }
+            _ = bell().notified() => {}
+            _ = tokio::time::sleep(Duration::from_secs(30)) => {}
+        }
     }
 }
 
-/// One pass over the outbox.
+/// One pass over the outbox, one server after the other.
+#[cfg(test)]
 pub async fn send_due(app: &App) -> Result<()> {
-    let due = app.store.due_fed(200)?;
-    let mut held: Vec<i64> = Vec::new();
-    for Pending { id, contact_id, op, body, attempts, created } in due {
-        // Keep the order of one person's messages.
-        if held.contains(&contact_id) {
-            continue;
-        }
-        let Some(c) = app.store.fed_contact(contact_id)? else {
-            app.store.db().execute("DELETE FROM fed_outbox WHERE id = ?1", [id])?;
-            continue;
-        };
-        let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-        let domain = domain_of(&c.address);
-        let result = if access_for(app, &domain).allowed() { call(app, &domain, &op, &body).await } else { Err(anyhow!("federation with {domain} isn't allowed")) };
-        match result {
-            Ok(a) if a.ok() => {
-                app.store.db().execute("DELETE FROM fed_outbox WHERE id = ?1", [id])?;
+    for (domain, contacts) in due_by_server(app)? {
+        send_to(app, &domain, &contacts).await?;
+    }
+    Ok(())
+}
+
+/// Contacts with a call that is due, by their server, longest waiting first.
+fn due_by_server(app: &App) -> Result<Vec<(String, Vec<i64>)>> {
+    let mut out: Vec<(String, Vec<i64>)> = Vec::new();
+    let mut place: HashMap<String, usize> = HashMap::new();
+    for id in app.store.due_fed()? {
+        let domain = app.store.fed_contact(id)?.map(|c| domain_of(&c.address)).unwrap_or_default();
+        let at = *place.entry(domain.clone()).or_insert_with(|| {
+            out.push((domain, Vec::new()));
+            out.len() - 1
+        });
+        out[at].1.push(id);
+    }
+    Ok(out)
+}
+
+/// Sends what waits for these contacts, all on the server of `domain`.
+async fn send_to(app: &App, domain: &str, contacts: &[i64]) -> Result<()> {
+    let end = Instant::now() + TURN;
+    for (n, &contact) in contacts.iter().enumerate() {
+        while let Some(Pending { id, op, body, attempts, created, .. }) = app.store.next_fed(contact)? {
+            if Instant::now() > end {
+                return Ok(());
             }
-            // They didn't accept (or blocked): nothing more goes there.
-            Ok(a) if a.status == 403 && a.error() == "not accepted" => {
-                app.store.db().execute("DELETE FROM fed_outbox WHERE contact_id = ?1", [contact_id])?;
-                app.store.set_fed_contact_state(contact_id, "declined")?;
-                held.push(contact_id);
-            }
-            Ok(a) if (400..500).contains(&a.status) && a.status != 429 => {
-                tracing::warn!(to = %c.address, op, status = a.status, "federation call refused: {}", a.error());
-                app.store.db().execute("DELETE FROM fed_outbox WHERE id = ?1", [id])?;
-            }
-            other => {
-                let err = match other {
-                    Ok(a) => format!("status {}: {}", a.status, a.error()),
-                    Err(e) => format!("{e:#}"),
-                };
-                held.push(contact_id);
-                if now() - created > GIVE_UP_AFTER {
-                    tracing::warn!(to = %c.address, op, "federation call given up: {err}");
-                    app.store.db().execute("DELETE FROM fed_outbox WHERE id = ?1", [id])?;
-                } else {
-                    let pause = (30i64 << attempts.min(7)).min(3600);
-                    app.store.db().execute("UPDATE fed_outbox SET attempts = attempts + 1, next_try = ?2, last_error = ?3 WHERE id = ?1", params![id, now() + pause, &err])?;
+            let Some(c) = app.store.fed_contact(contact)? else {
+                app.store.drop_fed(id)?;
+                continue;
+            };
+            let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+            let result = if access_for(app, domain).allowed() { call(app, domain, &op, &body).await } else { Err(anyhow!("federation with {domain} isn't allowed")) };
+            let (err, unreachable) = match result {
+                Ok(a) if a.ok() => {
+                    app.store.drop_fed(id)?;
+                    continue;
                 }
+                // They didn't accept (or blocked): nothing more goes there.
+                Ok(a) if a.status == 403 && a.error() == "not accepted" => {
+                    app.store.db().execute("DELETE FROM fed_outbox WHERE contact_id = ?1", [contact])?;
+                    app.store.set_fed_contact_state(contact, "declined")?;
+                    continue;
+                }
+                Ok(a) if (400..500).contains(&a.status) && a.status != 429 => {
+                    tracing::warn!(to = %c.address, op, status = a.status, "federation call refused: {}", a.error());
+                    app.store.drop_fed(id)?;
+                    continue;
+                }
+                Ok(a) => (format!("status {}: {}", a.status, a.error()), false),
+                Err(e) => (format!("{e:#}"), true),
+            };
+            if now() - created > GIVE_UP_AFTER {
+                tracing::warn!(to = %c.address, op, "federation call given up: {err}");
+                app.store.drop_fed(id)?;
+                continue;
+            }
+            // A server that can't be reached isn't tried for each of its people.
+            let who = if unreachable { &contacts[n..] } else { &contacts[n..=n] };
+            app.store.pause_fed(who, (30i64 << attempts.min(7)).min(3600), &err)?;
+            if unreachable {
+                return Ok(());
             }
         }
     }

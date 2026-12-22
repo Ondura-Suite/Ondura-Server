@@ -9,12 +9,7 @@ use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpStream;
-use tokio_rustls::TlsConnector;
 use tracing::debug;
-
-use crate::tls;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Mode {
@@ -131,38 +126,13 @@ fn parse(body: &str) -> Option<(Policy, u64)> {
     version_ok.then_some((Policy { mode, mx }, max_age))
 }
 
-/// Minimal HTTPS GET with verified TLS and no redirect following (MTA-STS
-/// forbids redirects). HTTP/1.0 so the body is simply everything after the
-/// headers until the server closes the connection.
+/// The policy file. MTA-STS wants verified TLS and forbids redirects.
 async fn fetch_https(host: &str, path: &str) -> anyhow::Result<String> {
-    let tcp = tokio::time::timeout(Duration::from_secs(10), TcpStream::connect((host, 443)))
-        .await
-        .map_err(|_| anyhow::anyhow!("connect timeout"))??;
-    let name = rustls::pki_types::ServerName::try_from(host.to_string())?;
-    let mut tls = tokio::time::timeout(Duration::from_secs(10), TlsConnector::from(tls::client_config(true)).connect(name, tcp))
-        .await
-        .map_err(|_| anyhow::anyhow!("TLS timeout"))??;
-    let req = format!("GET {path} HTTP/1.0\r\nHost: {host}\r\nUser-Agent: Ondura\r\nAccept: text/plain\r\n\r\n");
-    tls.write_all(req.as_bytes()).await?;
-    let mut buf = Vec::new();
-    let mut tmp = [0u8; 8192];
-    loop {
-        let n = tokio::time::timeout(Duration::from_secs(10), tls.read(&mut tmp)).await.map_err(|_| anyhow::anyhow!("read timeout"))??;
-        if n == 0 {
-            break;
-        }
-        buf.extend_from_slice(&tmp[..n]);
-        if buf.len() > 65_536 {
-            break;
-        }
+    let (status, body) = crate::fetch::public_request("GET", &format!("https://{host}{path}"), &[("Accept", "text/plain".into())], &[], 65_536).await?;
+    if status != 200 {
+        anyhow::bail!("HTTP status {status}");
     }
-    let text = String::from_utf8_lossy(&buf);
-    let (head, body) = text.split_once("\r\n\r\n").ok_or_else(|| anyhow::anyhow!("no response body"))?;
-    let status = head.lines().next().unwrap_or("");
-    if !status.contains(" 200") {
-        anyhow::bail!("HTTP status: {status}");
-    }
-    Ok(body.to_string())
+    Ok(String::from_utf8_lossy(&body).into_owned())
 }
 
 #[cfg(test)]
