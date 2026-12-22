@@ -3469,13 +3469,42 @@ function docSafe(v, key) {
   if (v && typeof v === "object") { for (const k of Object.keys(v)) { const s = docSafe(k); if (s !== k) { delete v[k]; continue; } v[k] = docSafe(v[k], k); } }
   return v;
 }
+// What has the wrong kind in a line of a presentation, a PDF or a board is left
+// out before it is drawn: another editor may have written anything there, and
+// one odd line mustn't keep everybody else from seeing the rest. A kind answers
+// the value as it may be used, or undefined; values that are right stay as they are.
+const kNum = (most = 1e5) => (v) => { const n = typeof v === "number" ? v : typeof v === "string" && v.trim() ? +v : NaN; return Number.isFinite(n) ? Math.max(-most, Math.min(most, n)) : undefined; };
+const kText = (v) => typeof v === "string" ? v : typeof v === "number" ? String(v) : undefined;
+// With `or` a wrong part is replaced (its place in the list counts), else it goes.
+const kList = (kind, or) => (v) => {
+  if (!Array.isArray(v)) return undefined;
+  const out = v.map((x) => { const y = kind(x); return y === undefined && or ? or() : y; });
+  return or ? out : out.filter((x) => x !== undefined);
+};
+const kObj = (fields, need) => (v) => {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return undefined;
+  for (const k of Object.keys(fields)) if (Object.hasOwn(v, k) && v[k] != null) { const x = fields[k](v[k]); if (x === undefined) delete v[k]; else v[k] = x; }
+  for (const k of Object.keys(need || {})) if (!Object.hasOwn(v, k) || v[k] == null) v[k] = need[k]();
+  return v;
+};
+const kNums = kList(kNum(), () => 0), kNone = () => [];
 // Inside a style escaping isn't enough: a ";" starts a further rule, such as
 // one that lays an element over the whole page or loads a picture from
 // elsewhere. So a colour of a document has to be a colour, and of a font's
 // name only what names are made of is kept.
 const cssColor = (v) => /^(#[0-9a-f]{3,8}|[a-z]{3,20})$/i.test(v || "") ? v : "";
+// The least and the most of a list of any length; Math.max(...list) fails with very long ones.
+const least = (list) => list.reduce((x, y) => (y < x ? y : x), Infinity), most = (list) => list.reduce((x, y) => (y > x ? y : x), -Infinity);
 const cssFont = (v) => String(v || "").replace(/[^\p{L}\p{N} ._+,()@-]/gu, "").slice(0, 100);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+// Text from elsewhere is searched in one pass. A pattern like /\s+$/ or
+// /<([^>]+)>/ starts over at every character and takes the square of the
+// length: a prepared mail of a few hundred kilobytes held the page for minutes.
+const cutEnd = (s, chars) => { let n = s.length; while (n && chars.includes(s[n - 1])) n--; return s.slice(0, n); };
+// Name and address of "Name <mail@x.de>"; null for anything else.
+const nameAddr = (s) => { const at = s.endsWith(">") ? s.lastIndexOf("<") : -1; return at < 0 || at > s.length - 3 ? null : { name: s.slice(0, at).trim().replace(/^"|"$/g, ""), email: s.slice(at + 1, -1).trim() }; };
+// Whether the HTML of a mail names something on the web that it would load.
+const loadsWeb = (html) => /\b(?:src|background|href)\s*[=:][\s"'(]*https?:/i.test(html) || /url\([\s"']*https?:/i.test(html);
 const fmtDate = (s) => s ? new Date(s * 1000).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }) : "";
 // Due dates are days: the time only when one was set (not midnight).
 const fmtDueDay = (s) => { if (!s) return ""; const d = new Date(s * 1000); return d.getHours() || d.getMinutes() ? fmtDate(s) : d.toLocaleDateString(locale(), { dateStyle: "medium" }); };
@@ -5707,7 +5736,7 @@ async function openMessage(id) {
     limitFrameMenu(f);
     // Block remote content (tracking pixels, remote CSS/fonts) via CSP until the
     // reader opts in; inline styles stay allowed so mail still renders.
-    const hasRemote = /\b(?:src|background|href)\s*[=:]\s*["'(]?\s*https?:/i.test(m.html) || /url\(\s*["']?\s*https?:/i.test(m.html);
+    const hasRemote = loadsWeb(m.html);
     f.addEventListener("load", () => {
       const doc = f.contentDocument; if (!doc) return;
       const bg = mailBackdrop(doc);
@@ -5969,7 +5998,7 @@ function openCompose(opt) {
   // Mail merge: one message per recipient with {{placeholders}} filled in.
   let mergeMode = false;
   const mergeBody = (extra) => Object.assign({ to: $("#cto").value, subject: $("#csub").value, text: $("#cbody").innerText, html: $("#cbody").innerHTML, attachments: pendingFiles }, $("#cfrom") ? { from: $("#cfrom").value } : {}, draftId ? { draftId } : {}, extra || {});
-  const mergeCount = () => new Set($("#cto").value.split(/[,;]/).map((x) => (x.match(/<([^>]+)>/) || [null, x])[1].trim().toLowerCase()).filter((x) => x.includes("@"))).size;
+  const mergeCount = () => new Set($("#cto").value.split(/[,;]/).map((x) => (x.match(/<([^<>]+)>/) || [null, x])[1].trim().toLowerCase()).filter((x) => x.includes("@"))).size;
   const drawMerge = () => {
     $("#mergeBar").style.display = mergeMode ? "" : "none";
     $("#ccRow").style.display = mergeMode ? "none" : ""; if (mergeMode) $("#bccRow").style.display = "none";
@@ -6018,7 +6047,7 @@ function openCompose(opt) {
     if (smOk()) {
       if (sm.sign) body.sign = true;
       if (sm.enc) {
-        const all = [body.to, body.cc, body.bcc].join(",").split(/[,;]/).map((x) => (x.match(/<([^>]+)>/) || [null, x])[1].trim()).filter((x) => x.includes("@"));
+        const all = [body.to, body.cc, body.bcc].join(",").split(/[,;]/).map((x) => (x.match(/<([^<>]+)>/) || [null, x])[1].trim()).filter((x) => x.includes("@"));
         const miss = (await api("POST", "/smime/check", { addresses: all })).missing || [];
         if (miss.length) { if (!confirm(t("smimeMissingConfirm").replace("{a}", miss.join(", ")))) return; }
         else body.encrypt = true;
@@ -6189,7 +6218,7 @@ function attachAutocomplete(input) {
   const apply = (m) => {
     if (single) { input.value = m.group ? (m.group[0] || {}).email || "" : m.email; close(); input.focus(); input.dispatchEvent(new Event("change")); return; }
     const { start } = token();
-    const before = input.value.slice(0, start).replace(/\s+$/, "");
+    const before = input.value.slice(0, start).trimEnd();
     const sep = before && !/[,;\n]$/.test(before) ? "" : before ? " " : "";
     input.value = before + sep + (m.group ? m.group.map((x) => x.email).join(", ") : m.email) + ", ";
     close(); input.focus();
@@ -6634,7 +6663,7 @@ function eventEditor(ev, full, mode, dayTs, atTs) {
   panel(title,
     `${!ev && writable.length ? `<div class="field"><label>${esc(t("calendar"))}</label><select id="evCal"><option value="">${esc(t("myCalendar"))}</option>${writable.map((c) => `<option value="${c.id}">${esc(c.name || c.email)}</option>`).join("")}</select></div>` : ""}
      <div class="field"><label>${esc(t("title"))}</label><input id="evTitle" ${dis} value="${esc(subject)}"></div>
-     <div class="meetrow" id="evMeet">${dis || occ || !feat("meet") ? "" : `<label><input type="checkbox" id="evMeetOn" ${MEET_RE.test(descr) ? "checked" : ""}> ${icon("video")} ${esc(t("meetAdd"))}</label>`}<button class="btn primary${MEET_RE.test(descr) ? "" : " hidden"}" id="evMeetJoin">${icon("video")}<span>${esc(t("meetJoinBtn"))}</span></button></div>
+     <div class="meetrow" id="evMeet">${dis || occ || !feat("meet") ? "" : `<label><input type="checkbox" id="evMeetOn" ${meetLinkIn(descr) ? "checked" : ""}> ${icon("video")} ${esc(t("meetAdd"))}</label>`}<button class="btn primary${meetLinkIn(descr) ? "" : " hidden"}" id="evMeetJoin">${icon("video")}<span>${esc(t("meetJoinBtn"))}</span></button></div>
      <div class="row2"><div class="field"><label>${esc(t("location"))}</label><input id="evLoc" ${dis} value="${esc(location)}"></div>
      <div class="field" id="evRoomF" style="display:none"><label>${esc(t("room"))}</label><select id="evRoom"></select></div></div>
      <div id="evRoomFilt" class="roomfilt" style="display:none"></div>
@@ -6659,15 +6688,15 @@ function eventEditor(ev, full, mode, dayTs, atTs) {
        : `<button class="btn primary" id="evSave">${esc(t("save"))}</button>`}`);
   if ($("#evClose")) $("#evClose").onclick = closePanel;
   // Ondura Meet: the link goes into the description, so every invitee gets it.
-  const meetLink = () => ($("#evBody").value.match(MEET_RE) || [])[0];
+  const meetLink = () => meetLinkIn($("#evBody").value);
   $("#evMeetJoin").onclick = () => { const u = meetLink(); if (u) window.open(u, "_blank", "noopener"); };
   if ($("#evMeetOn")) $("#evMeetOn").onchange = guard(async () => {
     const on = $("#evMeetOn").checked, body = $("#evBody");
     if (on && !meetLink()) {
       const url = await newMeetingLink($("#evTitle").value);
-      body.value = (body.value.trim() ? body.value.replace(/\s+$/, "") + "\n\n" : "") + t("meetBodyLine") + "\n" + url + "\n";
+      body.value = (body.value.trim() ? body.value.trimEnd() + "\n\n" : "") + t("meetBodyLine") + "\n" + url + "\n";
     } else if (!on) {
-      body.value = body.value.split("\n").filter((l) => !MEET_RE.test(l) && l.trim() !== t("meetBodyLine")).join("\n").replace(/\s+$/, "");
+      body.value = body.value.split("\n").filter((l) => !meetLinkIn(l) && l.trim() !== t("meetBodyLine")).join("\n").trimEnd();
     }
     $("#evMeetJoin").classList.toggle("hidden", !meetLink());
   });
@@ -6933,7 +6962,7 @@ async function drawPeopleView(from) {
   attachAutocomplete($("#pvAdd"));
   const add = () => {
     const input = $("#pvAdd"); if (!input) return;
-    const v = input.value.split(/[,;]/).map((x) => (x.match(/<([^>]+)>/) || [null, x])[1].trim().toLowerCase()).filter((x) => x.includes("@"));
+    const v = input.value.split(/[,;]/).map((x) => (x.match(/<([^<>]+)>/) || [null, x])[1].trim().toLowerCase()).filter((x) => x.includes("@"));
     if (!v.length) return;
     input.value = "";
     setPeopleList([...new Set(peopleList().concat(v))].slice(0, 20)); renderCalendar();
@@ -7334,8 +7363,7 @@ function openGroup(g) {
   });
   $("#grSave").onclick = guard(async () => {
     const members = $("#grMembers").value.split("\n").map((l) => l.trim()).filter(Boolean).map((l) => {
-      const m = l.match(/^(.*?)\s*<([^>]+)>$/);
-      return m ? { name: m[1].replace(/^"|"$/g, ""), email: m[2].trim() } : { name: "", email: l.replace(/[,;]$/, "") };
+      return nameAddr(l) || { name: "", email: l.replace(/[,;]$/, "") };
     });
     await api("POST", "/contact-group", { id: g ? g.id : undefined, name: $("#grName").value, members });
     contactsCache = null; closePanel(); toast(t("saved")); renderContacts();
@@ -8042,7 +8070,7 @@ function drawNoteList() {
     .filter((n) => !notesState.section || n.section === notesState.section)
     .filter((n) => !q || (n.subject + "\n" + n.body).toLowerCase().includes(q))
     .sort((a, b) => (b.pinned - a.pinned) || (b.date - a.date));
-  $("#noteList").innerHTML = list.length ? list.map((n) => `<div class="notecard ${notesState.current === n.id ? "sel" : ""}" data-id="${n.id}"><h3>${n.pinned ? icon("pushpin", "ico-i") : ""}${esc(n.subject || t("untitled"))}</h3><p>${esc((n.body || "").replace(/!\[([^\]]*)\]\([^)]*\)/g, "🖼 $1").slice(0, 160))}</p><div class="nmeta">${esc(fmtShort(n.date))}${n.notebook ? " · " + esc(n.notebook) + (n.section ? " › " + esc(n.section) : "") : ""}${n.note && n.note.attachments && n.note.attachments.length ? " · " + icon("paperclip", "ico-i") + n.note.attachments.length : ""}</div></div>`).join("")
+  $("#noteList").innerHTML = list.length ? list.map((n) => `<div class="notecard ${notesState.current === n.id ? "sel" : ""}" data-id="${n.id}"><h3>${n.pinned ? icon("pushpin", "ico-i") : ""}${esc(n.subject || t("untitled"))}</h3><p>${esc((n.body || "").replace(/!\[([^\[\]]*)\]\([^()]*\)/g, "🖼 $1").slice(0, 160))}</p><div class="nmeta">${esc(fmtShort(n.date))}${n.notebook ? " · " + esc(n.notebook) + (n.section ? " › " + esc(n.section) : "") : ""}${n.note && n.note.attachments && n.note.attachments.length ? " · " + icon("paperclip", "ico-i") + n.note.attachments.length : ""}</div></div>`).join("")
     : `<div class="empty" style="height:auto;padding:40px">${esc(q ? t("noResults") : t("noNotes"))}</div>`;
   $("#noteList").querySelectorAll(".notecard").forEach((e) => e.onclick = () => showNote(notesState.notes.find((x) => x.id == e.dataset.id)));
 }
@@ -8080,7 +8108,7 @@ function drawSharedList() {
   };
   const q = notesState.q.trim().toLowerCase();
   const list = d.pages.filter((p) => !notesState.section || p.section === notesState.section).filter((p) => !q || (p.title + "\n" + p.excerpt).toLowerCase().includes(q));
-  $("#noteList").innerHTML = list.length ? list.map((p) => `<div class="notecard" data-page="${p.id}"><h3>${p.pinned ? icon("pushpin", "ico-i") : ""}${esc(p.title || t("untitled"))}${canWrite ? `<button class="iconbtn pgmenu" data-pmenu="${p.id}" title="${esc(t("more"))}">${icon("dots")}</button>` : ""}</h3><p>${esc(p.excerpt.replace(/!\[([^\]]*)\]\([^)]*\)/g, "🖼 $1"))}</p><div class="nmeta">${esc(fmtShort(p.updated))}${p.section ? " · § " + esc(p.section) : ""}</div></div>`).join("")
+  $("#noteList").innerHTML = list.length ? list.map((p) => `<div class="notecard" data-page="${p.id}"><h3>${p.pinned ? icon("pushpin", "ico-i") : ""}${esc(p.title || t("untitled"))}${canWrite ? `<button class="iconbtn pgmenu" data-pmenu="${p.id}" title="${esc(t("more"))}">${icon("dots")}</button>` : ""}</h3><p>${esc(p.excerpt.replace(/!\[([^\[\]]*)\]\([^()]*\)/g, "🖼 $1"))}</p><div class="nmeta">${esc(fmtShort(p.updated))}${p.section ? " · § " + esc(p.section) : ""}</div></div>`).join("")
     : `<div class="empty" style="height:auto;padding:40px">${esc(q ? t("noResults") : canWrite ? t("noPagesAdd") : t("noPagesYet"))}</div>`;
   $("#noteList").querySelectorAll("[data-page]").forEach((e) => e.onclick = (ev) => { if (ev.target.closest("[data-pmenu]")) return; openNotebookPage(d.pages.find((p) => p.id === +e.dataset.page)); });
   $("#noteList").querySelectorAll("[data-pmenu]").forEach((b) => b.onclick = (ev) => {
@@ -8342,7 +8370,7 @@ async function inkReopen(url) {
 // The drawing at the cursor of a Markdown textarea: { url, from, to } of its image link.
 function inkAtCursor(ta) {
   const v = ta.value, at = ta.selectionStart;
-  const re = /!\[[^\]]*\]\((\/mail\/api\/image\/[0-9a-f]+)\)/g; let m;
+  const re = /!\[[^\[\]]*\]\((\/mail\/api\/image\/[0-9a-f]+)\)/g; let m;
   while ((m = re.exec(v))) if (at >= m.index && at <= m.index + m[0].length) return { url: m[1], from: m.index, to: m.index + m[0].length };
   return null;
 }
@@ -9281,7 +9309,7 @@ function siteMembers(d) {
     if (!own) return;
     attachAutocomplete($("#smEmail"));
     const set = async (email, role) => { const r = await api("POST", "/site/member", { site: d.site.id, email, role }); d.members = r.members; draw(r.members); };
-    $("#smAdd").onclick = guard(async () => { const v = ($("#smEmail").value.match(/<([^>]+)>/) || [null, $("#smEmail").value])[1].trim(); if (v) await set(v, $("#smRole").value); });
+    $("#smAdd").onclick = guard(async () => { const v = ($("#smEmail").value.match(/<([^<>]+)>/) || [null, $("#smEmail").value])[1].trim(); if (v) await set(v, $("#smRole").value); });
     $("#overlay .cont").querySelectorAll("[data-role]").forEach((sel) => sel.onchange = guard(() => set(sel.dataset.role, sel.value)));
     $("#overlay .cont").querySelectorAll("[data-rm]").forEach((b) => b.onclick = guard(async () => { const r = await api("POST", "/site/member/delete", { site: d.site.id, user: +b.dataset.rm }); d.members = r.members; draw(r.members); }));
   };
@@ -11280,10 +11308,10 @@ function rbDialog(title, body) {
 const MATH_SYM = { alpha: "α", beta: "β", gamma: "γ", delta: "δ", epsilon: "ε", zeta: "ζ", eta: "η", theta: "θ", iota: "ι", kappa: "κ", lambda: "λ", mu: "μ", nu: "ν", xi: "ξ", pi: "π", rho: "ρ", sigma: "σ", tau: "τ", upsilon: "υ", phi: "φ", chi: "χ", psi: "ψ", omega: "ω", Gamma: "Γ", Delta: "Δ", Theta: "Θ", Lambda: "Λ", Xi: "Ξ", Pi: "Π", Sigma: "Σ", Phi: "Φ", Psi: "Ψ", Omega: "Ω", sqrt: "√", sum: "∑", int: "∫", prod: "∏", infty: "∞", pm: "±", times: "×", cdot: "⋅", div: "÷", le: "≤", ge: "≥", ne: "≠", approx: "≈", to: "→", partial: "∂", in: "∈", cdots: "⋯", deg: "°", oint: "∮", cup: "∪", cap: "∩", forall: "∀", exists: "∃", nabla: "∇", mp: "∓", equiv: "≡", propto: "∝", leftarrow: "←", Rightarrow: "⇒", Leftrightarrow: "⇔" };
 const MATH_NARY = "∑∫∏∮";
 function mathTokens(src) {
-  const cs = [...String(src || "")], out = [];
+  const cs = [...String(src || "").slice(0, 20000)], out = [];
   for (let i = 0; i < cs.length;) {
     let c = cs[i++];
-    if (c === "\\") { let j = i; while (j < cs.length && /[A-Za-z]/.test(cs[j])) j++; const name = cs.slice(i, j).join(""); i = j; if (MATH_SYM[name]) c = MATH_SYM[name]; else if (!name) { if (i < cs.length) out.push({ k: "t", v: cs[i++] }); continue; } else { out.push({ k: "t", v: name }); continue; } }
+    if (c === "\\") { let j = i; while (j < cs.length && /[A-Za-z]/.test(cs[j])) j++; const name = cs.slice(i, j).join(""); i = j; if (Object.hasOwn(MATH_SYM, name)) c = MATH_SYM[name]; else if (!name) { if (i < cs.length) out.push({ k: "t", v: cs[i++] }); continue; } else { out.push({ k: "t", v: name }); continue; } }
     if (/\s/.test(c)) continue;
     if ("([{".includes(c)) out.push({ k: "(", v: c }); else if (")]}".includes(c)) out.push({ k: ")", v: c });
     else if (c === "/") out.push({ k: "/" }); else if (c === "^") out.push({ k: "^" }); else if (c === "_") out.push({ k: "_" }); else if (c === "√") out.push({ k: "√" });
@@ -11301,7 +11329,7 @@ function mathParse(src) {
   const seq = () => { const out = []; while (peek() && peek().k !== ")") { const b = i; out.push(...frac()); if (i === b) i++; } return out; };
   const scripts = () => { let sub = null, sup = null; for (;;) { const p = peek(); if (p && p.k === "_" && !sub) { i++; sub = operand(primary()); } else if (p && p.k === "^" && !sup) { i++; sup = operand(primary()); } else return [sub, sup]; } };
   const scripted = () => { const base = primary(); if (base.length === 1 && base[0].k === "n") return base; const [sub, sup] = scripts(); return sub || sup ? [{ k: "s", e: base, sub, sup }] : base; };
-  const frac = () => { let a = scripted(); while (peek() && peek().k === "/") { i++; const b = scripted(); a = [{ k: "f", n: operand(a), d: operand(b) }]; } return a; };
+  const frac = () => { let a = scripted(), n = 0; while (peek() && peek().k === "/" && ++n < 60) { i++; const b = scripted(); a = [{ k: "f", n: operand(a), d: operand(b) }]; } return a; };
   function primary() {
     if (depth > 60) { i = t.length; return []; }
     const x = peek(); if (!x) return []; i++; depth++;
@@ -11383,8 +11411,15 @@ const shUnesc = (s) => String(s).replace(/\\(.)/g, (m, c) => c === "t" ? "\t" : 
 function shColName(c) { let s = ""; c += 1; while (c > 0) { const m = (c - 1) % 26; s = String.fromCharCode(65 + m) + s; c = Math.floor((c - 1) / 26); } return s; }
 function shColIndex(l) { let n = 0; for (const ch of l.toUpperCase()) n = n * 26 + ch.charCodeAt(0) - 64; return n - 1; }
 const shRef = (r, c) => shColName(c) + (r + 1);
-function shParseRef(s) { const m = /^\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(s); return m ? { r: +m[2] - 1, c: shColIndex(m[1]) } : null; }
+// A sheet is as large as in Excel; a place beyond has no cell.
+const SH_ROWS = 1048576, SH_COLS = 16384;
+function shParseRef(s) { const m = /^\$?([A-Za-z]{1,3})\$?(\d+)$/.exec(s); if (!m) return null; const r = +m[2] - 1, c = shColIndex(m[1]); return r >= 0 && r < SH_ROWS && c < SH_COLS ? { r, c } : null; }
 
+const shInt = (v, max) => { v = Math.floor(+v); return v > 0 ? Math.min(v, max) : 0; };
+// [first row, first column, last row, last column] as numbers within the sheet.
+const shPlaces = (a) => { const [r1, c1, r2, c2] = Array.isArray(a) ? a : []; return [shInt(r1, SH_ROWS - 1), shInt(c1, SH_COLS - 1), shInt(r2, SH_ROWS - 1), shInt(c2, SH_COLS - 1)]; };
+// [row, column, offset down, offset right] of a chart or a picture.
+const shSpot = (a) => { const [r, c, y, x] = Array.isArray(a) ? a : []; return [shInt(r, SH_ROWS - 1), shInt(c, SH_COLS - 1), +y || 0, +x || 0]; };
 // The text form → { sheets: [{ id, name, frozen, cells: Map("r,c" → {raw, style}), widths: Map }] }.
 // Print CSS for a sheet's page setup: paper orientation, margins, and a
 // scale so the printed area fits the page (or its width).
@@ -11398,11 +11433,15 @@ function shPageCss(pg, wPx, hPx) {
 }
 function shParse(text) {
   const book = { sheets: [], shifts: [], names: new Map() }, byId = {};
+  // Of lines with the same key the last counts.
+  const kept = [], byKey = new Map(), namesUp = new Map();
+  const put = (s, kind, id, item) => { const k = s.id + "\t" + kind; let m = byKey.get(k); if (!m) { byKey.set(k, m = new Map()); kept.push([s, kind, m]); } m.delete(id); if (item) m.set(id, item); };
+  const areaKey = (a) => [a.r1, a.c1, a.r2, a.c2].join();
   const blank = (id, name) => ({ id, name, frozen: 0, frozenCols: 0, rowLevels: new Map(), colLevels: new Map(), page: null, cells: new Map(), widths: new Map(), heights: new Map(), hiddenRows: new Set(), hiddenCols: new Set(), merges: [], filter: null, charts: [], pictures: [], notes: new Map(), lists: [], formats: [], sparks: [] });
   const sheet = (id) => byId[id] || (byId[id] = (book.sheets.push(blank(id, "Sheet" + (book.sheets.length + 1))), book.sheets[book.sheets.length - 1]));
   for (const line of text.split("\n")) {
     const f = line.split("\t");
-    if (f[0] === "S" && f.length >= 3) { const s = sheet(f[1]); s.name = shUnesc(f[2]); s.frozen = +(f[3] || 0) || 0; s.frozenCols = +(f[4] || 0) || 0; }
+    if (f[0] === "S" && f.length >= 3) { const s = sheet(f[1]); s.name = shUnesc(f[2]); s.frozen = Math.max(0, Math.min(SH_ROWS - 1, Math.floor(+(f[3] || 0) || 0))); s.frozenCols = Math.max(0, Math.min(SH_COLS - 1, Math.floor(+(f[4] || 0) || 0))); }
     else if (f[0] === "A" && f.length >= 3) {
       // The sheet's filter: area, shown values per column (offset from the first), hidden rows.
       const [a, b] = f[2].split(":"), p = shParseRef(a || ""), q = shParseRef(b || a || ""); if (!p || !q) continue;
@@ -11412,7 +11451,7 @@ function shParse(text) {
       sheet(f[1]).filter = fl;
     }
     else if (f[0] === "Q" && f.length >= 3) sheet(f[1]).page = { o: f[2] === "l" ? "l" : "p", m: f[3] || "", fit: f[4] || "", area: f[5] || "" };
-    else if (f[0] === "D" && f.length >= 3) { const n = shUnesc(f[1]); for (const k of book.names.keys()) if (k.toUpperCase() === n.toUpperCase()) book.names.delete(k); if (f[2]) book.names.set(n, shUnesc(f[2])); }
+    else if (f[0] === "D" && f.length >= 3) { const n = shUnesc(f[1]), up = n.toUpperCase(); book.names.delete(namesUp.get(up)); if (f[2]) { book.names.set(n, shUnesc(f[2])); namesUp.set(up, n); } }
     else if (f[0] === "O" && f[1] === "outline") book.ownOutline = true;
     else if (f[0] === "O" && f[1] === "names") book.ownNames = true;
     else if (f[0] === "O" && f[1] === "charts") book.ownCharts = true;
@@ -11422,24 +11461,23 @@ function shParse(text) {
     else if (f[0] === "P" && f.length >= 4) {
       // A pivot table standing on the sheet (see the server's sheetpivot.rs).
       let spec = null; try { spec = docSafe(JSON.parse(shUnesc(f.slice(3).join("\t")))); } catch (e) {}
-      if (spec && typeof spec === "object") { const s = sheet(f[1]); s.pivots = (s.pivots || []).filter((c) => c.id !== f[2]); s.pivots.push({ id: f[2], spec, line }); }
+      if (spec && typeof spec === "object") put(sheet(f[1]), "pivots", f[2], { id: f[2], spec, line });
     }
     else if (f[0] === "K" && f.length >= 4) {
       // Sparklines made in the editor (see the server's xlsxkeep.rs).
       let spec = null; try { spec = docSafe(JSON.parse(shUnesc(f.slice(3).join("\t")))); } catch (e) {}
-      if (spec && typeof spec === "object") { const s = sheet(f[1]); s.sparks = (s.sparks || []).filter((c) => c.id !== f[2]); s.sparks.push({ id: f[2], spec }); }
+      if (spec && typeof spec === "object") put(sheet(f[1]), "sparks", f[2], { id: f[2], spec });
     }
     else if (f[0] === "F" && f.length >= 4) {
       // A conditional format made in the editor (see the server's xlsxkeep.rs).
       let spec = null; try { spec = docSafe(JSON.parse(shUnesc(f.slice(3).join("\t")))); } catch (e) {}
-      if (spec && typeof spec === "object") { const s = sheet(f[1]); s.formats = s.formats.filter((c) => c.id !== f[2]); s.formats.push({ id: f[2], spec }); }
+      if (spec && typeof spec === "object") put(sheet(f[1]), "formats", f[2], { id: f[2], spec });
     }
     else if (f[0] === "V" && f.length >= 4) {
       // A dropdown list made in the editor: area and values.
       const [a, b] = f[2].split(":"), p = shParseRef(a || ""), q = shParseRef(b || a || ""); if (!p || !q) continue;
-      const s = sheet(f[1]), ar = { r1: Math.min(p.r, q.r), c1: Math.min(p.c, q.c), r2: Math.max(p.r, q.r), c2: Math.max(p.c, q.c) };
-      s.lists = s.lists.filter((x) => !(x.r1 === ar.r1 && x.c1 === ar.c1 && x.r2 === ar.r2 && x.c2 === ar.c2));
-      const values = shUnesc(f[3]).split("\u001f").filter(Boolean); if (values.length) s.lists.push({ ...ar, values });
+      const ar = { r1: Math.min(p.r, q.r), c1: Math.min(p.c, q.c), r2: Math.max(p.r, q.r), c2: Math.max(p.c, q.c) };
+      const values = shUnesc(f[3]).split("\u001f").filter(Boolean); put(sheet(f[1]), "lists", areaKey(ar), values.length ? { ...ar, values } : null);
     }
     else if (f[0] === "N" && f.length >= 5) {
       // A cell note (see the server's sheetnotes.rs).
@@ -11449,34 +11487,35 @@ function shParse(text) {
     }
     else if (f[0] === "I" && f.length >= 4) {
       let spec = null; try { spec = docSafe(JSON.parse(shUnesc(f.slice(3).join("\t")))); } catch (e) {}
-      if (spec && typeof spec === "object") { const s = sheet(f[1]); s.pictures = s.pictures.filter((c) => c.id !== f[2]); s.pictures.push({ id: f[2], spec, line }); }
+      if (spec && typeof spec === "object") put(sheet(f[1]), "pictures", f[2], { id: f[2], spec, line });
     }
     else if (f[0] === "G" && f.length >= 4) {
       // A chart made in the editor (see the server's sheetchart.rs).
       let spec = null; try { spec = docSafe(JSON.parse(shUnesc(f.slice(3).join("\t")))); } catch (e) {}
-      if (spec && typeof spec === "object") { const s = sheet(f[1]); s.charts = s.charts.filter((c) => c.id !== f[2]); s.charts.push({ id: f[2], spec, line }); }
+      if (spec && typeof spec === "object") put(sheet(f[1]), "charts", f[2], { id: f[2], spec, line });
     }
-    else if (f[0] === "X" && f.length >= 5) book.shifts.push({ sheet: f[1], rows: f[2] === "row", at: +f[3] || 0, n: +f[4] || 0 });
+    else if (f[0] === "X" && f.length >= 5) { if (book.shifts.length < 10000) book.shifts.push({ sheet: f[1], rows: f[2] === "row", at: +f[3] || 0, n: +f[4] || 0 }); }
     else if (f[0] === "C" && f.length >= 4) {
       const p = shParseRef(f[2]); if (!p) continue;
       const s = sheet(f[1]), raw = shUnesc(f[3]), style = shUnesc(f[4] || ""), k = p.r + "," + p.c;
       if (!raw && !style) s.cells.delete(k); else s.cells.set(k, { raw, style });
     } else if (f[0] === "W" && f.length >= 4) {
-      const s = sheet(f[1]), c = shColIndex(f[2]);
+      const s = sheet(f[1]), c = shColIndex(f[2]); if (!(c >= 0 && c < SH_COLS)) continue;
       if (f[3] !== "" && +f[3] > 0) s.widths.set(c, Math.max(16, Math.min(1000, +f[3]))); else s.widths.delete(c);
       if (f[4] === "h") s.hiddenCols.add(c); else s.hiddenCols.delete(c);
       if (+f[5] >= 1 && +f[5] <= 7) s.colLevels.set(c, +f[5]); else s.colLevels.delete(c);
     } else if (f[0] === "H" && f.length >= 4) {
-      const s = sheet(f[1]), rr = (+f[2] || 0) - 1; if (rr < 0) continue;
+      const s = sheet(f[1]), rr = Math.floor(+f[2] || 0) - 1; if (!(rr >= 0 && rr < SH_ROWS)) continue;
       if (f[3] !== "" && +f[3] > 0) s.heights.set(rr, Math.max(4, Math.min(1000, +f[3]))); else s.heights.delete(rr);
       if (f[4] === "h") s.hiddenRows.add(rr); else s.hiddenRows.delete(rr);
       if (+f[5] >= 1 && +f[5] <= 7) s.rowLevels.set(rr, +f[5]); else s.rowLevels.delete(rr);
     }
     else if (f[0] === "M" && f.length >= 3) {
       const [a, b] = f[2].split(":"), p = shParseRef(a || ""), q = shParseRef(b || "");
-      if (p && q) { const m = { r1: Math.min(p.r, q.r), c1: Math.min(p.c, q.c), r2: Math.max(p.r, q.r), c2: Math.max(p.c, q.c) }; const s = sheet(f[1]); if (!s.merges.some((x) => x.r1 === m.r1 && x.c1 === m.c1 && x.r2 === m.r2 && x.c2 === m.c2)) s.merges.push(m); }
+      if (p && q) { const m = { r1: Math.min(p.r, q.r), c1: Math.min(p.c, q.c), r2: Math.max(p.r, q.r), c2: Math.max(p.c, q.c) }; const s = sheet(f[1]), k = s.id + "\tM" + areaKey(m); if (!byKey.has(k)) { byKey.set(k, m); s.merges.push(m); } }
     }
   }
+  for (const [s, kind, m] of kept) s[kind] = [...m.values()];
   if (!book.sheets.length) book.sheets.push(blank("1", "Sheet1"));
   return book;
 }
@@ -11526,6 +11565,7 @@ function shStyleStr(st) {
 const SH_ERR = (e) => ({ e });
 const shIsErr = (v) => v && typeof v === "object" && "e" in v;
 function shDateSerial(y, m, d) { return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000); }
+const SH_LAST_DAY = 2958465; // 31.12.9999
 function shSerialDate(n) { const d = new Date(Date.UTC(1899, 11, 30) + Math.floor(n) * 86400000); return { y: d.getUTCFullYear(), m: d.getUTCMonth() + 1, d: d.getUTCDate(), wd: d.getUTCDay() }; }
 function shNum(s) {
   if (!/^[-+]?[\d.,]+([eE][-+]?\d+)?$/.test(s)) return null;
@@ -11586,17 +11626,17 @@ function shTokens(src) {
   return out;
 }
 // The workbook's names (upper case → reference) for the formula being read.
-let SH_NAMES = new Map(), shNameDepth = 0;
-const shSetNames = (book) => { SH_NAMES = new Map([...(book.names || new Map())].map(([k, v]) => [k.toUpperCase(), v])); };
+let SH_NAMES = new Map(), SH_NAME_TREES = new Map(), shNameDepth = 0;
+const shSetNames = (book) => { SH_NAME_TREES = new Map(); SH_NAMES = new Map([...(book.names || new Map())].map(([k, v]) => [k.toUpperCase(), v])); };
 function shParseFormula(src) {
   const tk = shTokens(src); let p = 0;
   const peek = () => tk[p], next = () => tk[p++];
   const PREC = { "=": 1, "<>": 1, "<": 1, ">": 1, "<=": 1, ">=": 1, "&": 2, "+": 3, "-": 3, "*": 4, "/": 4, "^": 5 };
   function refOf(word, sheet) {
     const m = /^(\$?)([A-Za-z]{1,3})(\$?)(\d+)$/.exec(word);
-    if (m) return { t: "ref", s: sheet, r: +m[4] - 1, c: shColIndex(m[2]), ar: !!m[3], ac: !!m[1] };
+    if (m) return shParseRef(word) ? { t: "ref", s: sheet, r: +m[4] - 1, c: shColIndex(m[2]), ar: !!m[3], ac: !!m[1] } : null;
     const mc = /^(\$?)([A-Za-z]{1,3})$/.exec(word);
-    if (mc) return { t: "col", s: sheet, c: shColIndex(mc[2]), ac: !!mc[1] };
+    if (mc && shColIndex(mc[2]) < SH_COLS) return { t: "col", s: sheet, c: shColIndex(mc[2]), ac: !!mc[1] };
     return null;
   }
   function primary() {
@@ -11623,7 +11663,11 @@ function shParseFormula(src) {
       if (!sheet && (up === "TRUE" || up === "WAHR")) return { t: "bool", v: true };
       if (!sheet && (up === "FALSE" || up === "FALSCH")) return { t: "bool", v: false };
       const a = refOf(w.v, sheet);
-      if ((!a || (a.t === "col" && !(peek() && peek().v === ":"))) && !sheet && SH_NAMES.has(up) && shNameDepth < 8) { shNameDepth++; try { return shParseFormula(SH_NAMES.get(up)); } finally { shNameDepth--; } }
+      if ((!a || (a.t === "col" && !(peek() && peek().v === ":"))) && !sheet && SH_NAMES.has(up) && shNameDepth < 8) {
+        // Read once: names made of names would multiply otherwise.
+        if (!SH_NAME_TREES.has(up)) { shNameDepth++; try { SH_NAME_TREES.set(up, shParseFormula(SH_NAMES.get(up))); } finally { shNameDepth--; } }
+        return SH_NAME_TREES.get(up);
+      }
       if (!a) throw new Error("#NAME?");
       if (peek() && peek().t === "op" && peek().v === ":") {
         next(); const y = next(); const b = y && y.t === "word" ? refOf(y.v, sheet) : (y && y.t === "num" && a.t === "ref" ? null : null);
@@ -11660,72 +11704,171 @@ function shArrayAreas(s) {
   return out;
 }
 
+// What a formula may cost: values read and made, steps of its functions. It
+// can come with a file from someone else and is worked out as soon as the file
+// is open, so every loop, array and text whose size comes from a value pays
+// first. Formulas that want too much show #CALC!, and the next ones get less.
+const SH_WORK = 1e7, SH_WORK_ALL = 2e8, SH_TEXT = 1e6, SH_KEPT = 4e6, SH_NESTED = 200;
+class ShTooMuch extends Error {}
+// The cell named here has to be worked out first: the chain of cells that
+// lead to it is too long to work them out inside one another.
+class ShDeeper { constructor(s, r, c) { this.s = s; this.r = r; this.c = c; } }
+const shOutOfStack = (e) => e instanceof Error && ((e instanceof RangeError && /call stack/i.test(e.message)) || e.name === "InternalError");
+// A pattern of Excel (* any text, ? any character, ~ for these themselves) as
+// a test of a whole text, in time that doesn't explode like a regular
+// expression's.
+function shPattern(src) {
+  const parts = [[]], p = src.toLowerCase();
+  for (let i = 0; i < p.length; i++) { const last = parts[parts.length - 1]; if (p[i] === "*") parts.push([]); else if (p[i] === "~" && i + 1 < p.length && "*?~".includes(p[i + 1])) last.push(p[++i]); else last.push(p[i] === "?" ? null : p[i]); }
+  const at = (part, t, i) => part.every((c, k) => c === null || c === t[i + k]);
+  const find = (part, t, from, last) => {
+    if (part.length && !part.includes(null)) { const i = t.indexOf(part.join(""), from); return i <= last ? i : -1; }
+    for (let i = from; i <= last; i++) if (at(part, t, i)) return i;
+    return -1;
+  };
+  const size = parts.reduce((n, x) => n + x.length, 0);
+  return (text) => {
+    const t = text.toLowerCase(); if (t.length < size) return false;
+    if (parts.length === 1) return t.length === size && at(parts[0], t, 0);
+    const tail = parts[parts.length - 1], end = t.length - tail.length;
+    if (!at(parts[0], t, 0) || !at(tail, t, end)) return false;
+    let i = parts[0].length;
+    for (const part of parts.slice(1, -1)) { i = find(part, t, i, end - part.length); if (i < 0) return false; i += part.length; }
+    return true;
+  };
+}
+
 // Evaluation over a parsed book. Cell values are cached per calculation.
 function shCalc(book) {
   shSetNames(book);
-  const cache = new Map(), busy = new Set(), trees = new Map();
+  const cache = new Map(), busy = new Set(), waiting = new Set(), trees = new Map(), ranges = new Map();
+  let work = 0, limit = SH_WORK, spent = 0, greedy = 0, nested = 0, circles = 0, kept = 0, held = 0;
+  const pay = (n) => { work += n; if (!(work <= limit)) throw new ShTooMuch(); };
+  const passOn = (e) => { if (e instanceof ShDeeper || e instanceof ShTooMuch || shOutOfStack(e)) throw e; };
+  const circle = () => { circles++; return SH_ERR("#CIRC!"); };
   const byName = new Map(book.sheets.map((s) => [s.name.toUpperCase(), s]));
-  const used = new Map(book.sheets.map((s) => { let mr = 0; for (const k of s.cells.keys()) mr = Math.max(mr, +k.split(",")[0]); return [s.id, mr]; }));
+  // The last row and column of each sheet, and its rows that have cells.
+  const used = new Map(book.sheets.map((s) => { let mr = 0, mc = 0; const lines = new Set(); for (const k of s.cells.keys()) { const i = k.indexOf(","), r = +k.slice(0, i), c = +k.slice(i + 1); if (r > mr) mr = r; if (c > mc) mc = c; lines.add(r); } return [s.id, { mr, mc, lines }]; }));
   function sheetOf(base, name) { if (!name) return base; return byName.get(name.toUpperCase()) || null; }
   // Array formulas (style ar=<area>) fill their area with their result.
-  const arrays = new Map(book.sheets.map((s) => [s.id, shArrayAreas(s)]));
+  const arrays = new Map(book.sheets.map((s) => [s.id, shArrayAreas(s).filter((a) => a.r1 !== a.r2 || a.c1 !== a.c2).slice(0, 5000)]));
   const matrices = new Map();
   function value(s, r, c) {
-    const key = s.id + "!" + r + "," + c;
+    const at = r + "," + c, cell = s.cells.get(at), areas = arrays.get(s.id);
+    if (!cell && !areas.length) return null;
+    const key = s.id + "!" + at;
     if (cache.has(key)) return cache.get(key);
-    if (busy.has(key)) return SH_ERR("#CIRC!");
-    const cell = s.cells.get(r + "," + c);
+    if (busy.has(key) || waiting.has(key)) return circle();
+    if (nested) pay(areas.length / 16);
+    const part = areas.find((a) => r >= a.r1 && r <= a.r2 && c >= a.c1 && c <= a.c2 && (a.r !== r || a.c !== c));
     let v = null;
-    const part = (arrays.get(s.id) || []).find((a) => r >= a.r1 && r <= a.r2 && c >= a.c1 && c <= a.c2 && (a.r !== r || a.c !== c));
     if (part) {
       value(s, part.r, part.c);
       const m = matrices.get(s.id + "!" + part.r + "," + part.c);
       v = m ? (m[r - part.r1] || [])[c - part.c1] : null;
       if (v === undefined) v = SH_ERR("#N/A");
-      cache.set(key, v);
-      return v;
-    }
-    if (cell && cell.raw[0] === "=" && cell.raw.length > 1) {
-      busy.add(key);
-      try {
-        let tree = trees.get(cell.raw);
-        if (!tree) { try { tree = shParseFormula(cell.raw.slice(1)); } catch (e) { throw new Error(cell.raw.includes("#REF!") ? "#REF!" : e.message); } trees.set(cell.raw, tree); }
-        const res = ev(tree, s);
-        if (res && res.range && /(^|;)ar=/.test(cell.style)) { matrices.set(key, res.range); v = (res.range[0] || [])[0]; }
-        else v = scalar(res);
-        if (v == null) v = 0;
-      } catch (e) { v = SH_ERR(/^#/.test(e.message) ? e.message : "#VALUE!"); }
-      busy.delete(key);
+    } else if (cell && cell.raw[0] === "=" && cell.raw.length > 1) {
+      if (nested >= SH_NESTED) throw new ShDeeper(s, r, c);
+      return nested ? worked(s, r, c) : settle(s, r, c);
     } else if (cell) v = shTyped(cell.raw);
+    cache.set(key, v);
+    return v;
+  }
+  // Works out a cell no other one waits for, a long chain from its end.
+  function settle(s, r, c) {
+    const chain = [[s, r, c]];
+    for (;;) {
+      const [cs, cr, cc] = chain[chain.length - 1], key = cs.id + "!" + cr + "," + cc;
+      let v = null, deeper = null;
+      waiting.add(key);
+      try { v = worked(cs, cr, cc); } catch (e) { if (e instanceof ShDeeper) deeper = e; else cache.set(key, v = SH_ERR("#VALUE!")); }
+      // Also when the stack ran out while cleaning up.
+      busy.clear(); nested = work = 0; limit = SH_WORK;
+      if (deeper) { chain.push([deeper.s, deeper.r, deeper.c]); continue; }
+      waiting.delete(key); chain.pop();
+      if (!chain.length) return v;
+    }
+  }
+  function worked(s, r, c) {
+    const key = s.id + "!" + r + "," + c, cell = s.cells.get(r + "," + c), before = [work, limit];
+    let v = null;
+    busy.add(key); nested++; work = 0; limit = spent > SH_WORK_ALL ? 200 : SH_WORK / (1 + greedy) ** 2;
+    try {
+      let tree = trees.get(cell.raw);
+      if (!tree) { try { tree = shParseFormula(cell.raw.slice(1)); } catch (e) { passOn(e); throw new Error(cell.raw.includes("#REF!") ? "#REF!" : e.message); } trees.set(cell.raw, tree); }
+      const res = ev(tree, s);
+      if (res && res.range && /(^|;)ar=/.test(cell.style)) {
+        const size = res.range.length * (res.range[0] || []).length;
+        if (held + size > SH_KEPT) throw new ShTooMuch();
+        held += size; matrices.set(key, res.range); v = (res.range[0] || [])[0];
+      }
+      else v = scalar(res);
+      if (v == null) v = 0;
+      if (typeof v === "number" && !Number.isFinite(v)) v = SH_ERR("#NUM!");
+    } catch (e) {
+      if (e instanceof ShDeeper) throw e;
+      // Long formulas use up the stack earlier: this cell goes first, then.
+      if (shOutOfStack(e) && nested > 1) throw new ShDeeper(s, r, c);
+      if (e instanceof ShTooMuch) greedy++;
+      v = SH_ERR(e instanceof ShTooMuch ? "#CALC!" : /^#/.test(e.message) ? e.message : "#VALUE!");
+    } finally { spent += work; [work, limit] = before; nested--; busy.delete(key); }
     cache.set(key, v);
     return v;
   }
   function rangeVals(n, base) {
     const s = sheetOf(base, n.s); if (!s) return SH_ERR("#REF!");
-    const r1 = Math.min(n.r1, n.r2), r2 = Math.min(Math.max(n.r1, n.r2), used.get(s.id)), c1 = Math.min(n.c1, n.c2), c2 = Math.max(n.c1, n.c2);
-    const rows = [];
-    for (let r = r1; r <= r2; r++) { const row = []; for (let c = c1; c <= c2; c++) row.push(value(s, r, c)); rows.push(row); }
-    return { range: rows };
+    const u = used.get(s.id), r1 = Math.min(n.r1, n.r2), r2 = Math.min(Math.max(n.r1, n.r2), u.mr), c1 = Math.min(n.c1, n.c2);
+    let c2 = Math.max(n.c1, n.c2); if (c2 - c1 > 255) c2 = Math.max(c1 + 255, Math.min(c2, u.mc));
+    const key = [s.id, r1, c1, r2, c2].join(), known = ranges.get(key), cols = c2 - c1 + 1;
+    if (known) return known;
+    pay(Math.max(0, r2 - r1 + 1) / 4);
+    const rows = [], before = circles, none = Array(cols).fill(null), all = arrays.get(s.id).length > 0;
+    let size = 0;
+    for (let r = r1; r <= r2; r++) {
+      if (!all && !u.lines.has(r)) { rows.push(none); continue; }
+      const row = []; pay(cols * 2); size += cols;
+      for (let c = c1; c <= c2; c++) row.push(value(s, r, c));
+      rows.push(row);
+    }
+    const out = { range: rows, none };
+    // Kept for the next formula that reads the same cells, unless one of them is still being worked out.
+    size += rows.length;
+    if (circles === before && kept + size <= SH_KEPT) { kept += size; ranges.set(key, out); }
+    return out;
   }
   const scalar = (v) => v && typeof v === "object" && v.range ? (v.range.length === 1 && v.range[0].length === 1 ? v.range[0][0] : SH_ERR("#VALUE!")) : v;
   const num = (v) => { v = scalar(v); if (shIsErr(v)) throw new Error(v.e); if (v == null || v === "") return 0; if (typeof v === "boolean") return v ? 1 : 0; if (typeof v === "number") return v; const n = shTyped(String(v)); if (typeof n === "number") return n; throw new Error("#VALUE!"); };
-  const str = (v) => { v = scalar(v); if (shIsErr(v)) throw new Error(v.e); if (v == null) return ""; if (typeof v === "boolean") return v ? "TRUE" : "FALSE"; if (typeof v === "number") return String(+v.toPrecision(15)); return String(v); };
+  const str = (v) => { v = scalar(v); if (shIsErr(v)) throw new Error(v.e); if (v == null) return ""; if (typeof v === "boolean") return v ? "TRUE" : "FALSE"; if (typeof v === "number") return String(+v.toPrecision(15)); v = String(v); if (v.length > 64) pay(v.length / 8); return v; };
   const bool = (v) => { v = scalar(v); if (shIsErr(v)) throw new Error(v.e); if (typeof v === "string") { const u = v.toUpperCase(); if (u === "TRUE") return true; if (u === "FALSE") return false; throw new Error("#VALUE!"); } return !!v; };
-  // All values of the arguments, flattened (ranges skip text and blanks for number functions).
-  function flat(args, base) {
-    const out = [];
-    for (const a of args) { const v = ev(a, base); if (v && v.range) for (const row of v.range) for (const x of row) out.push({ x, ref: true }); else out.push({ x: v, ref: false }); }
-    return out;
+  // A text a formula makes; and one put together from parts.
+  const made = (s) => { if (s.length > SH_TEXT) throw new Error("#VALUE!"); pay(s.length); return s; };
+  const joined = (list, d = "") => { let n = 0; for (const x of list) { n += x.length + d.length; if (n - d.length > SH_TEXT) throw new Error("#VALUE!"); } return list.join(d); };
+  // A day as a whole number.
+  const day = (v) => { const d = Math.floor(num(v)); if (!(d >= 0 && d <= SH_LAST_DAY)) throw new Error("#NUM!"); return d; };
+  // Calls fn(value, from a range?) for all values of the arguments; rows
+  // without any cell only when `blanks` count.
+  function each(args, base, fn, blanks = false) {
+    for (const a of args) {
+      const v = ev(a, base);
+      if (!v || !v.range) { fn(v, false); continue; }
+      pay(v.range.length / 16);
+      for (const row of v.range) if (blanks || row !== v.none) { pay(1 + row.length / 4); for (const x of row) fn(x, true); }
+    }
   }
+  const count = (args, base, fn, blanks) => { let n = 0; each(args, base, (x, ref) => { if (fn(x, ref)) n++; }, blanks); return n; };
+  const filled = (args, base) => { const out = []; each(args, base, (x) => { if (x != null && x !== "") out.push(x); }); return out; };
+  const texts = (args, base) => { const out = []; each(args, base, (x) => { out.push(str(x)); }, true); return out; };
+  // The numbers of the arguments (ranges skip text and blanks).
   function nums(args, base) {
     const out = [];
-    for (const { x, ref } of flat(args, base)) {
+    each(args, base, (x, ref) => {
       if (shIsErr(x)) throw new Error(x.e);
       if (typeof x === "number") out.push(x);
       else if (!ref && x != null) out.push(num(x));
-    }
+    });
     return out;
   }
+  const sorted = (list) => { pay(list.length * 4); return list.sort((x, y) => x - y); };
   function crit(c) {
     if (typeof c === "number" || typeof c === "boolean") return (x) => x === c || (typeof x === "string" && shTyped(x) === c);
     let s = c == null ? "" : String(c), op = "=";
@@ -11735,24 +11878,32 @@ function shCalc(book) {
     let test;
     if (typeof n === "number") test = (x) => x === n;
     else if (s === "") test = (x) => x == null || x === "";
-    else { const re = new RegExp("^" + s.replace(/[.+^${}()|[\]\\]/g, "\\$&").replace(/\*/g, ".*").replace(/\?/g, ".") + "$", "i"); test = (x) => x != null && re.test(str(x)); }
+    else {
+      pay(s.length);
+      const like = shPattern(s), effort = s.includes("?") ? s.length : 8, words = /[^-+.\de*?~]/i.test(s);
+      test = (x) => { if (x == null || (words && typeof x === "number")) return false; const v = str(x); pay((typeof x === "number" ? 8 : 2) + v.length * effort / 50); return like(v); };
+    }
     return op === "<>" ? (x) => !test(x) : test;
   }
   const grid = (v) => v && v.range ? v.range : [[scalar(v)]];
+  // Going over a range once for each of `times` conditions.
+  const payGrid = (g, times) => pay(g.length * (2 + (g[0] || []).length) * times / 4);
+  const search = (line, key, approx) => { pay(line.length * (typeof key === "string" ? 0.5 + key.length / 50 : 0.25)); return shLookup(line, key, approx); };
+  const grids = (n, base) => { const g = grid(ev(n, base)); payGrid(g, 1); return g; };
   const round = (x, d, mode) => { const f = Math.pow(10, d); const y = x * f; const r = mode === "up" ? Math.sign(y) * Math.ceil(Math.abs(y) - 1e-9) : mode === "down" ? Math.sign(y) * Math.floor(Math.abs(y) + 1e-9) : Math.sign(y) * Math.round(Math.abs(y) + 1e-9); return r / f; };
   const today = () => { const d = new Date(); return shDateSerial(d.getFullYear(), d.getMonth() + 1, d.getDate()); };
   const F = {
     SUM: (a, b) => nums(a, b).reduce((x, y) => x + y, 0),
     AVERAGE: (a, b) => { const n = nums(a, b); if (!n.length) throw new Error("#DIV/0!"); return n.reduce((x, y) => x + y, 0) / n.length; },
-    MIN: (a, b) => { const n = nums(a, b); return n.length ? Math.min(...n) : 0; },
-    MAX: (a, b) => { const n = nums(a, b); return n.length ? Math.max(...n) : 0; },
-    MEDIAN: (a, b) => { const n = nums(a, b).sort((x, y) => x - y); if (!n.length) throw new Error("#NUM!"); const m = n.length >> 1; return n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2; },
-    LARGE: (a, b) => { const n = nums([a[0]], b).sort((x, y) => y - x), k = num(ev(a[1], b)); if (k < 1 || k > n.length) throw new Error("#NUM!"); return n[k - 1]; },
-    SMALL: (a, b) => { const n = nums([a[0]], b).sort((x, y) => x - y), k = num(ev(a[1], b)); if (k < 1 || k > n.length) throw new Error("#NUM!"); return n[k - 1]; },
-    RANK: (a, b) => { const x = num(ev(a[0], b)), n = nums([a[1]], b), asc = a[2] ? bool(ev(a[2], b)) : false; if (!n.includes(x)) throw new Error("#N/A"); return 1 + n.filter((y) => asc ? y < x : y > x).length; },
-    COUNT: (a, b) => flat(a, b).filter(({ x, ref }) => typeof x === "number" || (!ref && typeof shTyped(String(x ?? "")) === "number")).length,
-    COUNTA: (a, b) => flat(a, b).filter(({ x }) => x != null && x !== "").length,
-    COUNTBLANK: (a, b) => flat(a, b).filter(({ x }) => x == null || x === "").length,
+    MIN: (a, b) => { const n = nums(a, b); return n.length ? least(n) : 0; },
+    MAX: (a, b) => { const n = nums(a, b); return n.length ? most(n) : 0; },
+    MEDIAN: (a, b) => { const n = sorted(nums(a, b)); if (!n.length) throw new Error("#NUM!"); const m = n.length >> 1; return n.length % 2 ? n[m] : (n[m - 1] + n[m]) / 2; },
+    LARGE: (a, b) => { const n = sorted(nums([a[0]], b)), k = num(ev(a[1], b)); if (k < 1 || k > n.length) throw new Error("#NUM!"); return n[n.length - Math.floor(k)]; },
+    SMALL: (a, b) => { const n = sorted(nums([a[0]], b)), k = num(ev(a[1], b)); if (k < 1 || k > n.length) throw new Error("#NUM!"); return n[Math.floor(k) - 1]; },
+    RANK: (a, b) => { const x = num(ev(a[0], b)), n = nums([a[1]], b), asc = a[2] ? bool(ev(a[2], b)) : false; pay(n.length / 2); if (!n.includes(x)) throw new Error("#N/A"); return 1 + n.filter((y) => asc ? y < x : y > x).length; },
+    COUNT: (a, b) => count(a, b, (x, ref) => typeof x === "number" || (!ref && typeof shTyped(String(x ?? "")) === "number")),
+    COUNTA: (a, b) => count(a, b, (x) => x != null && x !== ""),
+    COUNTBLANK: (a, b) => count(a, b, (x) => x == null || x === "", true),
     PRODUCT: (a, b) => nums(a, b).reduce((x, y) => x * y, 1),
     ROUND: (a, b) => round(num(ev(a[0], b)), a[1] ? num(ev(a[1], b)) : 0),
     ROUNDUP: (a, b) => round(num(ev(a[0], b)), a[1] ? num(ev(a[1], b)) : 0, "up"),
@@ -11769,14 +11920,14 @@ function shCalc(book) {
     RAND: () => Math.random(),
     IF: (a, b) => { const c = bool(ev(a[0], b)); const x = c ? a[1] : a[2]; return x ? scalar(ev(x, b)) : c; },
     IFS: (a, b) => { for (let i = 0; i + 1 < a.length; i += 2) if (bool(ev(a[i], b))) return scalar(ev(a[i + 1], b)); throw new Error("#N/A"); },
-    IFERROR: (a, b) => { try { const v = scalar(ev(a[0], b)); if (shIsErr(v)) return scalar(ev(a[1], b)); return v; } catch (e) { return scalar(ev(a[1], b)); } },
-    AND: (a, b) => flat(a, b).filter(({ x }) => x != null && x !== "").every(({ x }) => bool(x)),
-    OR: (a, b) => flat(a, b).filter(({ x }) => x != null && x !== "").some(({ x }) => bool(x)),
+    IFERROR: (a, b) => { try { const v = scalar(ev(a[0], b)); if (shIsErr(v)) return scalar(ev(a[1], b)); return v; } catch (e) { passOn(e); return scalar(ev(a[1], b)); } },
+    AND: (a, b) => filled(a, b).every((x) => bool(x)),
+    OR: (a, b) => filled(a, b).some((x) => bool(x)),
     NOT: (a, b) => !bool(ev(a[0], b)),
     TRUE: () => true, FALSE: () => false,
-    CONCAT: (a, b) => flat(a, b).map(({ x }) => str(x)).join(""),
-    CONCATENATE: (a, b) => a.map((x) => str(ev(x, b))).join(""),
-    TEXTJOIN: (a, b) => { const d = str(ev(a[0], b)), skip = bool(ev(a[1], b)); return flat(a.slice(2), b).map(({ x }) => str(x)).filter((x) => !skip || x !== "").join(d); },
+    CONCAT: (a, b) => joined(texts(a, b)),
+    CONCATENATE: (a, b) => joined(a.map((x) => str(ev(x, b)))),
+    TEXTJOIN: (a, b) => { const d = str(ev(a[0], b)), skip = bool(ev(a[1], b)); return joined(texts(a.slice(2), b).filter((x) => !skip || x !== ""), d); },
     LEN: (a, b) => str(ev(a[0], b)).length,
     UPPER: (a, b) => str(ev(a[0], b)).toUpperCase(),
     LOWER: (a, b) => str(ev(a[0], b)).toLowerCase(),
@@ -11787,40 +11938,40 @@ function shCalc(book) {
     MID: (a, b) => { const s = str(ev(a[0], b)), st = num(ev(a[1], b)); return s.substr(st - 1, num(ev(a[2], b))); },
     FIND: (a, b) => { const i = str(ev(a[1], b)).indexOf(str(ev(a[0], b)), (a[2] ? num(ev(a[2], b)) : 1) - 1); if (i < 0) throw new Error("#VALUE!"); return i + 1; },
     SEARCH: (a, b) => { const i = str(ev(a[1], b)).toLowerCase().indexOf(str(ev(a[0], b)).toLowerCase(), (a[2] ? num(ev(a[2], b)) : 1) - 1); if (i < 0) throw new Error("#VALUE!"); return i + 1; },
-    SUBSTITUTE: (a, b) => str(ev(a[0], b)).split(str(ev(a[1], b))).join(str(ev(a[2], b))),
-    REPT: (a, b) => str(ev(a[0], b)).repeat(Math.max(0, Math.min(10000, num(ev(a[1], b))))),
+    SUBSTITUTE: (a, b) => { const s = str(ev(a[0], b)), was = str(ev(a[1], b)), to = str(ev(a[2], b)); return was ? joined(s.split(was), to) : s; },
+    REPT: (a, b) => { const s = str(ev(a[0], b)), n = Math.max(0, Math.min(10000, Math.floor(num(ev(a[1], b))))); if (s.length * n > SH_TEXT) throw new Error("#VALUE!"); return s.repeat(n); },
     VALUE: (a, b) => num(str(ev(a[0], b))),
     TEXT: (a, b) => shFormat(scalar(ev(a[0], b)), str(ev(a[1], b))),
     TODAY: () => today(),
     NOW: () => { const d = new Date(); return today() + (d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds()) / 86400; },
     DATE: (a, b) => { const y = num(ev(a[0], b)), m = num(ev(a[1], b)), d = num(ev(a[2], b)); return Math.round((Date.UTC(y, m - 1, d) - Date.UTC(1899, 11, 30)) / 86400000); },
-    YEAR: (a, b) => shSerialDate(num(ev(a[0], b))).y,
-    MONTH: (a, b) => shSerialDate(num(ev(a[0], b))).m,
-    DAY: (a, b) => shSerialDate(num(ev(a[0], b))).d,
-    WEEKDAY: (a, b) => { const wd = shSerialDate(num(ev(a[0], b))).wd, t = a[1] ? num(ev(a[1], b)) : 1; return t === 2 ? (wd + 6) % 7 + 1 : t === 3 ? (wd + 6) % 7 : wd + 1; },
+    YEAR: (a, b) => shSerialDate(day(ev(a[0], b))).y,
+    MONTH: (a, b) => shSerialDate(day(ev(a[0], b))).m,
+    DAY: (a, b) => shSerialDate(day(ev(a[0], b))).d,
+    WEEKDAY: (a, b) => { const wd = shSerialDate(day(ev(a[0], b))).wd, t = a[1] ? num(ev(a[1], b)) : 1; return t === 2 ? (wd + 6) % 7 + 1 : t === 3 ? (wd + 6) % 7 : wd + 1; },
     HOUR: (a, b) => Math.floor((num(ev(a[0], b)) % 1) * 24 + 1e-9),
     MINUTE: (a, b) => Math.floor(((num(ev(a[0], b)) % 1) * 1440 + 1e-9) % 60),
-    EOMONTH: (a, b) => { const d = shSerialDate(num(ev(a[0], b))), m = num(ev(a[1], b)); return Math.round((Date.UTC(d.y, d.m + m, 0) - Date.UTC(1899, 11, 30)) / 86400000); },
-    SUMIF: (a, b) => { const r = grid(ev(a[0], b)), t = crit(scalar(ev(a[1], b))), s = a[2] ? grid(ev(a[2], b)) : r; let sum = 0; r.forEach((row, i) => row.forEach((x, j) => { const y = (s[i] || [])[j]; if (t(x) && typeof y === "number") sum += y; })); return sum; },
-    AVERAGEIF: (a, b) => { const r = grid(ev(a[0], b)), t = crit(scalar(ev(a[1], b))), s = a[2] ? grid(ev(a[2], b)) : r; let sum = 0, n = 0; r.forEach((row, i) => row.forEach((x, j) => { const y = (s[i] || [])[j]; if (t(x) && typeof y === "number") { sum += y; n++; } })); if (!n) throw new Error("#DIV/0!"); return sum / n; },
-    COUNTIF: (a, b) => { const t = crit(scalar(ev(a[1], b))); return grid(ev(a[0], b)).flat().filter((x) => t(x)).length; },
-    SUMIFS: (a, b) => { const s = grid(ev(a[0], b)), cs = []; for (let i = 1; i + 1 < a.length; i += 2) cs.push([grid(ev(a[i], b)), crit(scalar(ev(a[i + 1], b)))]); let sum = 0; s.forEach((row, i) => row.forEach((y, j) => { if (typeof y === "number" && cs.every(([g, t]) => t((g[i] || [])[j]))) sum += y; })); return sum; },
-    COUNTIFS: (a, b) => { const cs = []; for (let i = 0; i + 1 < a.length; i += 2) cs.push([grid(ev(a[i], b)), crit(scalar(ev(a[i + 1], b)))]); if (!cs.length) return 0; let n = 0; cs[0][0].forEach((row, i) => row.forEach((_, j) => { if (cs.every(([g, t]) => t((g[i] || [])[j]))) n++; })); return n; },
-    VLOOKUP: (a, b) => { const k = scalar(ev(a[0], b)), g = grid(ev(a[1], b)), col = num(ev(a[2], b)), approx = a[3] ? bool(ev(a[3], b)) : true; const i = shLookup(g.map((r) => r[0]), k, approx); if (i < 0) throw new Error("#N/A"); if (col < 1 || col > g[0].length) throw new Error("#REF!"); return g[i][col - 1]; },
-    HLOOKUP: (a, b) => { const k = scalar(ev(a[0], b)), g = grid(ev(a[1], b)), row = num(ev(a[2], b)), approx = a[3] ? bool(ev(a[3], b)) : true; const i = shLookup(g[0], k, approx); if (i < 0) throw new Error("#N/A"); if (row < 1 || row > g.length) throw new Error("#REF!"); return g[row - 1][i]; },
-    MATCH: (a, b) => { const g = grid(ev(a[1], b)), line = g.length === 1 ? g[0] : g.map((r) => r[0]), t = a[2] ? num(ev(a[2], b)) : 1; const i = shLookup(line, scalar(ev(a[0], b)), t !== 0); if (i < 0) throw new Error("#N/A"); return i + 1; },
+    EOMONTH: (a, b) => { const d = shSerialDate(day(ev(a[0], b))), m = num(ev(a[1], b)); return Math.round((Date.UTC(d.y, d.m + m, 0) - Date.UTC(1899, 11, 30)) / 86400000); },
+    SUMIF: (a, b) => { const r = grids(a[0], b), t = crit(scalar(ev(a[1], b))), s = a[2] ? grid(ev(a[2], b)) : r; let sum = 0; r.forEach((row, i) => row.forEach((x, j) => { const y = (s[i] || [])[j]; if (t(x) && typeof y === "number") sum += y; })); return sum; },
+    AVERAGEIF: (a, b) => { const r = grids(a[0], b), t = crit(scalar(ev(a[1], b))), s = a[2] ? grid(ev(a[2], b)) : r; let sum = 0, n = 0; r.forEach((row, i) => row.forEach((x, j) => { const y = (s[i] || [])[j]; if (t(x) && typeof y === "number") { sum += y; n++; } })); if (!n) throw new Error("#DIV/0!"); return sum / n; },
+    COUNTIF: (a, b) => { const t = crit(scalar(ev(a[1], b))); return grids(a[0], b).flat().filter((x) => t(x)).length; },
+    SUMIFS: (a, b) => { const s = grid(ev(a[0], b)), cs = []; for (let i = 1; i + 1 < a.length; i += 2) cs.push([grid(ev(a[i], b)), crit(scalar(ev(a[i + 1], b)))]); payGrid(s, cs.length); let sum = 0; s.forEach((row, i) => row.forEach((y, j) => { if (typeof y === "number" && cs.every(([g, t]) => t((g[i] || [])[j]))) sum += y; })); return sum; },
+    COUNTIFS: (a, b) => { const cs = []; for (let i = 0; i + 1 < a.length; i += 2) cs.push([grid(ev(a[i], b)), crit(scalar(ev(a[i + 1], b)))]); if (!cs.length) return 0; payGrid(cs[0][0], cs.length); let n = 0; cs[0][0].forEach((row, i) => row.forEach((_, j) => { if (cs.every(([g, t]) => t((g[i] || [])[j]))) n++; })); return n; },
+    VLOOKUP: (a, b) => { const k = scalar(ev(a[0], b)), g = grid(ev(a[1], b)), col = num(ev(a[2], b)), approx = a[3] ? bool(ev(a[3], b)) : true; const i = search(g.map((r) => r[0]), k, approx); if (i < 0) throw new Error("#N/A"); if (col < 1 || col > g[0].length) throw new Error("#REF!"); return g[i][col - 1]; },
+    HLOOKUP: (a, b) => { const k = scalar(ev(a[0], b)), g = grid(ev(a[1], b)), row = num(ev(a[2], b)), approx = a[3] ? bool(ev(a[3], b)) : true; const i = search(g[0], k, approx); if (i < 0) throw new Error("#N/A"); if (row < 1 || row > g.length) throw new Error("#REF!"); return g[row - 1][i]; },
+    MATCH: (a, b) => { const g = grid(ev(a[1], b)), line = g.length === 1 ? g[0] : g.map((r) => r[0]), t = a[2] ? num(ev(a[2], b)) : 1; const i = search(line, scalar(ev(a[0], b)), t !== 0); if (i < 0) throw new Error("#N/A"); return i + 1; },
     INDEX: (a, b) => { const g = grid(ev(a[0], b)); let r = num(ev(a[1], b)), c = a[2] ? num(ev(a[2], b)) : 1; if (g.length === 1 && !a[2]) { c = r; r = 1; } const v = (g[r - 1] || [])[c - 1]; if (v === undefined) throw new Error("#REF!"); return v; },
-    XLOOKUP: (a, b) => { const k = scalar(ev(a[0], b)), look = grid(ev(a[1], b)).flat(), ret = grid(ev(a[2], b)).flat(); const i = shLookup(look, k, false); if (i < 0) { if (a[3]) return scalar(ev(a[3], b)); throw new Error("#N/A"); } return ret[i]; },
+    XLOOKUP: (a, b) => { const k = scalar(ev(a[0], b)), look = grids(a[1], b).flat(), ret = grids(a[2], b).flat(); const i = search(look, k, false); if (i < 0) { if (a[3]) return scalar(ev(a[3], b)); throw new Error("#N/A"); } return ret[i]; },
     ISBLANK: (a, b) => { const v = scalar(ev(a[0], b)); return v == null || v === ""; },
     ISNUMBER: (a, b) => typeof scalar(ev(a[0], b)) === "number",
     ISTEXT: (a, b) => typeof scalar(ev(a[0], b)) === "string",
-    ISERROR: (a, b) => { try { return shIsErr(scalar(ev(a[0], b))); } catch (e) { return true; } },
+    ISERROR: (a, b) => { try { return shIsErr(scalar(ev(a[0], b))); } catch (e) { passOn(e); return true; } },
     NA: () => { throw new Error("#N/A"); },
     // Conditional aggregates over several criteria (like SUMIFS).
     AVERAGEIFS: (a, b) => { const v = ifs(a, b); if (!v.length) throw new Error("#DIV/0!"); return v.reduce((x, y) => x + y, 0) / v.length; },
-    MAXIFS: (a, b) => { const v = ifs(a, b); return v.length ? Math.max(...v) : 0; },
-    MINIFS: (a, b) => { const v = ifs(a, b); return v.length ? Math.min(...v) : 0; },
-    SUMPRODUCT: (a, b) => { const gs = a.map((x) => grid(ev(x, b))); const g0 = gs[0]; let sum = 0; g0.forEach((row, i) => row.forEach((_, j) => { let p = 1; for (const g of gs) { const y = (g[i] || [])[j]; if (shIsErr(y)) throw new Error(y.e); p *= typeof y === "number" ? y : 0; } sum += p; })); return sum; },
+    MAXIFS: (a, b) => { const v = ifs(a, b); return v.length ? most(v) : 0; },
+    MINIFS: (a, b) => { const v = ifs(a, b); return v.length ? least(v) : 0; },
+    SUMPRODUCT: (a, b) => { const gs = a.map((x) => grid(ev(x, b))); const g0 = gs[0]; payGrid(g0, gs.length); let sum = 0; g0.forEach((row, i) => row.forEach((_, j) => { let p = 1; for (const g of gs) { const y = (g[i] || [])[j]; if (shIsErr(y)) throw new Error(y.e); p *= typeof y === "number" ? y : 0; } sum += p; })); return sum; },
     STDEV: (a, b) => Math.sqrt(variance(nums(a, b), 1)), "STDEV.S": (a, b) => Math.sqrt(variance(nums(a, b), 1)),
     STDEVP: (a, b) => Math.sqrt(variance(nums(a, b), 0)), "STDEV.P": (a, b) => Math.sqrt(variance(nums(a, b), 0)),
     VAR: (a, b) => variance(nums(a, b), 1), "VAR.S": (a, b) => variance(nums(a, b), 1),
@@ -11835,17 +11986,17 @@ function shCalc(book) {
     ODD: (a, b) => { const x = num(ev(a[0], b)); let y = Math.ceil(Math.abs(x) - 1e-12); if (y % 2 === 0) y++; return (x < 0 ? -1 : 1) * y; },
     CHOOSE: (a, b) => { const i = Math.floor(num(ev(a[0], b))); if (i < 1 || i >= a.length) throw new Error("#VALUE!"); return ev(a[i], b); },
     SWITCH: (a, b) => { const v = scalar(ev(a[0], b)); let i = 1; for (; i + 1 < a.length; i += 2) if (scalar(ev(a[i], b)) === v) return ev(a[i + 1], b); if (i < a.length) return ev(a[i], b); throw new Error("#N/A"); },
-    XOR: (a, b) => flat(a, b).filter(({ x }) => x != null && x !== "").reduce((acc, { x }) => acc !== bool(x), false),
+    XOR: (a, b) => filled(a, b).reduce((acc, x) => acc !== bool(x), false),
     IFNA: (a, b) => { try { return ev(a[0], b); } catch (e) { if (e.message === "#N/A") return ev(a[1], b); throw e; } },
     EXACT: (a, b) => str(ev(a[0], b)) === str(ev(a[1], b)),
     CHAR: (a, b) => String.fromCharCode(num(ev(a[0], b))),
     CODE: (a, b) => { const t = str(ev(a[0], b)); if (!t) throw new Error("#VALUE!"); return t.charCodeAt(0); },
     SECOND: (a, b) => Math.floor(((num(ev(a[0], b)) % 1) * 86400 + 1e-6) % 60),
     TIME: (a, b) => ((num(ev(a[0], b)) * 3600 + num(ev(a[1], b)) * 60 + num(ev(a[2], b))) / 86400) % 1,
-    EDATE: (a, b) => { const d = shSerialDate(num(ev(a[0], b))), m = num(ev(a[1], b)); const last = new Date(Date.UTC(d.y, d.m + m, 0)).getUTCDate(); return Math.round((Date.UTC(d.y, d.m - 1 + m, Math.min(d.d, last)) - Date.UTC(1899, 11, 30)) / 86400000); },
+    EDATE: (a, b) => { const d = shSerialDate(day(ev(a[0], b))), m = num(ev(a[1], b)); const last = new Date(Date.UTC(d.y, d.m + m, 0)).getUTCDate(); return Math.round((Date.UTC(d.y, d.m - 1 + m, Math.min(d.d, last)) - Date.UTC(1899, 11, 30)) / 86400000); },
     DAYS: (a, b) => Math.floor(num(ev(a[0], b))) - Math.floor(num(ev(a[1], b))),
     DATEDIF: (a, b) => {
-      const s = Math.floor(num(ev(a[0], b))), e = Math.floor(num(ev(a[1], b))), u = str(ev(a[2], b)).toUpperCase(); if (s > e) throw new Error("#NUM!");
+      const s = day(ev(a[0], b)), e = day(ev(a[1], b)), u = str(ev(a[2], b)).toUpperCase(); if (s > e) throw new Error("#NUM!");
       const x = shSerialDate(s), y = shSerialDate(e);
       const months = (y.y - x.y) * 12 + (y.m - x.m) - (y.d < x.d ? 1 : 0);
       if (u === "D") return e - s; if (u === "M") return months; if (u === "Y") return Math.floor(months / 12); if (u === "YM") return months % 12;
@@ -11853,27 +12004,29 @@ function shCalc(book) {
       if (u === "YD") { let st = Math.round((Date.UTC(y.y, x.m - 1, x.d) - Date.UTC(1899, 11, 30)) / 86400000); if (st > e) st = Math.round((Date.UTC(y.y - 1, x.m - 1, x.d) - Date.UTC(1899, 11, 30)) / 86400000); return e - st; }
       throw new Error("#NUM!");
     },
-    NETWORKDAYS: (a, b) => { const s = Math.floor(num(ev(a[0], b))), e = Math.floor(num(ev(a[1], b))), hol = new Set(a[2] ? nums([a[2]], b).map(Math.floor) : []); const [lo, hi] = s <= e ? [s, e] : [e, s]; if (hi - lo > 100000) throw new Error("#NUM!"); let n = 0; for (let d = lo; d <= hi; d++) { const wd = shSerialDate(d).wd; if (wd !== 0 && wd !== 6 && !hol.has(d)) n++; } return s <= e ? n : -n; },
-    WORKDAY: (a, b) => { let d = Math.floor(num(ev(a[0], b))), n = Math.trunc(num(ev(a[1], b))); const hol = new Set(a[2] ? nums([a[2]], b).map(Math.floor) : []), step = n < 0 ? -1 : 1; if (Math.abs(n) > 100000) throw new Error("#NUM!"); while (n) { d += step; const wd = shSerialDate(d).wd; if (wd !== 0 && wd !== 6 && !hol.has(d)) n -= step; } return d; },
-    WEEKNUM: (a, b) => { const d = Math.floor(num(ev(a[0], b))), t = a[1] ? num(ev(a[1], b)) : 1, x = shSerialDate(d); const jan1 = Math.round((Date.UTC(x.y, 0, 1) - Date.UTC(1899, 11, 30)) / 86400000), start = t === 2 ? 1 : 0, off = (shSerialDate(jan1).wd - start + 7) % 7; return Math.floor((d - jan1 + off) / 7) + 1; },
-    ISOWEEKNUM: (a, b) => { const x = shSerialDate(Math.floor(num(ev(a[0], b)))), dt = new Date(Date.UTC(x.y, x.m - 1, x.d)), wd = (dt.getUTCDay() + 6) % 7; dt.setUTCDate(dt.getUTCDate() - wd + 3); const y1 = new Date(Date.UTC(dt.getUTCFullYear(), 0, 4)); return 1 + Math.round(((dt - y1) / 86400000 - 3 + ((y1.getUTCDay() + 6) % 7)) / 7); },
+    NETWORKDAYS: (a, b) => { const s = day(ev(a[0], b)), e = day(ev(a[1], b)), hol = new Set(a[2] ? nums([a[2]], b).map(Math.floor) : []); const [lo, hi] = s <= e ? [s, e] : [e, s]; if (hi - lo > 100000) throw new Error("#NUM!"); pay(hi - lo); let n = 0; for (let d = lo; d <= hi; d++) { const wd = shSerialDate(d).wd; if (wd !== 0 && wd !== 6 && !hol.has(d)) n++; } return s <= e ? n : -n; },
+    WORKDAY: (a, b) => { let d = day(ev(a[0], b)), n = Math.trunc(num(ev(a[1], b))); const hol = new Set(a[2] ? nums([a[2]], b).map(Math.floor) : []), step = n < 0 ? -1 : 1; if (Math.abs(n) > 100000) throw new Error("#NUM!"); while (n) { d += step; if (d < 0 || d > SH_LAST_DAY) throw new Error("#NUM!"); pay(1); const wd = shSerialDate(d).wd; if (wd !== 0 && wd !== 6 && !hol.has(d)) n -= step; } return d; },
+    WEEKNUM: (a, b) => { const d = day(ev(a[0], b)), t = a[1] ? num(ev(a[1], b)) : 1, x = shSerialDate(d); const jan1 = Math.round((Date.UTC(x.y, 0, 1) - Date.UTC(1899, 11, 30)) / 86400000), start = t === 2 ? 1 : 0, off = (shSerialDate(jan1).wd - start + 7) % 7; return Math.floor((d - jan1 + off) / 7) + 1; },
+    ISOWEEKNUM: (a, b) => { const x = shSerialDate(day(ev(a[0], b))), dt = new Date(Date.UTC(x.y, x.m - 1, x.d)), wd = (dt.getUTCDay() + 6) % 7; dt.setUTCDate(dt.getUTCDate() - wd + 3); const y1 = new Date(Date.UTC(dt.getUTCFullYear(), 0, 4)); return 1 + Math.round(((dt - y1) / 86400000 - 3 + ((y1.getUTCDay() + 6) % 7)) / 7); },
     PMT: (a, b) => { const r = num(ev(a[0], b)), n = num(ev(a[1], b)), pv = num(ev(a[2], b)), fv = a[3] ? num(ev(a[3], b)) : 0, ty = a[4] ? num(ev(a[4], b)) : 0; if (!n) throw new Error("#NUM!"); if (!r) return -(pv + fv) / n; const f = Math.pow(1 + r, n); return -(r * (pv * f + fv)) / ((1 + r * ty) * (f - 1)); },
     FV: (a, b) => { const r = num(ev(a[0], b)), n = num(ev(a[1], b)), pmt = num(ev(a[2], b)), pv = a[3] ? num(ev(a[3], b)) : 0, ty = a[4] ? num(ev(a[4], b)) : 0; if (!r) return -(pv + pmt * n); const f = Math.pow(1 + r, n); return -(pv * f + pmt * (1 + r * ty) * (f - 1) / r); },
     PV: (a, b) => { const r = num(ev(a[0], b)), n = num(ev(a[1], b)), pmt = num(ev(a[2], b)), fv = a[3] ? num(ev(a[3], b)) : 0, ty = a[4] ? num(ev(a[4], b)) : 0; if (!r) return -(fv + pmt * n); const f = Math.pow(1 + r, n); return -(fv + pmt * (1 + r * ty) * (f - 1) / r) / f; },
     NPV: (a, b) => { const r = num(ev(a[0], b)); return nums(a.slice(1), b).reduce((acc, v, i) => acc + v / Math.pow(1 + r, i + 1), 0); },
-    ROWS: (a, b) => grid(ev(a[0], b)).length,
+    ROWS: (a, b) => a[0] && a[0].t === "range" ? Math.min(SH_ROWS - 1, Math.abs(a[0].r2 - a[0].r1)) + 1 : grid(ev(a[0], b)).length,
     HYPERLINK: (a, b) => a[1] ? scalar(ev(a[1], b)) : str(ev(a[0], b)),
-    COLUMNS: (a, b) => (grid(ev(a[0], b))[0] || []).length,
+    COLUMNS: (a, b) => a[0] && a[0].t === "range" ? Math.abs(a[0].c2 - a[0].c1) + 1 : (grid(ev(a[0], b))[0] || []).length,
   };
   // The numbers of a range that meet all criteria: (range, criteria range, criterion, ...).
   function ifs(a, b) {
     const s = grid(ev(a[0], b)), cs = [], out = [];
     for (let i = 1; i + 1 < a.length; i += 2) cs.push([grid(ev(a[i], b)), crit(scalar(ev(a[i + 1], b)))]);
+    payGrid(s, cs.length);
     s.forEach((row, i) => row.forEach((y, j) => { if (typeof y === "number" && cs.every(([g, t]) => t((g[i] || [])[j]))) out.push(y); }));
     return out;
   }
   function variance(n, ddof) { if (n.length <= ddof) throw new Error("#DIV/0!"); const m = n.reduce((x, y) => x + y, 0) / n.length; return n.reduce((acc, x) => acc + (x - m) * (x - m), 0) / (n.length - ddof); }
   function ev(n, base) {
+    pay(1);
     switch (n.t) {
       case "num": return n.v;
       case "str": return n.v;
@@ -11884,7 +12037,7 @@ function shCalc(book) {
       case "range": { const v = rangeVals(n, base); if (shIsErr(v)) throw new Error(v.e); return v; }
       case "neg": { const a = ev(n.a, base); return a && a.range ? lift(a, null, (x) => -num(x)) : -num(a); }
       case "pct": { const a = ev(n.a, base); return a && a.range ? lift(a, null, (x) => num(x) / 100) : num(a) / 100; }
-      case "fn": { const f = F[n.n]; if (!f) throw new Error("#NAME?"); const v = f(n.args, base); if (shIsErr(v)) throw new Error(v.e); return v; }
+      case "fn": { const f = F[n.n]; if (!f) throw new Error("#NAME?"); const v = f(n.args, base); if (shIsErr(v)) throw new Error(v.e); return typeof v === "string" ? made(v) : v; }
       case "bin": {
         const x = ev(n.a, base), y = ev(n.b, base);
         // Ranges work element by element (array formulas).
@@ -11900,15 +12053,15 @@ function shCalc(book) {
     const gx = x && x.range ? x.range : [[x]], gy = y && y.range ? y.range : [[y]];
     const rows = Math.max(gx.length, gy.length), cols = Math.max((gx[0] || []).length, (gy[0] || []).length);
     const at = (g, i, j) => { const row = g.length === 1 ? g[0] : g[i]; if (!row) return SH_ERR("#N/A"); const v = row.length === 1 ? row[0] : row[j]; return v === undefined ? SH_ERR("#N/A") : v; };
-    const out = [];
-    for (let i = 0; i < rows; i++) { const row = []; for (let j = 0; j < cols; j++) { try { const a = at(gx, i, j), b = at(gy, i, j); if (shIsErr(a)) throw new Error(a.e); if (y && shIsErr(b)) throw new Error(b.e); row.push(fn(a, b)); } catch (e) { row.push(SH_ERR(/^#/.test(e.message) ? e.message : "#VALUE!")); } } out.push(row); }
+    const out = []; pay(rows * cols);
+    for (let i = 0; i < rows; i++) { const row = []; for (let j = 0; j < cols; j++) { try { const a = at(gx, i, j), b = at(gy, i, j); if (shIsErr(a)) throw new Error(a.e); if (y && shIsErr(b)) throw new Error(b.e); row.push(fn(a, b)); } catch (e) { passOn(e); row.push(SH_ERR(/^#/.test(e.message) ? e.message : "#VALUE!")); } } out.push(row); }
     return { range: out };
   }
   function binop(op, x, y) {
     {
       {
         const n = { op };
-        if (n.op === "&") return str(x) + str(y);
+        if (n.op === "&") return made(str(x) + str(y));
         if ("+-*/^".includes(n.op)) {
           const p = num(x), q = num(y);
           if (n.op === "/" && q === 0) throw new Error("#DIV/0!");
@@ -11920,6 +12073,7 @@ function shCalc(book) {
         if (shIsErr(p)) throw new Error(p.e); if (shIsErr(q)) throw new Error(q.e);
         if (p == null) p = typeof q === "string" ? "" : 0; if (q == null) q = typeof p === "string" ? "" : 0;
         let cmp;
+        if (typeof p === "string" && typeof q === "string") pay((p.length + q.length) / 4);
         if (typeof p === typeof q) cmp = typeof p === "string" ? p.toLowerCase().localeCompare(q.toLowerCase()) : (p > q) - (p < q);
         else cmp = ({ number: 0, string: 1, boolean: 2 })[typeof p] - ({ number: 0, string: 1, boolean: 2 })[typeof q];
         return n.op === "=" ? cmp === 0 : n.op === "<>" ? cmp !== 0 : n.op === "<" ? cmp < 0 : n.op === ">" ? cmp > 0 : n.op === "<=" ? cmp <= 0 : cmp >= 0;
@@ -11931,10 +12085,11 @@ function shCalc(book) {
 }
 // Position of a key in a line of values; approximate = last value ≤ key (sorted).
 function shLookup(line, key, approx) {
-  const eq = (x) => typeof key === "string" ? typeof x === "string" && x.toLowerCase() === key.toLowerCase() : x === key;
+  if (typeof key === "string") { key = key.toLowerCase(); line = line.map((x) => typeof x === "string" ? x.toLowerCase() : x); }
+  const eq = (x) => x === key;
   if (!approx) return line.findIndex(eq);
   let best = -1;
-  for (let i = 0; i < line.length; i++) { const x = line[i]; if (x == null) continue; if (typeof x === typeof key && (typeof key === "string" ? x.toLowerCase() <= key.toLowerCase() : x <= key)) best = i; else if (typeof x === typeof key) break; }
+  for (let i = 0; i < line.length; i++) { const x = line[i]; if (x == null) continue; if (typeof x === typeof key && x <= key) best = i; else if (typeof x === typeof key) break; }
   return best;
 }
 
@@ -11955,7 +12110,7 @@ function shMapRefs(formula, fn) {
       const m = /^(\$?)([A-Za-z]{1,3})(\$?)(\d+)$/.exec(w);
       if (m && src[j] !== "(") {
         const p = fn(sheet, +m[4] - 1, shColIndex(m[2]));
-        out += p ? m[1] + shColName(p.c) + m[3] + (p.r + 1) : "#REF!";
+        out += p && p.r < SH_ROWS && p.c < SH_COLS ? m[1] + shColName(p.c) + m[3] + (p.r + 1) : "#REF!";
         sheet = src[j] === ":" ? sheet : null; i = j; continue;
       }
       out += w; i = j; if (src[j] !== ":") sheet = null; continue;
@@ -11980,7 +12135,7 @@ function shShift(raw, dr, dc) {
       const w = src.slice(i, j), m = /^(\$?)([A-Za-z]{1,3})(\$?)(\d+)$/.exec(w);
       if (m && src[j] !== "(" && src[j] !== "!") {
         const c = m[1] ? shColIndex(m[2]) : shColIndex(m[2]) + dc, r = m[3] ? +m[4] - 1 : +m[4] - 1 + dr;
-        out += c < 0 || r < 0 ? "#REF!" : m[1] + shColName(c) + m[3] + (r + 1);
+        out += c < 0 || r < 0 || c >= SH_COLS || r >= SH_ROWS ? "#REF!" : m[1] + shColName(c) + m[3] + (r + 1);
       } else out += w;
       i = j; continue;
     }
@@ -12006,9 +12161,10 @@ function shFormat(v, nf) {
   if (shIsErr(v)) return v.e;
   if (typeof v === "boolean") return lang === "de" ? (v ? "WAHR" : "FALSCH") : (v ? "TRUE" : "FALSE");
   if (typeof v === "string") return v;
-  if (!nf || nf === "General" || nf === "@") return shFmtNum(v, null, false);
+  if (!nf || nf === "General" || nf === "@" || nf.length > 255) return shFmtNum(v, null, false);
   const code = nf.split(";")[0].replace(/\[[^\]]*\]/g, "");
   if (/[dy]|m{3,}|h|s/i.test(code.replace(/"[^"]*"/g, "")) && !/0/.test(code)) {
+    if (!(v >= 0 && v < SH_LAST_DAY + 1)) return "#####";
     const d = shSerialDate(v), frac = v - Math.floor(v), secs = Math.round(frac * 86400);
     const hh = Math.floor(secs / 3600), mi = Math.floor(secs / 60) % 60, ss = secs % 60, pad = (x) => String(x).padStart(2, "0");
     const ampm = /AM\/PM/i.test(code);
@@ -12040,8 +12196,8 @@ function shFormat(v, nf) {
   }
   const pct = code.includes("%"), m = /[#0][#0,.]*/.exec(code);
   if (!m) return shFmtNum(v, null, false);
-  if (/E\+/i.test(code)) { const dp = ((/\.(0+)/.exec(code) || [])[1] || "").length; return v.toExponential(dp).replace("e", "E").replace(".", shLocale().dec); }
-  const dec = ((/\.([0#]+)/.exec(m[0]) || [])[1] || "").length;
+  if (/E\+/i.test(code)) { const dp = Math.min(30, ((/\.(0+)/.exec(code) || [])[1] || "").length); return v.toExponential(dp).replace("e", "E").replace(".", shLocale().dec); }
+  const dec = Math.min(30, ((/\.([0#]+)/.exec(m[0]) || [])[1] || "").length);
   // Commas right after the digits divide by 1000 each; zeros before the
   // point give the least number of integer digits.
   const scale = (/,+$/.exec(m[0]) || [""])[0].length, intPart = m[0].replace(/,+$/, "").split(".")[0];
@@ -12177,7 +12333,12 @@ async function openSheet(it) {
   const rowTop = (r) => { const t = tops(); return r < t.length ? t[r] : t[t.length - 1] + (r - t.length + 1) * SH_ROW_H; };
   // The row at a distance from the first row's top (hidden rows are skipped).
   const rowIndex = (v) => { const t = tops(); let lo = 0, hi = t.length - 2; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (t[m] <= v) lo = m; else hi = m - 1; } return Math.max(0, lo); };
-  const colX = (c) => { let x = SH_HEAD_W; for (let i = 0; i < c; i++) x += width(i); return x; };
+  // Left edges of the columns, likewise.
+  const lefts = () => {
+    if (!S.lefts || S.lefts.length < S.cols + 2) { const t = [SH_HEAD_W]; for (let i = 0; i <= S.cols + 1; i++) t.push(t[i] + width(i)); S.lefts = t; }
+    return S.lefts;
+  };
+  const colX = (c) => { const t = lefts(); return c < t.length ? t[c] : t[t.length - 1] + (c - t.length + 1) * SH_COL_W; };
   const colAt = (x) => { let p = SH_HEAD_W; for (let c = 0; c < S.cols + 200; c++) { const w = width(c); if (x < p + w) return c; p += w; } return S.cols - 1; };
   const rowY = (r) => SH_ROW_H + rowTop(r);
   // Frozen rows stay at the top of the view, frozen columns at the left.
@@ -12211,8 +12372,35 @@ async function openSheet(it) {
     S.calc = shCalc(S.book);
     let mr = 0, mc = 0; for (const k of sheet().cells.keys()) { const [r, c] = k.split(",").map(Number); mr = Math.max(mr, r); mc = Math.max(mc, c); }
     for (const c of sheet().widths.keys()) mc = Math.max(mc, c);
-    S.tops = null;
-    S.rows = Math.max(S.rows, mr + 60, Math.max(S.sel.r, S.sel.r2) + 40); S.cols = Math.max(26, S.cols, mc + 4, Math.max(S.sel.c, S.sel.c2) + 3);
+    S.tops = S.lefts = null; S.memo = new Map();
+    S.rows = Math.min(SH_ROWS, Math.max(S.rows, mr + 60, Math.max(S.sel.r, S.sel.r2) + 40)); S.cols = Math.min(SH_COLS, Math.max(26, S.cols, mc + 4, Math.max(S.sel.c, S.sel.c2) + 3));
+  }
+  // Worked out once per change of the workbook.
+  const once = (key, make) => { if (!S.memo.has(key)) S.memo.set(key, make()); return S.memo.get(key); };
+  const areasOf = (s) => once("areas\t" + s.id, () => shArrayAreas(s));
+  // Of a long list only the items that touch a row are looked at for each of its cells.
+  const rowMemo = {};
+  const ofRow = (key, list, r, pick) => { let k = rowMemo[key]; if (!k || k.list !== list || k.r !== r) rowMemo[key] = k = { list, r, here: pick(list) }; return k.here; };
+  // The last row and column of a sheet that hold something.
+  const extentOf = (s) => once("extent\t" + s.id, () => {
+    let r = 0, c = 0;
+    for (const k of s.cells.keys()) { const i = k.indexOf(","); r = Math.max(r, +k.slice(0, i)); c = Math.max(c, +k.slice(i + 1)); }
+    for (const a of areasOf(s)) { r = Math.max(r, a.r2); c = Math.max(c, a.c2); }
+    return { r, c };
+  });
+  // Calls fn(row, column) for the cells of an area that can hold a value, at
+  // most `left` steps; returns the steps left. An area may cover the whole
+  // sheet: then its cells are gone through, not its places.
+  function eachFilled(s, [r1, c1, r2, c2], fn, left = 5e6) {
+    const e = extentOf(s); r2 = Math.min(r2, e.r); c2 = Math.min(c2, e.c);
+    if (r2 < r1 || c2 < c1) return left;
+    if ((r2 - r1 + 1) * (c2 - c1 + 1) <= Math.max(1000, 2 * s.cells.size)) {
+      for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) { if (--left < 0) return 0; fn(r, c); }
+      return left;
+    }
+    for (const k of s.cells.keys()) { if (--left < 0) return 0; const i = k.indexOf(","), r = +k.slice(0, i), c = +k.slice(i + 1); if (r >= r1 && r <= r2 && c >= c1 && c <= c2) fn(r, c); }
+    for (const a of areasOf(s)) for (let r = Math.max(r1, a.r1); r <= Math.min(r2, a.r2); r++) for (let c = Math.max(c1, a.c1); c <= Math.min(c2, a.c2); c++) { if (--left < 0) return 0; if (!s.cells.has(r + "," + c)) fn(r, c); }
+    return left;
   }
   // ---- charts, conditional formats and filters (shown, from the file as opened)
   S.extras = null; S.filters = {};
@@ -12233,21 +12421,26 @@ async function openSheet(it) {
   function mapArea(sid, a) { const [r1, c1] = mapPos(sid, a[0], a[1], false), [r2, c2] = mapPos(sid, a[2], a[3], true); return r2 < r1 || c2 < c1 ? null : [r1, c1, r2, c2]; }
   const extrasOf = () => (S.extras && S.extras.sheets && S.extras.sheets[sheet().id]) || null;
   const sheetById = (id) => S.book.sheets.find((x) => x.id === id);
-  function refCells(ref) {
+  // The cells of a reference; of a very large one those as far as the sheet is filled, at most `max`.
+  function refCells(ref, max = 20000) {
     const s = sheetById(ref.sheet); if (!s) return [];
-    const a = ref.cur ? [ref.r1, ref.c1, ref.r2, ref.c2] : mapArea(ref.sheet, [ref.r1, ref.c1, ref.r2, ref.c2]); if (!a) return [];
-    const out = []; for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) out.push([s, r, c]);
+    const at = [ref.r1, ref.c1, ref.r2, ref.c2], a = ref.cur ? shPlaces(at) : mapArea(ref.sheet, at); if (!a) return [];
+    return areaCells(s, a, max).map(([r, c]) => [s, r, c]);
+  }
+  function areaCells(s, [r1, c1, r2, c2], max) {
+    if ((r2 - r1 + 1) * (c2 - c1 + 1) > 5000) { const e = extentOf(s); r2 = Math.min(r2, e.r); c2 = Math.min(c2, e.c); }
+    const out = []; for (let r = r1; r <= r2; r++) for (let c = c1; c <= c2; c++) { if (out.length >= max) return out; out.push([r, c]); }
     return out;
   }
   // Validation lists of the file: the values a cell offers (where they still are).
   function dvAt(r, c) {
     const s = sheet();
-    const own = (s.lists || []).find((v) => r >= v.r1 && r <= v.r2 && c >= v.c1 && c <= v.c2);
+    const own = ofRow("lists", s.lists || [], r, (l) => l.filter((v) => r >= v.r1 && r <= v.r2)).find((v) => r >= v.r1 && r <= v.r2 && c >= v.c1 && c <= v.c2);
     if (own) return { values: own.values.slice(), strict: true, error: "" };
     const x = extrasOf(); if (!x || !x.dv || !x.dv.length) return null;
     for (const v of x.dv) {
       if (!v.ranges.some((a) => { const m = mapArea(s.id, a); return m && r >= m[0] && r <= m[2] && c >= m[1] && c <= m[3]; })) continue;
-      const values = v.list ? v.list.slice() : [...new Set(refCells(v.ref).map(([sh, rr, cc]) => display(sh, rr, cc)).filter((x) => x !== ""))];
+      const values = v.list ? v.list.slice() : once("dv\t" + x.dv.indexOf(v), () => [...new Set(refCells(v.ref, 100000).map(([sh, rr, cc]) => display(sh, rr, cc)).filter((x) => x !== ""))]).slice();
       return { values, strict: !!v.strict, error: v.error || "" };
     }
     return null;
@@ -12257,7 +12450,7 @@ async function openSheet(it) {
     document.querySelectorAll(".shfmenu").forEach((m) => m.remove());
     const r = btn.getBoundingClientRect(), m = document.createElement("div"); m.className = "shfmenu";
     m.style.left = Math.max(8, r.right - 200) + "px"; m.style.top = r.bottom + 2 + "px";
-    m.innerHTML = `<div class="shflist">${dv.values.map((v, i) => `<button class="row" data-dv="${i}" style="display:block;width:100%;text-align:left;border:0;background:none;padding:5px 10px;cursor:pointer">${esc(v)}</button>`).join("") || `<div style="padding:6px 10px;color:var(--muted)">–</div>`}</div>`;
+    m.innerHTML = `<div class="shflist">${dv.values.slice(0, 5000).map((v, i) => `<button class="row" data-dv="${i}" style="display:block;width:100%;text-align:left;border:0;background:none;padding:5px 10px;cursor:pointer">${esc(v)}</button>`).join("") || `<div style="padding:6px 10px;color:var(--muted)">–</div>`}</div>`;
     document.body.appendChild(m);
     m.querySelectorAll("[data-dv]").forEach((b) => b.onclick = () => { m.remove(); setCells([{ r: S.sel.r, c: S.sel.c, raw: normalizeInput(dv.values[+b.dataset.dv]) }]); grid.focus(); });
     setTimeout(() => document.addEventListener("mousedown", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("mousedown", off); } }), 0);
@@ -12267,16 +12460,21 @@ async function openSheet(it) {
     const x = extrasOf(), fileCf = (x && x.cf) || [], own = sheet().formats || [];
     if (!fileCf.length && !own.length) return null;
     if (S.cfCache && S.cfCache.text === S.text && S.cfCache.sid === sheet().id) return S.cfCache.list;
-    const s = sheet(), list = [];
+    const s = sheet(), list = [], known = new Map(); let left = 5e6;
     // The editor's own come with their places as they are now.
-    for (const f of fileCf.map((c) => ({ ...c, file: true })).concat(own.map((o) => ({ ranges: o.spec.ranges || [], rules: o.spec.rules || [] })))) {
-      const ranges = f.file ? f.ranges.map((a) => mapArea(s.id, a)).filter(Boolean) : f.ranges; if (!ranges.length) continue;
-      const nums = [], all = [];
-      for (const a of ranges) for (let r = a[0]; r <= a[2]; r++) for (let c = a[1]; c <= a[3]; c++) { const v = valueAt(s, r, c); all.push(v); if (typeof v === "number") nums.push(v); }
-      nums.sort((p, q) => p - q);
-      const counts = new Map(); for (const v of all) if (v !== "" && v != null) counts.set(String(v), (counts.get(String(v)) || 0) + 1);
-      const rules = f.rules.map((r) => ({ ...r, fill: cssColor(r.fill), font: cssColor(r.font), color: cssColor(r.color) || "#638ec6", colors: (r.colors || []).map((c) => cssColor(c) || "#ffffff") }));
-      list.push({ ranges, rules, nums, counts, avg: nums.length ? nums.reduce((p, q) => p + q, 0) / nums.length : 0 });
+    for (const f of fileCf.map((c) => ({ ...c, file: true })).concat(own.map((o) => ({ ranges: o.spec.ranges, rules: o.spec.rules })))) {
+      if (!Array.isArray(f.ranges) || !Array.isArray(f.rules) || left <= 0) continue;
+      const ranges = f.file ? f.ranges.map((a) => mapArea(s.id, a)).filter(Boolean) : f.ranges.map(shPlaces); if (!ranges.length) continue;
+      // Formats of the same cells look at them once.
+      const key = JSON.stringify(ranges);
+      if (!known.has(key)) {
+        const nums = [], counts = new Map();
+        for (const a of ranges) left = eachFilled(s, a, (r, c) => { const v = valueAt(s, r, c); if (v === "" || v == null) return; if (typeof v === "number") nums.push(v); const k = String(v); counts.set(k, (counts.get(k) || 0) + 1); }, left);
+        nums.sort((p, q) => p - q);
+        known.set(key, { nums, counts, avg: nums.length ? nums.reduce((p, q) => p + q, 0) / nums.length : 0 });
+      }
+      const rules = f.rules.slice(0, 500).filter((r) => r && typeof r === "object").map((r) => ({ ...r, fill: cssColor(r.fill), font: cssColor(r.font), color: cssColor(r.color) || "#638ec6", colors: (Array.isArray(r.colors) ? r.colors : []).slice(0, 10).map((c) => cssColor(c) || "#ffffff"), kinds: r.kinds || [], vals: r.vals || [] }));
+      list.push({ ranges, rules, ...known.get(key) });
     }
     S.cfCache = { text: S.text, sid: s.id, list };
     return list;
@@ -12285,13 +12483,16 @@ async function openSheet(it) {
   function cfNum(f) { const s = String(f || "").replace(/^=/, ""); const n = Number(s.replace(",", ".")); if (!isNaN(n)) return n; const p = shParseRef(s.replace(/\$/g, "")); return p ? valueAt(sheet(), p.r, p.c) : s.replace(/^"|"$/g, ""); }
   function cfLook(r, c, v) {
     const list = cfPrepared(); if (!list) return null;
-    for (const f of list) {
-      if (!f.ranges.some((a) => r >= a[0] && r <= a[2] && c >= a[1] && c <= a[3])) continue;
+    const here = ofRow("cf", list, r, (l) => l.map((f) => [f, f.ranges.filter((a) => r >= a[0] && r <= a[2])]).filter(([, a]) => a.length));
+    let tried = 0;
+    for (const [f, ranges] of here) {
+      if (!ranges.some((a) => c >= a[1] && c <= a[3])) continue;
       for (const rule of f.rules) {
+        if (++tried > 1000) return null;
         const num = typeof v === "number";
         const pos = (kind, val) => { if (kind === "min") return f.nums[0]; if (kind === "max") return f.nums[f.nums.length - 1]; if (kind === "percent") return f.nums[0] + (f.nums[f.nums.length - 1] - f.nums[0]) * (+val || 0) / 100; if (kind === "percentile") return f.nums[Math.min(f.nums.length - 1, Math.floor((+val || 0) / 100 * f.nums.length))]; return +cfNum(val); };
         if (rule.type === "colorScale") {
-          if (!num || !f.nums.length) continue;
+          if (!num || !f.nums.length || !rule.colors.length) continue;
           const stops = rule.colors.map((col, i) => [pos(rule.kinds[i], rule.vals[i]), col]);
           let col = stops[0][1];
           for (let i = 0; i + 1 < stops.length; i++) { const [a, ca] = stops[i], [b, cb] = stops[i + 1]; if (v <= a) { col = ca; break; } if (v <= b) { col = hexMix(ca, cb, b > a ? (v - a) / (b - a) : 0); break; } col = cb; }
@@ -12315,7 +12516,7 @@ async function openSheet(it) {
         else if (rule.type === "notContainsText") hit = !s.includes(tx);
         else if (rule.type === "beginsWith") hit = s.startsWith(tx);
         else if (rule.type === "endsWith") hit = s.endsWith(tx);
-        else if (rule.type === "top10" && num) { const n = rule.percent === "1" ? Math.max(1, Math.floor(f.nums.length * (+rule.rank || 10) / 100)) : (+rule.rank || 10); const sorted = rule.bottom === "1" ? f.nums : [...f.nums].reverse(); hit = sorted.slice(0, n).includes(v); }
+        else if (rule.type === "top10" && num) { const n = rule.percent === "1" ? Math.max(1, Math.floor(f.nums.length * (+rule.rank || 10) / 100)) : (+rule.rank || 10); hit = rule.bottom === "1" ? v <= (f.nums[Math.ceil(n) - 1] ?? Infinity) : v >= (f.nums[f.nums.length - Math.ceil(n)] ?? -Infinity); }
         else if (rule.type === "aboveAverage" && num) hit = rule.above === "0" ? v < f.avg : v > f.avg;
         else if (rule.type === "duplicateValues") hit = v !== "" && (f.counts.get(String(v)) || 0) > 1;
         else if (rule.type === "uniqueValues") hit = v !== "" && (f.counts.get(String(v)) || 0) === 1;
@@ -12328,12 +12529,13 @@ async function openSheet(it) {
   function filtered(r) {
     const f = S.filters[sheet().id]; if (!f || !Object.keys(f.show).length) return false;
     const a = f.mapped ? mapArea(sheet().id, [f.r1, f.c1, f.r2, f.c2]) : [f.r1, f.c1, f.r2, f.c2]; if (!a || r <= a[0]) return false;
-    const last = Math.max(a[2], lastRow(a[1], a[3]));
-    if (r > last) return false;
+    if (r > filterEnd(a)) return false;
     for (const [c, set] of Object.entries(f.show)) if (set && !set.has(display(sheet(), r, +c))) return true;
     return false;
   }
-  function lastRow(c1, c2) { let m = 0; for (const k of sheet().cells.keys()) { const [r, c] = k.split(",").map(Number); if (c >= c1 && c <= c2) m = Math.max(m, r); } return m; }
+  function lastRow(c1, c2) { return once(`last\t${sheet().id}\t${c1}\t${c2}`, () => { let m = 0; for (const k of sheet().cells.keys()) { const [r, c] = k.split(",").map(Number); if (c >= c1 && c <= c2) m = Math.max(m, r); } return m; }); }
+  // The last row a filter of these places goes over: over whole columns not much further than they are filled.
+  function filterEnd(a) { const m = lastRow(a[1], a[3]); return Math.max(m, Math.min(a[2], m + 1000)); }
   function filterArea() { const f = S.filters[sheet().id]; if (!f) return null; const a = f.mapped ? mapArea(sheet().id, [f.r1, f.c1, f.r2, f.c2]) : [f.r1, f.c1, f.r2, f.c2]; return a; }
   function toggleFilter() {
     const sid = sheet().id;
@@ -12354,7 +12556,7 @@ async function openSheet(it) {
     const sid = sheet().id, f = S.filters[sid];
     let line = "";
     if (f) {
-      const a = filterArea(), last = Math.max(a[2], lastRow(a[1], a[3]));
+      const a = filterArea(), last = filterEnd(a);
       const cols = Object.entries(f.show).filter(([, set]) => set).map(([c, set]) => `${+c - a[1]}=${[...set].map((v) => String(v).replace(/[\u001e\u001f]/g, " ")).join("\u001f")}`).join("\u001e");
       const rows = []; for (let r = a[0] + 1; r <= last; r++) if (filtered(r)) rows.push(r + 1);
       line = `A\t${sid}\t${shRef(a[0], a[1])}:${shRef(Math.max(a[2], last), a[3])}\t${shEsc(cols)}\t${rows.join(",")}`;
@@ -12364,16 +12566,18 @@ async function openSheet(it) {
   }
   function filterMenu(c, x, y) {
     const a = filterArea(); if (!a) return;
-    const f = S.filters[sheet().id], last = Math.max(a[2], lastRow(a[1], a[3]));
+    const f = S.filters[sheet().id], last = filterEnd(a);
     const vals = [...new Set(Array.from({ length: Math.max(0, last - a[0]) }, (_, i) => display(sheet(), a[0] + 1 + i, c)))].sort((p, q) => p.localeCompare(q, undefined, { numeric: true }));
     const shown = f.show[c] || null, hide = new Set(shown ? vals.filter((v) => !shown.has(v)) : []);
     document.querySelectorAll(".shfmenu").forEach((m) => m.remove());
     const m = document.createElement("div"); m.className = "shfmenu";
     m.style.left = x + "px"; m.style.top = y + "px";
-    m.innerHTML = `<label><input type="checkbox" data-all ${hide.size ? "" : "checked"}> <b>${esc(t("shFilterAll"))}</b></label><div class="shflist">${vals.map((v, i) => `<label><input type="checkbox" data-v="${i}" ${hide.has(v) ? "" : "checked"}> ${esc(v === "" ? t("shFilterBlank") : v)}</label>`).join("")}</div><div class="shfact"><button class="btn" data-sort="a">A↓Z</button><button class="btn" data-sort="z">Z↓A</button><span style="flex:1"></span><button class="btn primary" data-ok>OK</button></div>`;
+    // As in Excel the first 10,000 values can be picked; the others go with "all".
+    const LIST = 10000; let rest = vals.length > LIST && !vals.slice(LIST).every((v) => hide.has(v));
+    m.innerHTML = `<label><input type="checkbox" data-all ${hide.size ? "" : "checked"}> <b>${esc(t("shFilterAll"))}</b></label><div class="shflist">${vals.slice(0, LIST).map((v, i) => `<label><input type="checkbox" data-v="${i}" ${hide.has(v) ? "" : "checked"}> ${esc(v === "" ? t("shFilterBlank") : v)}</label>`).join("")}</div><div class="shfact"><button class="btn" data-sort="a">A↓Z</button><button class="btn" data-sort="z">Z↓A</button><span style="flex:1"></span><button class="btn primary" data-ok>OK</button></div>`;
     document.body.appendChild(m);
-    m.querySelector("[data-all]").onchange = (e) => m.querySelectorAll("[data-v]").forEach((b) => { b.checked = e.target.checked; });
-    m.querySelector("[data-ok]").onclick = () => { const h = new Set(); m.querySelectorAll("[data-v]").forEach((b) => { if (!b.checked) h.add(vals[+b.dataset.v]); }); if (h.size) f.show[c] = new Set(vals.filter((v) => !h.has(v))); else delete f.show[c]; S.tops = null; m.remove(); saveFilter(); draw(); };
+    m.querySelector("[data-all]").onchange = (e) => { rest = e.target.checked; m.querySelectorAll("[data-v]").forEach((b) => { b.checked = e.target.checked; }); };
+    m.querySelector("[data-ok]").onclick = () => { const h = new Set(rest ? [] : vals.slice(LIST)); m.querySelectorAll("[data-v]").forEach((b) => { if (!b.checked) h.add(vals[+b.dataset.v]); }); if (h.size) f.show[c] = new Set(vals.filter((v) => !h.has(v))); else delete f.show[c]; S.tops = null; m.remove(); saveFilter(); draw(); };
     m.querySelectorAll("[data-sort]").forEach((b) => b.onclick = () => { m.remove(); if (!W) return; S.sel = { r: a[0] + 1, c: a[1], r2: last, c2: a[3] }; S.sortKey = c; sortSel(b.dataset.sort === "z"); S.sortKey = null; });
     setTimeout(() => document.addEventListener("mousedown", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("mousedown", off); } }), 0);
   }
@@ -12399,7 +12603,7 @@ async function openSheet(it) {
   function drawSlicers() {
     const box = $("#shSlicers"), a = filterArea(), names = S.slicers[sheet().id] || [];
     if (!a || !names.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
-    const f = S.filters[sheet().id], last = Math.max(a[2], lastRow(a[1], a[3])), cards = [];
+    const f = S.filters[sheet().id], last = filterEnd(a), cards = [];
     for (const name of names) {
       let c = -1; for (let x = a[1]; x <= a[3]; x++) if ((display(sheet(), a[0], x) || shColName(x)) === name) { c = x; break; }
       if (c < 0) continue;
@@ -12410,7 +12614,7 @@ async function openSheet(it) {
         if (!Object.entries(f.show).some(([k, set]) => +k !== c && set && !set.has(display(sheet(), r, +k)))) live.add(v);
       }
       const vals = [...all].sort((p, q) => (live.has(q) - live.has(p)) || p.localeCompare(q, undefined, { numeric: true })), shown = f.show[c];
-      cards.push(`<div class="shslc" data-c="${c}"><div class="shslch"><span>${esc(name)}</span><button class="shslic" data-slcclr="${c}" title="${esc(t("rbSlicerClear"))}" ${shown ? "" : "disabled"}>${icon("filterx")}</button><button class="shslic" data-slcdel="${esc(name)}" title="${esc(t("rbSlicerRemove"))}">${icon("close")}</button></div><div class="shslcb">${vals.map((v, i) => `<button class="shslv${!shown || shown.has(v) ? " on" : ""}${live.has(v) ? "" : " dim"}" data-v="${i}">${esc(v === "" ? t("shFilterBlank") : v)}</button>`).join("")}</div></div>`);
+      cards.push(`<div class="shslc" data-c="${c}"><div class="shslch"><span>${esc(name)}</span><button class="shslic" data-slcclr="${c}" title="${esc(t("rbSlicerClear"))}" ${shown ? "" : "disabled"}>${icon("filterx")}</button><button class="shslic" data-slcdel="${esc(name)}" title="${esc(t("rbSlicerRemove"))}">${icon("close")}</button></div><div class="shslcb">${vals.slice(0, 5000).map((v, i) => `<button class="shslv${!shown || shown.has(v) ? " on" : ""}${live.has(v) ? "" : " dim"}" data-v="${i}">${esc(v === "" ? t("shFilterBlank") : v)}</button>`).join("")}</div></div>`);
       S.slicerVals = S.slicerVals || {}; S.slicerVals[c] = vals;
     }
     box.innerHTML = cards.join(""); box.classList.toggle("hidden", !cards.length);
@@ -12432,12 +12636,13 @@ async function openSheet(it) {
   // ---- charts
   function chartSvg(ch, w, h) {
     const pal = ["#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47", "#264478", "#9e480e"];
-    const series = ch.series.map((s, i) => {
-      const vals = s.val ? refCells(s.val).map(([sh, r, c]) => { const v = valueAt(sh, r, c); return typeof v === "number" ? v : +v || 0; }) : [];
-      const name = s.nameRef ? refCells(s.nameRef).map(([sh, r, c]) => display(sh, r, c)).join(" ") || s.name : s.name;
+    const used = ch.series.slice(0, 1000), max = Math.floor(500000 / Math.max(5, used.length));
+    const series = used.map((s, i) => {
+      const vals = s.val ? refCells(s.val, max).map(([sh, r, c]) => { const v = valueAt(sh, r, c); return typeof v === "number" ? v : +v || 0; }) : [];
+      const name = s.nameRef ? refCells(s.nameRef, 20).map(([sh, r, c]) => display(sh, r, c)).join(" ") || s.name : s.name;
       return { name, vals, color: s.color || pal[i % pal.length] };
     });
-    const cats = ch.series[0] && ch.series[0].cat ? refCells(ch.series[0].cat).map(([sh, r, c]) => display(sh, r, c)) : (series[0] ? series[0].vals.map((_, i) => String(i + 1)) : []);
+    const cats = ch.series[0] && ch.series[0].cat ? refCells(ch.series[0].cat, max).map(([sh, r, c]) => display(sh, r, c)) : (series[0] ? series[0].vals.map((_, i) => String(i + 1)) : []);
     return chartPicture(ch, cats, series, w, h);
   }
 
@@ -12535,12 +12740,14 @@ async function openSheet(it) {
     return m;
   }
   // ---- pivot tables: the editor lays them out in cells; the file gets a real pivot table.
-  const pivotArea = (p) => { const at = p.spec.at || [0, 0], n = p.spec.n || [1, 1]; return { r1: at[0], c1: at[1], r2: at[0] + n[0] - 1, c2: at[1] + n[1] - 1 }; };
+  const pivotArea = (p) => { const [r1, c1] = shSpot(p.spec.at), [h, w] = Array.isArray(p.spec.n) ? p.spec.n : [1, 1]; return { r1, c1, r2: Math.min(SH_ROWS - 1, r1 + shInt(h - 1, SH_ROWS)), c2: Math.min(SH_COLS - 1, c1 + shInt(w - 1, SH_COLS)) }; };
+  // Takes the table's cells away.
+  const dropPivot = (s, p, keyed) => { const a = pivotArea(p); eachFilled(s, [a.r1, a.c1, a.r2, a.c2], (r, c) => keyed.set(`C\t${s.id}\t${shRef(r, c)}`, "")); };
   const pivotAt = (s, r, c) => (s.pivots || []).find((p) => { const a = pivotArea(p); return r >= a.r1 && r <= a.r2 && c >= a.c1 && c <= a.c2; });
   // The table's cells ({ v: input, b: bold }) from the data as it is now.
   function pivotLayout(spec) {
     const src = S.book.sheets.find((x) => x.id === spec.src); if (!src) return null;
-    const [r1, c1, r2] = spec.a, item = (r, c) => { const v = valueAt(src, r, c); return v === "" || v == null || (typeof v === "object") ? null : v; };
+    const [r1, c1, end] = shPlaces(spec.a), r2 = Math.min(end, extentOf(src).r), item = (r, c) => { const v = valueAt(src, r, c); return v === "" || v == null || (typeof v === "object") ? null : v; };
     const key = (v) => typeof v + ":" + (typeof v === "string" ? v.toLowerCase() : v);
     const order = (a, b) => typeof a === "number" && typeof b === "number" ? a - b : typeof a === "number" ? -1 : typeof b === "number" ? 1 : a.toLowerCase() < b.toLowerCase() ? -1 : a.toLowerCase() > b.toLowerCase() ? 1 : 0;
     const rowsM = new Map(), colsM = new Map(), acc = new Map();
@@ -12553,7 +12760,7 @@ async function openSheet(it) {
       for (const k of new Set([key(rk) + "|" + (ck === null ? "" : key(ck)), key(rk) + "|", "|" + (ck === null ? "" : key(ck)), "|"])) add(k, v);
     }
     const rows = [...rowsM.values()].sort(order), cols = [...colsM.values()].sort(order);
-    if (!rows.length) return null;
+    if (!rows.length || rows.length * (cols.length + 2) > 1e6 || cols.length > SH_COLS - 2) return null;
     const res = (k) => { const a = acc.get(k); if (!a) return ""; const v = spec.fn === "count" ? a.cnt : spec.fn === "average" ? (a.n ? a.sum / a.n : null) : spec.fn === "max" ? a.max : spec.fn === "min" ? a.min : a.sum; return v == null ? "" : String(+v.toPrecision(15)); };
     const txt = (v) => typeof v === "number" ? String(v) : (/^[=+\-'0-9.,]/.test(v) ? "'" + v : v);
     const out = [];
@@ -12571,7 +12778,7 @@ async function openSheet(it) {
   }
   // Captions in the editor's language.
   function pivotCaptions(spec, srcSheet) {
-    const head = (c) => display(srcSheet, spec.a[0], spec.a[1] + c) || shColName(spec.a[1] + c);
+    const [r1, c1] = shPlaces(spec.a), head = (c) => display(srcSheet, r1, c1 + c) || shColName(c1 + c);
     const f = t({ sum: "shSumSum", count: "shSumCount", average: "shSumAvg", max: "shPvMax", min: "shPvMin" }[spec.fn] || "shSumSum");
     return { ...spec, dn: t("shPvOf").replace("{f}", f).replace("{v}", head(spec.val)), rh: t("shPvRows"), ch: t("shPvColsCap"), gt: t("shPvTotal") };
   }
@@ -12579,8 +12786,8 @@ async function openSheet(it) {
   function placePivot(sid, pid, spec, keyed, old) {
     const cells = pivotLayout(spec);
     if (!cells) { toast(t("shPvEmpty"), true); return false; }
-    if (old) { const a = pivotArea(old); for (let r = a.r1; r <= a.r2; r++) for (let c = a.c1; c <= a.c2; c++) keyed.set(`C\t${sid}\t${shRef(r, c)}`, ""); }
-    const [r0, c0] = spec.at;
+    if (old) dropPivot(sheetById(sid), old, keyed);
+    const [r0, c0] = shSpot(spec.at);
     cells.forEach((row, i) => row.forEach((x, j) => { if (x.v !== "" || x.b) keyed.set(`C\t${sid}\t${shRef(r0 + i, c0 + j)}`, shCellLine(sid, r0 + i, c0 + j, x.v, x.b ? "b" : "")); }));
     const done = { ...spec, n: [cells.length, cells[0].length] }; if (done.cols == null) delete done.cols;
     keyed.set(`P\t${sid}\t${pid}`, `P\t${sid}\t${pid}\t${shEsc(JSON.stringify(done))}`);
@@ -12598,13 +12805,13 @@ async function openSheet(it) {
     grid.focus();
   }
   function pivotMenu(btn, s, pv) {
-    const src = S.book.sheets.find((x) => x.id === pv.spec.src) || s, [r1, c1, , c2] = pv.spec.a;
-    const cols = [...Array(c2 - c1 + 1)].map((_, i) => c1 + i), name = (c) => display(src, r1, c) || shColName(c);
+    const src = S.book.sheets.find((x) => x.id === pv.spec.src) || s, [r1, c1, , c2] = shPlaces(pv.spec.a);
+    const cols = [...Array(Math.max(1, c2 - c1 + 1))].map((_, i) => c1 + i), name = (c) => display(src, r1, c) || shColName(c);
     const m = fieldsMenu(btn, cols, name, { by: c1 + pv.spec.rows, cols: pv.spec.cols == null ? null : c1 + pv.spec.cols, of: c1 + pv.spec.val, fn: pv.spec.fn || "sum" }, [["update", "shPvUpdate", true], ["remove", "shPvRemove"]]);
     m.onpick = (k, v) => {
       const keyed = new Map();
       if (k === "remove") {
-        const a = pivotArea(pv); for (let r = a.r1; r <= a.r2; r++) for (let c = a.c1; c <= a.c2; c++) keyed.set(`C\t${s.id}\t${shRef(r, c)}`, "");
+        dropPivot(s, pv, keyed);
         keyed.set(`P\t${s.id}\t${pv.id}`, "");
       } else {
         const spec = { ...pv.spec, rows: v.by - c1, cols: v.cols == null ? null : v.cols - c1, val: v.of - c1, fn: v.fn };
@@ -12696,33 +12903,38 @@ async function openSheet(it) {
   function drawCharts() {
     const box = $("#shCharts"); if (!box) return;
     const x = extrasOf(), sid = sheet().id;
+    const seen = (l, tp, w, h) => l < grid.scrollLeft + grid.clientWidth && l + w > grid.scrollLeft && tp < grid.scrollTop + grid.clientHeight && tp + h > grid.scrollTop;
+    const svg = (key, ch, w, h) => once(`chart\t${sid}\t${key}\t${w}\t${h}`, () => { try { return chartSvg(ch, w, h); } catch (e) { return ""; } });
     // The file's charts the editor took over are drawn from their G lines.
     const fileCharts = ((x && x.charts) || []).filter((ch) => !(ch.edit && S.book.ownCharts));
-    const html = fileCharts.map((ch) => {
+    const html = fileCharts.map((ch, i) => {
       const [r1, c1] = mapPos(sid, ch.from[0], ch.from[1], false), [r2, c2] = ch.to ? mapPos(sid, ch.to[0], ch.to[1], true) : [r1, c1];
       const l = colX(c1) + ch.from[3], tp = rowY(r1) + ch.from[2];
       const w = ch.to ? Math.max(60, colX(c2) + ch.to[3] - l) : Math.max(60, ch.w || 480), h = ch.to ? Math.max(40, rowY(r2) + ch.to[2] - tp) : Math.max(40, ch.h || 288);
-      return `<div class="shchartbox" style="left:${l}px;top:${tp}px;width:${w}px;height:${h}px">${chartSvg(ch, w, h)}</div>`;
+      return seen(l, tp, w, h) ? `<div class="shchartbox" style="left:${l}px;top:${tp}px;width:${w}px;height:${h}px">${svg("file" + i, ch, w, h)}</div>` : "";
     });
     // Charts made here: moved, resized, changed and deleted by editors.
     for (const nc of sheet().charts || []) {
-      const sp = nc.spec, f = sp.from || [0, 0, 0, 0];
-      const ch = { ...sp, series: (sp.series || []).map((se) => ({ ...se, val: se.val && { ...se.val, cur: true }, cat: se.cat && { ...se.cat, cur: true }, nameRef: se.nameRef && { ...se.nameRef, cur: true } })) };
-      const l = colX(f[1]) + (f[3] || 0), tp = rowY(f[0]) + (f[2] || 0);
-      const to = !sp.w && Array.isArray(sp.to) ? sp.to : null;
-      const w = Math.max(60, to ? colX(to[1]) + (to[3] || 0) - l : sp.w || 480), h = Math.max(40, to ? rowY(to[0]) + (to[2] || 0) - tp : sp.h || 288);
+      const sp = nc.spec, f = shSpot(sp.from);
+      const ch = { ...sp, series: (Array.isArray(sp.series) ? sp.series : []).filter(Boolean).map((se) => ({ ...se, val: se.val && { ...se.val, cur: true }, cat: se.cat && { ...se.cat, cur: true }, nameRef: se.nameRef && { ...se.nameRef, cur: true } })) };
+      const l = colX(f[1]) + f[3], tp = rowY(f[0]) + f[2];
+      const to = !sp.w && Array.isArray(sp.to) ? shSpot(sp.to) : null;
+      const w = Math.max(60, to ? colX(to[1]) + to[3] - l : +sp.w || 480), h = Math.max(40, to ? rowY(to[0]) + to[2] - tp : +sp.h || 288);
+      if (!seen(l, tp, w, h)) continue;
       const tools = W ? `<div class="shctools"><select data-ck="${esc(nc.id)}">${SH_CHART_KINDS.map(([k, label]) => `<option value="${k}"${(sp.kind || "col") === k ? " selected" : ""}>${esc(t(label))}</option>`).join("")}</select><button data-ct="${esc(nc.id)}" title="${esc(t("shChartTitle"))}">T</button><button data-cx="${esc(nc.id)}" title="${esc(t("delete"))}">${icon("close")}</button></div><div class="shcsize" data-cz="${esc(nc.id)}"></div>` : "";
-      html.push(`<div class="shchartbox own${S.chartSel === nc.id ? " on" : ""}" data-chart="${esc(nc.id)}" style="left:${l}px;top:${tp}px;width:${w}px;height:${h}px">${chartSvg(ch, w, h)}${tools}</div>`);
+      html.push(`<div class="shchartbox own${S.chartSel === nc.id ? " on" : ""}" data-chart="${esc(nc.id)}" style="left:${l}px;top:${tp}px;width:${w}px;height:${h}px">${svg(nc.id, ch, w, h)}${tools}</div>`);
     }
     // Pictures: the file's (shown) and those put in here (moved, resized, deleted).
     for (const pc of (x && x.pics) || []) {
       const [r1, c1] = mapPos(sid, pc.from[0], pc.from[1], false), [r2, c2] = mapPos(sid, pc.to[0], pc.to[1], true);
       const l = colX(c1) + pc.from[3], tp = rowY(r1) + pc.from[2], w = Math.max(8, colX(c2) + pc.to[3] - l), h = Math.max(8, rowY(r2) + pc.to[2] - tp);
+      if (!seen(l, tp, w, h)) continue;
       html.push(`<div class="shchartbox shpic" style="left:${l}px;top:${tp}px;width:${w}px;height:${h}px"><img src="/mail/api${offPath("/media")}?item=${info.item}&path=${encodeURIComponent(pc.src)}" alt="" draggable="false"></div>`);
     }
     for (const pc of sheet().pictures || []) {
-      const sp = pc.spec, f = sp.from || [0, 0, 0, 0];
-      const l = colX(f[1]) + (f[3] || 0), tp = rowY(f[0]) + (f[2] || 0), w = Math.max(8, sp.w || 200), h = Math.max(8, sp.h || 150);
+      const sp = pc.spec, f = shSpot(sp.from);
+      const l = colX(f[1]) + f[3], tp = rowY(f[0]) + f[2], w = Math.max(8, +sp.w || 200), h = Math.max(8, +sp.h || 150);
+      if (!seen(l, tp, w, h)) continue;
       const tools = W ? `<div class="shctools"><button data-cx="${esc(pc.id)}" title="${esc(t("delete"))}">${icon("close")}</button></div><div class="shcsize" data-cz="${esc(pc.id)}"></div>` : "";
       html.push(`<div class="shchartbox shpic own${S.chartSel === pc.id ? " on" : ""}" data-chart="${esc(pc.id)}" style="left:${l}px;top:${tp}px;width:${w}px;height:${h}px"><img src="/mail/api${offPath("/media")}?item=${info.item}&path=${encodeURIComponent(sp.src || "")}" alt="" draggable="false">${tools}</div>`);
     }
@@ -12733,9 +12945,9 @@ async function openSheet(it) {
     const s = sheet(), vw = grid.clientWidth, vh = grid.clientHeight, top = grid.scrollTop, left = grid.scrollLeft;
     $("#shSizer").style.cssText = `width:${colX(S.cols) + 40}px;height:${rowY(S.rows) + 40}px`;
     const fc = s.frozenCols || 0, c0 = Math.max(fc, colAt(left + colX(fc)) - 1), c1 = Math.min(S.cols - 1, colAt(left + vw) + 1);
-    const cols = []; for (let c = 0; c < fc; c++) cols.push(c); for (let c = c0; c <= c1; c++) cols.push(c);
+    const cols = []; for (let c = 0; c < fc && colX(c) < vw; c++) cols.push(c); for (let c = c0; c <= c1; c++) cols.push(c);
     const fz = s.frozen, r0 = Math.max(fz, rowIndex(top + rowTop(fz)) - 1), r1 = Math.min(S.rows - 1, rowIndex(top + vh) + 1);
-    const rows = []; for (let r = 0; r < fz; r++) if (rowH(r)) rows.push(r); for (let r = r0; r <= r1; r++) if (rowH(r)) rows.push(r);
+    const rows = []; for (let r = 0; r < fz && rowTop(r) < vh; r++) if (rowH(r)) rows.push(r); for (let r = r0; r <= r1; r++) if (rowH(r)) rows.push(r);
     const sel = norm(S.sel);
     colHead.style.top = top + "px";
     const corner = grid.querySelector(".shcorner"); corner.style.top = top + "px"; corner.style.left = left + "px";
@@ -12745,16 +12957,20 @@ async function openSheet(it) {
     const html = [];
     for (const c of cols) if (width(c)) html.push(`<div class="shvl${c < fc ? " fzc" : ""}" style="left:${xOf(c) + width(c) - 1}px;top:${top}px;height:${vh}px"></div>`);
     for (const r of rows) html.push(`<div class="shhl" style="left:${left}px;top:${yOf(r) + rowH(r) - 1}px;width:${vw}px"></div>`);
-    const areas = shArrayAreas(s);
+    const areas = areasOf(s);
     // Sparklines of the sheet (the editor's and the file's), by cell.
-    const sparks = new Map();
-    for (const g of (s.sparks || []).map((x) => x.spec).concat(((extrasOf() || {}).sparks) || [])) for (const [d, at] of g.items || []) {
-      const ref = String(d).replace(/\$/g, ""), bang = ref.lastIndexOf("!"), sh = bang > 0 ? ref.slice(0, bang).replace(/^'|'$/g, "").replace(/''/g, "'") : null;
-      const src = sh ? S.book.sheets.find((x) => x.name === sh) : s; const [a, b] = ref.slice(bang + 1).split(":"), p = shParseRef(a || ""), q = shParseRef(b || a || ""), c = shParseRef(String(at).replace(/\$/g, ""));
-      if (src && p && q && c) sparks.set(c.r + "," + c.c, { g, src, r1: Math.min(p.r, q.r), c1: Math.min(p.c, q.c), r2: Math.max(p.r, q.r), c2: Math.max(p.c, q.c) });
-    }
+    const sparks = once("sparks\t" + s.id + "\t" + !!S.extras, () => {
+      const sparks = new Map();
+      for (const g of (s.sparks || []).map((x) => x.spec).concat(((extrasOf() || {}).sparks) || [])) for (const it of Array.isArray(g.items) ? g.items : []) {
+        const [d, at] = Array.isArray(it) ? it : [];
+        const ref = String(d).replace(/\$/g, ""), bang = ref.lastIndexOf("!"), sh = bang > 0 ? ref.slice(0, bang).replace(/^'|'$/g, "").replace(/''/g, "'") : null;
+        const src = sh ? S.book.sheets.find((x) => x.name === sh) : s; const [a, b] = ref.slice(bang + 1).split(":"), p = shParseRef(a || ""), q = shParseRef(b || a || ""), c = shParseRef(String(at).replace(/\$/g, ""));
+        if (src && p && q && c) sparks.set(c.r + "," + c.c, { g, src, a: [Math.min(p.r, q.r), Math.min(p.c, q.c), Math.max(p.r, q.r), Math.max(p.c, q.c)] });
+      }
+      return sparks;
+    });
     const sparkSvg = (sp, w, h) => {
-      const vals = []; for (let r = sp.r1; r <= sp.r2; r++) for (let c = sp.c1; c <= sp.c2; c++) { const v = valueAt(sp.src, r, c); vals.push(typeof v === "number" && isFinite(v) ? v : null); }
+      const vals = areaCells(sp.src, sp.a, 2000).map(([r, c]) => { const v = valueAt(sp.src, r, c); return typeof v === "number" && isFinite(v) ? v : null; });
       const nums = vals.filter((v) => v != null); if (!nums.length) return "";
       const col = "#" + (/^[0-9A-Fa-f]{6}$/.test(sp.g.color || "") ? sp.g.color : "376092"), pad = 3, W = w - 2 * pad, H = h - 2 * pad, n = vals.length;
       const lo = Math.min(0, ...nums), hi = Math.max(...nums, lo + 1e-9), kind = sp.g.type || "line";
@@ -12773,7 +12989,7 @@ async function openSheet(it) {
       const sp = sparks.get(r + "," + c);
       if (sp) { const cl0 = s.cells.get(r + "," + c), v0 = cl0 ? valueAt(s, r, c) : ""; return `<div class="shc${(r < fz ? " fz" : "") + (c < fc ? " fzc" : "")}${extra}" style="left:${xOf(c)}px;top:${yOf(r)}px;width:${w}px;height:${h}px">${sparkSvg(sp, w, h)}${cl0 ? esc(shFormat(v0, shStyle(cl0.style).nf || shTypedFormat(cl0.raw))) : ""}</div>`; }
       // Cells an array formula fills show its result, in its format.
-      const part = !s.cells.has(r + "," + c) && areas.find((a) => r >= a.r1 && r <= a.r2 && c >= a.c1 && c <= a.c2);
+      const part = !s.cells.has(r + "," + c) && ofRow("parts", areas, r, (l) => l.filter((a) => r >= a.r1 && r <= a.r2)).find((a) => c >= a.c1 && c <= a.c2);
       const cl = s.cells.get(r + "," + c) || (part ? { raw: "", style: s.cells.get(part.r + "," + part.c).style } : null), fzc = (r < fz ? " fz" : "") + (c < fc ? " fzc" : "");
       if (!cl) { const fa = filterArea(), fb = fa && r === fa[0] && c >= fa[1] && c <= fa[3]; return extra || fzc || fb ? `<div class="shc${fzc}${extra}" style="left:${xOf(c)}px;top:${yOf(r)}px;width:${w}px;height:${h}px">${fb ? `<span class="shfbtn" data-fcol="${c}">▾</span>` : ""}</div>` : ""; }
       const st = shStyle(cl.style), v = valueAt(s, r, c);
@@ -12796,7 +13012,7 @@ async function openSheet(it) {
         for (const c of sides) { const w = line(c), k = c.toLowerCase(); sh.push(k === "t" ? `inset 0 ${w}px` : k === "b" ? `inset 0 -${w}px` : k === "l" ? `inset ${w}px 0` : `inset -${w}px 0`); }
         css.push(`box-shadow:${sh.map((x) => x + " 0 0 color-mix(in srgb, var(--text) 75%, transparent)").join(",")}`);
       }
-      return `<div class="shc${fzc}${extra}${sides === "tblr" ? " bd" : ""}${st.w ? " wr" : ""}${shIsErr(v) ? " err" : ""}${link ? " lnk" : ""}"${link ? ` title="${esc(t("shLinkOpen"))}"` : ""} style="${css.join(";")}">${esc(txt)}${fbtn}</div>`;
+      return `<div class="shc${fzc}${extra}${sides === "tblr" ? " bd" : ""}${st.w ? " wr" : ""}${shIsErr(v) ? " err" : ""}${link ? " lnk" : ""}"${link ? ` title="${esc(t("shLinkOpen"))}"` : ""} style="${css.join(";")}">${esc(txt.slice(0, st.w ? 32767 : 2000))}${fbtn}</div>`;
     };
     for (const r of rows) {
       for (const c of cols) {
@@ -12826,8 +13042,8 @@ async function openSheet(it) {
     drawCharts(); drawSlicers();
     drawSel(); drawRemote();
   }
-  const inArray = (r, c) => shArrayAreas(sheet()).find((a) => r >= a.r1 && r <= a.r2 && c >= a.c1 && c <= a.c2);
-  const mergeAt = (r, c) => (sheet().merges || []).find((m) => r >= m.r1 && r <= m.r2 && c >= m.c1 && c <= m.c2);
+  const inArray = (r, c) => areasOf(sheet()).find((a) => r >= a.r1 && r <= a.r2 && c >= a.c1 && c <= a.c2);
+  const mergeAt = (r, c) => ofRow("merges", sheet().merges, r, (l) => l.filter((m) => r >= m.r1 && r <= m.r2)).find((m) => c >= m.c1 && c <= m.c2);
   // A selection takes in the merged areas it touches.
   const norm = (x) => {
     const n = { r1: Math.min(x.r, x.r2), r2: Math.max(x.r, x.r2), c1: Math.min(x.c, x.c2), c2: Math.max(x.c, x.c2) };
@@ -12838,6 +13054,8 @@ async function openSheet(it) {
         if (m.r1 < n.r1 || m.r2 > n.r2 || m.c1 < n.c1 || m.c2 > n.c2) { n.r1 = Math.min(n.r1, m.r1); n.r2 = Math.max(n.r2, m.r2); n.c1 = Math.min(n.c1, m.c1); n.c2 = Math.max(n.c2, m.c2); grow = true; }
       }
     }
+    // What is done with a selection goes over its cells.
+    n.r2 = Math.min(n.r2, n.r1 + Math.floor(5e6 / (n.c2 - n.c1 + 1)));
     return n;
   };
   function boxCss(r1, c1, r2, c2) {
@@ -12881,7 +13099,7 @@ async function openSheet(it) {
     for (const [by, x] of Object.entries(S.remote)) {
       if (now - x.ts > 60000 || x.s !== S.sid) continue;
       const n = norm(x);
-      out.push(`<div class="shrc" style="${boxCss(n.r1, n.c1, n.r2, n.c2)};border-color:${esc(x.color)}"><span style="background:${esc(x.color)}">${esc(x.name)}</span></div>`);
+      out.push(`<div class="shrc" style="${boxCss(n.r1, n.c1, n.r2, n.c2)};border-color:${cssColor(x.color)}"><span style="background:${cssColor(x.color)}">${esc(x.name)}</span></div>`);
       void by;
     }
     $("#shRemote").innerHTML = out.join("");
@@ -13193,13 +13411,18 @@ async function openSheet(it) {
     // Formulas naming the sheet follow the new name.
     const keyed = new Map([["S\t" + sid, sLine(s, nn, s.frozen, s.frozenCols)]]);
     const q = (x) => /^[A-Za-z_][A-Za-z0-9_.]*$/.test(x) ? x : `'${x.replace(/'/g, "''")}'`;
+    const renamed = (f) => f.replace(/(?:'(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_.]*)!?/g, (m) => {
+      if (!m.endsWith("!")) return m;
+      const plain = m[0] === "'" ? m.slice(1, -2).replace(/''/g, "'") : m.slice(0, -1);
+      return plain.toUpperCase() === s.name.toUpperCase() ? q(nn) + "!" : m;
+    });
     for (const sh of S.book.sheets) for (const [k, cl] of sh.cells) {
       if (cl.raw[0] !== "=" || !cl.raw.toUpperCase().includes(s.name.toUpperCase())) continue;
-      const nr = cl.raw.replace(/('(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_.]*)!/g, (m, n) => { const plain = n[0] === "'" ? n.slice(1, -1).replace(/''/g, "'") : n; return plain.toUpperCase() === s.name.toUpperCase() ? q(nn) + "!" : m; });
+      const nr = renamed(cl.raw);
       if (nr !== cl.raw) { const [r, c] = k.split(",").map(Number); keyed.set(`C\t${sh.id}\t${shRef(r, c)}`, shCellLine(sh.id, r, c, nr, cl.style)); }
     }
     for (const [n, ref] of S.book.names) {
-      const nr = ref.replace(/('(?:[^']|'')+'|[A-Za-z_][A-Za-z0-9_.]*)!/g, (m, x) => { const plain = x[0] === "'" ? x.slice(1, -1).replace(/''/g, "'") : x; return plain.toUpperCase() === s.name.toUpperCase() ? q(nn) + "!" : m; });
+      const nr = renamed(ref);
       if (nr !== ref) keyed.set("D\t" + n.toUpperCase(), `D\t${shEsc(n)}\t${shEsc(nr)}`);
     }
     submit(shEditText(S.text, keyed)); S.undo = []; S.redo = [];
@@ -13469,7 +13692,7 @@ async function openSheet(it) {
       for (let k = 1; k <= count; k++) out.push({ raw: cap(list[(i0 + Math.round(step * k)) % list.length], src[n - 1].raw), style: src[(n - 1 + k) % n].style });
       return out;
     }
-    const tail = (x) => /^(.*?)(\d+)$/.exec(x.raw);
+    const tail = (x) => { const pre = cutEnd(x.raw, "0123456789"); return pre.length < x.raw.length ? [x.raw, pre, x.raw.slice(pre.length)] : null; };
     if (n && src.every((x) => x.raw[0] !== "=" && tail(x) && tail(x)[1] === tail(src[0])[1])) {
       const pre = tail(src[0])[1], nums = src.map((x) => +tail(x)[2]), step = n === 1 ? 1 : (nums[n - 1] - nums[0]) / (n - 1);
       for (let k = 1; k <= count; k++) out.push({ raw: pre + Math.round(nums[n - 1] + step * k), style: src[(n - 1 + k) % n].style });
@@ -13519,9 +13742,11 @@ async function openSheet(it) {
   function valuesForFile() {
     const out = {};
     for (const s of S.book.sheets) {
-      const o = {}, put = (r, c) => { const v = valueAt(s, r, c); o[shRef(r, c)] = shIsErr(v) ? { e: v.e } : v; };
+      // A formula that wants too much here keeps no value: other programs work it out.
+      const o = {}, put = (r, c) => { const v = valueAt(s, r, c); if (!shIsErr(v)) o[shRef(r, c)] = v; else if (v.e !== "#CALC!") o[shRef(r, c)] = { e: v.e }; };
       for (const [k, cl] of s.cells) if (cl.raw[0] === "=") { const [r, c] = k.split(",").map(Number); put(r, c); }
-      for (const a of shArrayAreas(s)) for (let r = a.r1; r <= a.r2; r++) for (let c = a.c1; c <= a.c2; c++) put(r, c);
+      let left = 1e6;
+      for (const a of areasOf(s)) for (let r = a.r1; r <= a.r2 && left > 0; r++) for (let c = a.c1; c <= a.c2 && left > 0; c++, left--) put(r, c);
       out[s.id] = o;
     }
     return out;
@@ -13529,6 +13754,7 @@ async function openSheet(it) {
   function csvText() {
     const s = S.book.sheets[0], sep = decComma() ? ";" : ",";
     let mr = -1, mc = -1; for (const k of s.cells.keys()) { const [r, c] = k.split(",").map(Number); mr = Math.max(mr, r); mc = Math.max(mc, c); }
+    if ((mr + 1) * (mc + 1) > 2e7) throw new Error(t("txeTooLarge"));
     const lines = [];
     for (let r = 0; r <= mr; r++) { const row = []; for (let c = 0; c <= mc; c++) { const cl = s.cells.get(r + "," + c); let v = !cl ? "" : cl.raw[0] === "=" ? display(s, r, c) : cl.raw[0] === "'" ? cl.raw.slice(1) : cl.raw; if (/[";\n,\t]/.test(v)) v = '"' + v.replace(/"/g, '""') + '"'; row.push(v); } lines.push(row.join(sep)); }
     return lines.join("\r\n") + (lines.length ? "\r\n" : "");
@@ -13538,8 +13764,8 @@ async function openSheet(it) {
     if (docState.state !== "sync") { if (!keepalive) S.saveTimer = setTimeout(() => save(), 700); return; }
     S.saving = true; S.dirty = false; setStatus();
     const body = { item: info.item, doc: info.doc, rev: docState.rev };
-    if (info.format === "csv") body.text = csvText(); else body.values = valuesForFile();
     try {
+      if (info.format === "csv") body.text = csvText(); else body.values = valuesForFile();
       const res = await fetch("/mail/api" + offPath("/save"), { method: "POST", credentials: "same-origin", keepalive: !!keepalive, headers: { "Content-Type": "application/json", "X-Ondura-Mail": "1" }, body: JSON.stringify(body) });
       const r = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(r.error || res.statusText);
@@ -13548,7 +13774,7 @@ async function openSheet(it) {
     S.saving = false; setStatus(S.conflict ? "shNotSaved" : null);
   }
   // ---- events
-  grid.addEventListener("scroll", () => { if (S.scrollRaf) return; S.scrollRaf = requestAnimationFrame(() => { S.scrollRaf = 0; if (grid.scrollTop + grid.clientHeight > rowY(S.rows) - 200) S.rows += 100; if (grid.scrollLeft + grid.clientWidth > colX(S.cols) - 200) S.cols += 10; draw(); }); });
+  grid.addEventListener("scroll", () => { if (S.scrollRaf) return; S.scrollRaf = requestAnimationFrame(() => { S.scrollRaf = 0; if (grid.scrollTop + grid.clientHeight > rowY(S.rows) - 200) S.rows = Math.min(SH_ROWS, S.rows + 100); if (grid.scrollLeft + grid.clientWidth > colX(S.cols) - 200) S.cols = Math.min(SH_COLS, S.cols + 10); draw(); }); });
   window.addEventListener("resize", draw);
   // Zoom of the grid (only how it is shown; kept for this browser).
   const shZoomEl = $("#shZoom");
@@ -13585,7 +13811,7 @@ async function openSheet(it) {
     const rz = ev.target.dataset && ev.target.dataset.rz;
     if (rz != null && W) { // column width
       const c = +rz, x0 = ev.clientX, w0 = width(c); ev.preventDefault();
-      const mv = (e) => { sheet().widths.set(c, Math.max(24, w0 + (e.clientX - x0) / (S.zoom || 1))); draw(); };
+      const mv = (e) => { sheet().widths.set(c, Math.max(24, w0 + (e.clientX - x0) / (S.zoom || 1))); S.lefts = null; draw(); };
       const up = (e) => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); const w = Math.max(24, Math.round(w0 + (e.clientX - x0) / (S.zoom || 1))); if (w === Math.round(w0)) return; submit(shEditText(S.text, new Map([[`W\t${S.sid}\t${shColName(c)}`, sizeLine("W", c, w, false)]]))); };
       document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up); return;
     }
@@ -13755,7 +13981,7 @@ async function openSheet(it) {
     document.querySelectorAll(".shfnlist").forEach((m) => m.remove());
     const v = inp.value, at = inp.selectionStart || v.length;
     if (v[0] !== "=") return;
-    const m = /([A-Za-zÄÖÜäöü][A-Za-z0-9ÄÖÜäöü.]*)$/.exec(v.slice(0, at)); if (!m || m[1].length < 1) return;
+    const m = /([A-Za-zÄÖÜäöü][A-Za-z0-9ÄÖÜäöü.]*)$/.exec(v.slice(Math.max(0, at - 60), at)); if (!m || m[1].length < 1) return;
     const part = m[1].toUpperCase();
     const de = lang === "de" ? Object.keys(SH_DE) : [];
     const list = [...new Set([...de, ...SH_FN_NAMES].filter((n) => n.startsWith(part) && n !== part))].slice(0, 8);
@@ -13973,8 +14199,10 @@ async function openSheet(it) {
   function refsOf(raw) {
     const out = []; if (!raw || raw[0] !== "=") return out;
     const src = raw.replace(/"(?:[^"]|"")*"/g, '""');
-    const re = /((?:'[^']+'|[A-Za-z0-9_.ÄÖÜäöüß]+)!)?\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?(?![\w(])/g;
+    // What is no reference is stepped over word by word.
+    const re = /((?:'[^']+'|[A-Za-z0-9_.ÄÖÜäöüß]+)!)?\$?([A-Za-z]{1,3})\$?(\d+)(?::\$?([A-Za-z]{1,3})\$?(\d+))?(?![\w(])|[A-Za-z0-9_.ÄÖÜäöüß]+/g;
     let m; while ((m = re.exec(src))) {
+      if (!m[2]) continue;
       if (m[1]) { const nm = m[1].slice(0, -1).replace(/^'|'$/g, ""); if (nm !== sheet().name) continue; }
       const a = { r: +m[3] - 1, c: shColIndex(m[2]) }, b = m[4] ? { r: +m[5] - 1, c: shColIndex(m[4]) } : a;
       out.push({ r1: Math.min(a.r, b.r), c1: Math.min(a.c, b.c), r2: Math.max(a.r, b.r), c2: Math.max(a.c, b.c) });
@@ -14347,14 +14575,18 @@ async function openSheet(it) {
     if (n.r1 !== n.r2 || n.c1 !== n.c2) ({ r1, c1, r2, c2 } = n);
     else if (pp && pq) ({ r1, c1, r2, c2 } = { r1: Math.min(pp.r, pq.r), c1: Math.min(pp.c, pq.c), r2: Math.max(pp.r, pq.r), c2: Math.max(pp.c, pq.c) });
     else for (const k of sh.cells.keys()) { const [r, c] = k.split(",").map(Number); r2 = Math.max(r2, r); c2 = Math.max(c2, c); }
-    const covered = new Set(), rows = [];
+    // Some thousand pages at most, whatever the file names as its print area.
+    if ((r2 - r1 + 1) * (c2 - c1 + 1) > 5e5) { const e = extentOf(sh); r2 = Math.max(r1, Math.min(r2, e.r)); c2 = Math.max(c1, Math.min(c2, e.c, c1 + 999)); r2 = Math.min(r2, r1 + Math.floor(5e5 / (c2 - c1 + 1))); }
+    const merged = new Set(), rows = [];
+    // How many rows and columns are shown up to each one.
+    const down = [0], across = [0]; for (let r = r1; r <= r2; r++) down.push(down[r - r1] + (rowH(r) ? 1 : 0)); for (let c = c1; c <= c2; c++) across.push(across[c - c1] + (width(c) ? 1 : 0));
     for (let r = r1; r <= r2; r++) {
       if (!rowH(r)) continue;
       const tds = [];
       for (let c = c1; c <= c2; c++) {
-        if (!width(c) || covered.has(r + "," + c)) continue;
+        if (!width(c)) continue;
         const m = mergeAt(r, c); let span = "";
-        if (m) { for (let rr = m.r1; rr <= m.r2; rr++) for (let cc = m.c1; cc <= m.c2; cc++) covered.add(rr + "," + cc); span = ` rowspan="${m.r2 - m.r1 + 1}" colspan="${m.c2 - m.c1 + 1}"`; }
+        if (m) { if (merged.has(m)) continue; merged.add(m); span = ` rowspan="${down[Math.min(m.r2, r2) - r1 + 1] - down[r - r1]}" colspan="${across[Math.min(m.c2, c2) - c1 + 1] - across[c - c1]}"`; }
         const cl = cell(r, c), st = shStyle(cl ? cl.style : ""), v = valueAt(sh, r, c), cf = S.extras ? cfLook(r, c, v) : null;
         const al = st.a || (typeof v === "number" ? "r" : "l");
         const css = [`text-align:${al === "r" ? "right" : al === "c" ? "center" : "left"}`];
@@ -14392,7 +14624,7 @@ async function openSheet(it) {
     if (S.editing && !remote) { /* keep editing */ }
     drawTabs(); draw(); setStatus();
   };
-  docHooks.onCursor = (m) => { const p = m.pos || {}; if (p.s == null) return; S.remote[m.by] = { s: p.s, r: p.r | 0, c: p.c | 0, r2: p.r2 | 0, c2: p.c2 | 0, name: m.name || "", color: m.color || "#888", ts: Date.now() }; drawRemote(); };
+  docHooks.onCursor = (m) => { const p = m.pos || {}; if (p.s == null) return; const [r, c, r2, c2] = shPlaces([p.r, p.c, p.r2, p.c2]); S.remote[m.by] = { s: p.s, r, c, r2, c2, name: m.name || "", color: m.color || "#888", ts: Date.now() }; drawRemote(); };
   docHooks.onComments = null;
   connectDoc(info.doc, W);
   const ws = docWs;
@@ -14403,12 +14635,24 @@ async function openSheet(it) {
 // A chart as SVG: `cats` labels, `series` [{ name, vals, color }].
 function chartPicture(ch, cats, series, w, h) {
   const pal = ["#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47", "#264478", "#9e480e"];
-  series = series.map((s, i) => ({ ...s, color: cssColor(s.color) || pal[i % pal.length] }));
-  const n = Math.max(cats.length, ...series.map((s) => s.vals.length), 0);
+  series = series.slice(0, 1000).map((s, i) => ({ ...s, vals: (Array.isArray(s.vals) ? s.vals : []).map((v) => (Number.isFinite(+v) ? +v : 0)), color: cssColor(s.color) || pal[i % pal.length] }));
+  cats = Array.isArray(cats) ? cats : [];
+  const pie = ch.kind === "pie" || ch.kind === "doughnut";
+  let n = Math.max(cats.length, most(series.map((s) => s.vals.length)));
+  // A chart is some hundred pixels wide. Of very many values one of every few
+  // next to each other stays, the one furthest from zero, so that peaks can
+  // still be seen; slices of a circle are added up.
+  const few = Math.ceil(n * Math.max(1, series.length) / 20000);
+  if (few > 1) {
+    const at = [];
+    for (let i = 0; i < n; i += few) { let best = i, far = 0; if (!pie) for (let k = i; k < Math.min(n, i + few); k++) for (const s of series) if (Math.abs(s.vals[k] || 0) > far) { far = Math.abs(s.vals[k]); best = k; } at.push([i, best]); }
+    series = series.map((s) => ({ ...s, vals: at.filter(([i]) => i < s.vals.length).map(([i, best]) => pie ? s.vals.slice(i, i + few).reduce((p, q) => p + Math.max(0, q), 0) : s.vals[best] || 0) }));
+    cats = cats.length ? at.map(([, best]) => cats[best] ?? "") : cats; n = at.length;
+  }
   const head = ch.title ? 22 : 6, legend = series.length > 1 || ch.kind === "pie" || ch.kind === "doughnut" ? 20 : 4;
   const out = [`<svg viewBox="0 0 ${w} ${h}" width="${w}" height="${h}" class="shchart" font-family="Calibri, Arial, sans-serif" font-size="11">`, `<rect width="${w}" height="${h}" fill="#fff" stroke="#c8ccd4"/>`];
   if (ch.title) out.push(`<text x="${w / 2}" y="16" text-anchor="middle" font-size="13" font-weight="600">${esc(ch.title)}</text>`);
-  if (ch.kind === "pie" || ch.kind === "doughnut") {
+  if (pie) {
     const vals = (series[0] || { vals: [] }).vals.map((v) => Math.max(0, v)), sum = vals.reduce((a, b) => a + b, 0) || 1;
     const cx = w / 2, cy = head + (h - head - legend) / 2, rad = Math.max(10, Math.min(w, h - head - legend) / 2 - 8);
     let a0 = -Math.PI / 2;
@@ -14424,17 +14668,17 @@ function chartPicture(ch, cats, series, w, h) {
   if (ch.stacked) for (let i = 0; i < n; i++) { let p = 0, q = 0; for (const s of series) { const v = s.vals[i] || 0; if (v > 0) p += v; else q += v; } hi = Math.max(hi, p); lo = Math.min(lo, q); }
   else for (const s of series) for (const v of s.vals) { hi = Math.max(hi, v); lo = Math.min(lo, v); }
   if (hi === lo) hi = lo + 1;
-  const step = (() => { const raw = (hi - lo) / 5, mag = Math.pow(10, Math.floor(Math.log10(raw))); return [1, 2, 5, 10].map((k) => k * mag).find((k) => k >= raw) || raw; })();
+  const step = (() => { const raw = (hi - lo) / 5, mag = Math.pow(10, Math.floor(Math.log10(raw))); return [1, 2, 5, 10].map((k) => k * mag).find((k) => k >= raw) || raw || 1; })();
   hi = Math.ceil(hi / step) * step; lo = Math.floor(lo / step) * step;
   const vpos = (v) => horiz ? left + (v - lo) / (hi - lo) * pw : top + ph - (v - lo) / (hi - lo) * ph;
-  for (let v = lo; v <= hi + 1e-9; v += step) {
-    const p = vpos(v), lbl = Math.abs(v) >= 1000 ? (v / 1000) + "k" : String(+v.toFixed(6));
+  for (let i = 0; i <= Math.min(50, Math.round((hi - lo) / step)); i++) {
+    const v = lo + i * step, p = vpos(v), lbl = Math.abs(v) >= 1000 ? (v / 1000) + "k" : String(+v.toFixed(6));
     out.push(horiz ? `<line x1="${p}" y1="${top}" x2="${p}" y2="${top + ph}" stroke="#e3e6ea"/><text x="${p}" y="${top + ph + 12}" text-anchor="middle" fill="#555">${lbl}</text>` : `<line x1="${left}" y1="${p}" x2="${left + pw}" y2="${p}" stroke="#e3e6ea"/><text x="${left - 4}" y="${p + 4}" text-anchor="end" fill="#555">${lbl}</text>`);
   }
   const band = (horiz ? ph : pw) / Math.max(1, n);
   // Scatter charts with numbers as x values place points by them.
-  const xs = cats.map((c) => parseFloat(String(c).replace(",", "."))), numX = ch.kind === "scatter" && xs.length > 1 && xs.every(Number.isFinite) && Math.max(...xs) > Math.min(...xs);
-  const xlo = numX ? Math.min(...xs) : 0, xhi = numX ? Math.max(...xs) : 1;
+  const xs = cats.map((c) => parseFloat(String(c).replace(",", "."))), numX = ch.kind === "scatter" && xs.length > 1 && xs.every(Number.isFinite) && most(xs) > least(xs);
+  const xlo = numX ? least(xs) : 0, xhi = numX ? most(xs) : 1;
   const xpos = (i) => numX ? left + 8 + (xs[i] - xlo) / (xhi - xlo) * (pw - 16) : left + band * (i + 0.5);
   cats.forEach((c, i) => { if (n > 24 && i % Math.ceil(n / 24)) return; const p = horiz ? top + band * (i + 0.5) : xpos(i); out.push(horiz ? `<text x="${left - 4}" y="${p + 4}" text-anchor="end" fill="#555">${esc(String(c).slice(0, 10))}</text>` : `<text x="${p}" y="${top + ph + 12}" text-anchor="middle" fill="#555">${esc(String(c).slice(0, 10))}</text>`); });
   if (ch.kind === "col" || ch.kind === "bar") {
@@ -14501,7 +14745,8 @@ function txParse(text) {
     if (f[0] === "R") { const k = f[1] === "f" ? "footer" : "header"; m[k] = txUnesc(f[2] || ""); m[k + "Edit"] = f[3] === "e"; }
     if (f[0] === "K") { m.comments.push({ id: docSafe(f[1]), author: txUnesc(f[2] || ""), date: txUnesc(f[3] || ""), parent: docSafe(f[4] || ""), done: f[5] === "1", text: txUnesc(f.slice(6).join("\t")), line }); continue; }
     m.head.push(line);
-    if (f[0] === "G") m.page = { w: +f[1] || 11906, l: +f[2] || 1417, r: +f[3] || 1417, h: +f[4] || 16838, t: +f[5] || 1417, b: +f[6] || 1134, o: docSafe(f[7] || ""), cols: f.length >= 9 ? +f[8] || 1 : null, ln: f[9] === "1", full: f.length >= 8 };
+    const twips = (k, or) => Math.max(0, Math.min(50000, +f[k] || or));
+    if (f[0] === "G") m.page = { w: twips(1, 11906), l: twips(2, 1417), r: twips(3, 1417), h: twips(4, 16838), t: twips(5, 1417), b: twips(6, 1134), o: docSafe(f[7] || ""), cols: f.length >= 9 ? Math.max(1, Math.min(45, +f[8] || 1)) : null, ln: f[9] === "1", full: f.length >= 8 };
     else if (f[0] === "Y") m.styles.set(f[1], { id: docSafe(f[1]), name: txUnesc(f[2] || ""), kind: docSafe(f[3] || ""), look: txProps(f[4]) });
     else if (f[0] === "N") { if (!m.nums.has(f[1])) m.nums.set(f[1], []); m.nums.get(f[1])[+f[2] || 0] = { fmt: docSafe(f[3] || ""), text: txUnesc(f[4] || ""), ind: +f[5] || 0 }; }
   }
@@ -14652,13 +14897,15 @@ async function openText(it) {
   const block = (id) => T.m.blocks.find((b) => b.id === id);
   const idx = (id) => T.m.blocks.findIndex((b) => b.id === id);
   const styleLook = (b) => {
-    const st = (b.props.s && T.m.styles.get(b.props.s)) || [...T.m.styles.values()].find((s) => s.kind === "p" && "def" in s.look) || T.m.styles.get("");
+    if (T.m.dflt === undefined) T.m.dflt = [...T.m.styles.values()].find((s) => s.kind === "p" && "def" in s.look) || T.m.styles.get("") || null;
+    const st = (b.props.s && T.m.styles.get(b.props.s)) || T.m.dflt;
     return st ? st.look : {};
   };
   // ---- drawing
+  const txLevel = (lv) => Math.max(0, Math.min(15, Math.trunc(+lv) || 0));
   function listInfo(b) {
-    if (b.props.l) { const [k, lv] = b.props.l.split(":"); const level = +lv || 0; return { key: "l" + k, level, fmt: k === "b" ? "bullet" : ["decimal", "lowerLetter", "lowerRoman"][level % 3], text: k === "b" ? ["•", "◦", "▪"][level % 3] : `%${level + 1}.`, ind: 24 * (level + 1) }; }
-    if (b.props.n) { const [id, lv] = b.props.n.split(":"); const level = +lv || 0; const d = (T.m.nums.get(id) || [])[level]; if (!d || d.fmt === "none") return null; return { key: "n" + id, level, fmt: d.fmt, text: d.text, ind: d.ind || 24 * (level + 1) }; }
+    if (b.props.l) { const [k, lv] = b.props.l.split(":"); const level = txLevel(lv); return { key: "l" + k, level, fmt: k === "b" ? "bullet" : ["decimal", "lowerLetter", "lowerRoman"][level % 3], text: k === "b" ? ["•", "◦", "▪"][level % 3] : `%${level + 1}.`, ind: 24 * (level + 1) }; }
+    if (b.props.n) { const [id, lv] = b.props.n.split(":"); const level = txLevel(lv); const d = (T.m.nums.get(id) || [])[level]; if (!d || d.fmt === "none") return null; return { key: "n" + id, level, fmt: d.fmt, text: d.text, ind: d.ind || 24 * (level + 1) }; }
     return null;
   }
   function markers() {
@@ -14698,18 +14945,20 @@ async function openText(it) {
       const w = Math.min(+p.w || 400, 600), h = +p.w ? Math.round((+p.hh || 240) * w / (+p.w)) : (+p.hh || 240);
       const c = T.charts.get(p.src);
       if (c === undefined) { T.charts.set(p.src, null); fetch(`/mail/api${offPath("/chart")}?item=${info.item}&path=${encodeURIComponent(p.src)}`, { credentials: "same-origin" }).then((r) => r.ok ? r.json() : null).then((d) => { T.charts.set(p.src, d || false); if (d) drawDoc(); }).catch(() => T.charts.set(p.src, false)); }
-      if (c && c.series) { const pal = ["#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47"]; const series = c.series.map((x, i) => ({ name: x.name || "", vals: x.vals || [], color: x.color || pal[i % pal.length] })); return `<span class="txchart" style="width:${w}px;height:${h}px">${chartPicture(c, c.cats && c.cats.length ? c.cats : (series[0] ? series[0].vals.map((_, i) => String(i + 1)) : []), series, w, h)}</span>`; }
+      // A chart shown very often is drawn as long as there is room; its values stay where they are.
+      if (c && c.series && T.room > 0) { const pal = ["#4472c4", "#ed7d31", "#a5a5a5", "#ffc000", "#5b9bd5", "#70ad47"]; const series = c.series.map((x, i) => ({ name: x.name || "", vals: x.vals || [], color: x.color || pal[i % pal.length] })); const pic = chartPicture(c, c.cats && c.cats.length ? c.cats : (series[0] ? series[0].vals.map((_, i) => String(i + 1)) : []), series, w, h); T.room -= pic.length; return `<span class="txchart" style="width:${w}px;height:${h}px">${pic}</span>`; }
       return `<span class="txchart" style="width:${w}px;height:${h}px">📊</span>`;
     }
     if (k === "page") return `<span class="txpb">${esc(t("txPageBreak"))}</span>`;
     if (k === "mark" || k === "cs" || k === "ce" || k === "cr") return "";
     if (k === "fld") return `<span class="txfld">${esc(txUnesc(p.c || "…"))}</span>`;
     if (k === "sym") return `<span class="txfld">${p.c ? esc(String.fromCharCode(parseInt(p.c, 16) || 63)) : "?"}</span>`;
-    if (k === "cit") { if (p.o !== "n") return ""; const f = sources().find((x) => x[0] === mathDec(p.c)); return `<span class="txcit" title="${esc(f ? srcEntry(f) : mathDec(p.c))}">${esc(f ? srcCitation(f) : "(" + mathDec(p.c) + ")")}</span>`; }
+    if (k === "cit") { if (p.o !== "n") return ""; if (!T.src) { T.src = new Map(); for (const x of sources()) if (!T.src.has(x[0])) T.src.set(x[0], x); } const f = T.src.get(mathDec(p.c)); return `<span class="txcit" title="${esc(f ? srcEntry(f) : mathDec(p.c))}">${esc(f ? srcCitation(f) : "(" + mathDec(p.c) + ")")}</span>`; }
     if (k === "xe") return `<span class="txxe">{XE "${esc(mathDec(p.c))}"}</span>`;
     if (k === "eq") return p.m ? `<span class="txeq" title="${esc(t("rbEqEditHint"))}">${mathMl(mathDec(p.m))}</span>` : `<span class="txfld">∑</span>`;
     return `<span class="txfld">▢</span>`;
   }
+  const txUrl = (s) => { try { return decodeURIComponent(s); } catch (e) { return s; } };
   function paraHtml(b, mk) {
     const look = styleLook(b), css = [];
     const a = b.props.a || look.a; if (a && a !== "l") css.push(`text-align:${{ c: "center", r: "right", j: "justify" }[a]}`);
@@ -14730,9 +14979,9 @@ async function openText(it) {
         if (r.p.k === "cs" && cmLive(r.p.c)) cmOpen.add(r.p.c); else if (r.p.k === "ce") cmOpen.delete(r.p.c);
         return `<span class="txo${["mark", "cs", "ce", "cr"].includes(r.p.k) ? " txmk" : ""}" data-o="${i}" contenteditable="false">${objHtml(r.p)}</span>`;
       }
-      const cm = [...cmOpen][0];
+      const cm = cmOpen.values().next().value;
       const cls = [r.p.h ? "txlink" : "", cm ? "txcmt" + (cm === T.cmFocus ? " on" : "") : ""].filter(Boolean).join(" ");
-      return `<span data-r="${i}" style="${runCss(r.p, look)}"${cls ? ` class="${cls}"` : ""}${cm ? ` data-c="${esc(cm)}"` : ""}${r.p.rx != null ? ` data-rx="${esc(r.p.rx)}" title="${esc(t(r.p.rv === "i" ? "txInserted" : "txDeleted"))}"` : r.p.rv ? ` data-ro="${i}" title="${esc((r.p.ra ? r.p.ra.replace(/%3B/g, ";").replace(/%3D/g, "=") + ": " : "") + t(r.p.rv === "i" ? "txInserted" : "txDeleted"))}"` : ""}${r.p.h ? ` title="${esc(String(r.p.h).startsWith("u:") ? decodeURIComponent(r.p.h.slice(2)) : t("fmt_link"))}"` : ""}>${esc(r.t)}</span>`;
+      return `<span data-r="${i}" style="${runCss(r.p, look)}"${cls ? ` class="${cls}"` : ""}${cm ? ` data-c="${esc(cm)}"` : ""}${r.p.rx != null ? ` data-rx="${esc(r.p.rx)}" title="${esc(t(r.p.rv === "i" ? "txInserted" : "txDeleted"))}"` : r.p.rv ? ` data-ro="${i}" title="${esc((r.p.ra ? r.p.ra.replace(/%3B/g, ";").replace(/%3D/g, "=") + ": " : "") + t(r.p.rv === "i" ? "txInserted" : "txDeleted"))}"` : ""}${r.p.h ? ` title="${esc(String(r.p.h).startsWith("u:") ? txUrl(r.p.h.slice(2)) : t("fmt_link"))}"` : ""}>${esc(r.t)}</span>`;
     }).join("");
     const marker = mk ? `<span class="txmark" contenteditable="false" style="left:${Math.max(0, ind - 20)}px">${esc(mk.text)}</span>` : "";
     return `<div class="txp${"lk" in b.props ? " txlk" : ""}${look.h ? " txh" : ""}${b.props.sx ? " txsx" : ""}" data-id="${esc(b.id)}"${b.props.sx ? ` data-sxl="${esc(t(b.props.sx === "c" ? "rbBrSecCont" : "rbBrSecNext"))}"` : ""} style="${css.join(";")}"${"lk" in b.props ? ' contenteditable="false" title="' + esc(t("txLocked")) + '"' : ""}>${marker}${runs || "<br>"}</div>`;
@@ -14740,16 +14989,18 @@ async function openText(it) {
   // ---- comments: open ones (marked in the text) highlight what they're about
   let cmOpen = new Set();
   const cmMarked = () => { const ids = new Set(); for (const b of T.m.blocks) for (const r of b.runs) if (r.p.k === "cs" && "o" in r.p) ids.add(r.p.c); return ids; };
-  const cmLive = (id) => { const c = T.m.comments.find((x) => x.id === id); return !!c && !c.done; };
+  const cmById = () => { const by = new Map(); for (const c of T.m.comments) if (!by.has(c.id)) by.set(c.id, c); return by; };
+  const cmLive = (id) => { const c = T.cms.get(id); return !!c && !c.done; };
   function drawComments() {
     const box = $("#txComments"); if (!box) return;
-    const marked = cmMarked();
-    const order = []; for (const b of T.m.blocks) for (const r of b.runs) if (r.p.k === "cs" && marked.has(r.p.c) && !order.includes(r.p.c)) order.push(r.p.c);
-    const tops = order.map((id) => T.m.comments.find((c) => c.id === id && !c.parent)).filter(Boolean);
+    const marked = cmMarked(), first = new Map(), answers = new Map();
+    for (const c of T.m.comments) if (!c.parent) { if (!first.has(c.id)) first.set(c.id, c); } else if (answers.has(c.parent)) answers.get(c.parent).push(c); else answers.set(c.parent, [c]);
+    const order = new Set(); for (const b of T.m.blocks) for (const r of b.runs) if (r.p.k === "cs" && marked.has(r.p.c)) order.add(r.p.c);
+    const tops = [...order].map((id) => first.get(id)).filter(Boolean);
     const when = (d) => { const x = new Date(d); return isNaN(x) || x.getFullYear() < 1990 ? "" : x.toLocaleString(locale(), { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }); };
     const one = (c) => `<div class="txcm-one"><div class="txcm-who"><b>${esc(c.author || "?")}</b><span>${esc(when(c.date))}</span></div><div class="txcm-text">${esc(c.text).replace(/\n/g, "<br>")}</div></div>`;
     box.innerHTML = `<div class="txcm-head">${esc(t("txComments"))}</div>` + (tops.length ? tops.map((c) => {
-      const replies = T.m.comments.filter((r) => r.parent === c.id);
+      const replies = answers.get(c.id) || [];
       const acts = W ? `<div class="txcm-acts"><button class="btn" data-cmr="${esc(c.id)}">${esc(t("txReply"))}</button><button class="btn" data-cmd="${esc(c.id)}">${esc(t(c.done ? "txReopen" : "txResolve"))}</button><button class="iconbtn" data-cmx="${esc(c.id)}" title="${esc(t("delete"))}">${icon("trash")}</button></div>` : "";
       return `<div class="txcm${c.done ? " done" : ""}${c.id === T.cmFocus ? " on" : ""}" data-cm="${esc(c.id)}">${c.done ? `<div class="txcm-done">✓ ${esc(t("txResolved"))}</div>` : ""}${one(c)}${replies.map(one).join("")}${acts}</div>`;
     }).join("") : `<div class="empty" style="padding:16px">${esc(t("txNoComments"))}</div>`);
@@ -15223,7 +15474,8 @@ async function openText(it) {
   }
   function drawDoc() {
     clearTimeout(T.countTimer); T.countTimer = setTimeout(() => { countWords(); drawNav(); }, 300);
-    cmOpen = new Set();
+    cmOpen = new Set(); T.cms = cmById(); T.src = null; T.room = 2e7;
+    let heads = null; const lists = {};
     const mk = markers(), out = [];
     T.fnList = []; T.enList = [];
     const pg = T.m.page;
@@ -15240,18 +15492,19 @@ async function openText(it) {
         // A table: the following blocks of the same table, by row and cell.
         const cells = new Map(); let j = i;
         for (; j < bl.length && bl[j].props.t && bl[j].props.t.split(":")[0] === tid; j++) {
-          const [, r, c] = bl[j].props.t.split(":"); const k = r + ":" + c;
-          if (!cells.has(k)) cells.set(k, { r: +r, c: +c, cs: +bl[j].props.cs || 1, vm: bl[j].props.vm || "", items: [] });
-          cells.get(k).items.push(bl[j]);
+          const [, r, c] = bl[j].props.t.split(":").map(Number);
+          if (!cells.has(r)) cells.set(r, new Map());
+          if (!cells.get(r).has(c)) cells.get(r).set(c, { c, cs: +bl[j].props.cs || 1, vm: bl[j].props.vm || "", items: [] });
+          cells.get(r).get(c).items.push(bl[j]);
         }
-        const rows = Math.max(...[...cells.values()].map((x) => x.r)) + 1;
+        const rows = [...cells.keys()].sort((a, b2) => a - b2);
         let html = `<table class="txtbl" data-tid="${esc(tid)}"><tbody>`;
-        for (let r = 0; r < rows; r++) {
+        for (let r = 0; r < rows.length; r++) {
           html += "<tr>";
-          const rc = [...cells.values()].filter((x) => x.r === r).sort((a, b2) => a.c - b2.c);
+          const rc = [...cells.get(rows[r]).values()].sort((a, b2) => a.c - b2.c);
           for (const cell of rc) {
             if (cell.vm === "c") continue;
-            let span = 1; if (cell.vm === "r") { for (let rr = r + 1; rr < rows; rr++) { const below = [...cells.values()].find((x) => x.r === rr && x.c === cell.c); if (below && below.vm === "c") span++; else break; } }
+            let span = 1; if (cell.vm === "r") { for (let rr = r + 1; rr < rows.length; rr++) { const below = cells.get(rows[rr]).get(cell.c); if (below && below.vm === "c") span++; else break; } }
             const shade = (cell.items.find((x) => x.props && x.props.sh) || { props: {} }).props.sh;
             html += `<td${cell.cs > 1 ? ` colspan="${cell.cs}"` : ""}${span > 1 ? ` rowspan="${span}"` : ""}${shade && /^[0-9A-Fa-f]{6}$/.test(shade) ? ` style="background:#${shade}"` : ""}>${cell.items.map((x) => x.kind === "B" ? `<div class="txobj" contenteditable="false" data-id="${esc(x.id)}">${esc(x.label || "…")}</div>` : paraHtml(x, mk.get(x.id))).join("")}</td>`;
           }
@@ -15260,8 +15513,8 @@ async function openText(it) {
         out.push(html + "</tbody></table>");
         i = j - 1; continue;
       }
-      if (b.kind === "B" && b.props.k === "toc" && !b.label) out.push(`<div class="txobj txtoc" contenteditable="false" data-id="${esc(b.id)}"><div class="txtoch">${esc(t("txToc"))}</div>${headings().map((x) => `<div style="padding-left:${(Math.min(x.h, 3) - 1) * 16}px">${esc(x.text.slice(0, 120))}</div>`).join("") || esc(t("txNoHeadings"))}</div>`);
-      else if (b.kind === "B" && (b.props.k === "bib" || b.props.k === "idx") && !b.label) { const items = b.props.k === "bib" ? sources().map(srcEntry).sort((x, y) => x.localeCompare(y, lang)) : indexTerms(); out.push(`<div class="txobj txtoc txlist" contenteditable="false" data-id="${esc(b.id)}"><div class="txtoch">${esc(mathDec(b.props.h) || t(b.props.k === "bib" ? "rbBibTitle" : "rbIndexTitle"))}</div>${items.map((x) => `<div>${esc(x)}</div>`).join("") || esc(t(b.props.k === "bib" ? "rbNoSources" : "rbNoEntries"))}</div>`); }
+      if (b.kind === "B" && b.props.k === "toc" && !b.label) out.push(`<div class="txobj txtoc" contenteditable="false" data-id="${esc(b.id)}"><div class="txtoch">${esc(t("txToc"))}</div>${(heads ||= headings()).map((x) => `<div style="padding-left:${(Math.min(x.h, 3) - 1) * 16}px">${esc(x.text.slice(0, 120))}</div>`).join("") || esc(t("txNoHeadings"))}</div>`);
+      else if (b.kind === "B" && (b.props.k === "bib" || b.props.k === "idx") && !b.label) { const items = lists[b.props.k] ||= b.props.k === "bib" ? sources().map(srcEntry).sort((x, y) => x.localeCompare(y, lang)) : indexTerms(); out.push(`<div class="txobj txtoc txlist" contenteditable="false" data-id="${esc(b.id)}"><div class="txtoch">${esc(mathDec(b.props.h) || t(b.props.k === "bib" ? "rbBibTitle" : "rbIndexTitle"))}</div>${items.map((x) => `<div>${esc(x)}</div>`).join("") || esc(t(b.props.k === "bib" ? "rbNoSources" : "rbNoEntries"))}</div>`); }
       else if (b.kind === "B") out.push(`<div class="txobj" contenteditable="false" data-id="${esc(b.id)}">${b.props.k === "table" ? "▦ " : b.props.k === "toc" ? "≣ " : ""}${esc(b.label || t("txKept"))}</div>`);
       else out.push(paraHtml(b, mk.get(b.id)));
     }
@@ -15692,7 +15945,7 @@ async function openText(it) {
     let done = false;
     const finish = (keep) => {
       if (done) return; done = true;
-      const v = ta.value.replace(/\s+$/, "");
+      const v = ta.value.trimEnd();
       if (keep && v !== (T.m[k] || "")) {
         T.m[k] = v;
         const line = `R\t${kind}\t${txEsc(v)}\te`;
@@ -15875,7 +16128,7 @@ async function openText(it) {
       while (p.runs.length && !p.runs[0].t.trim() && p.runs[0].t !== "\n") p.runs.shift();
       if (p.runs.length) p.runs[0].t = p.runs[0].t.replace(/^ +/, "");
       while (p.runs.length && !p.runs[p.runs.length - 1].t.trim()) p.runs.pop();
-      if (p.runs.length) p.runs[p.runs.length - 1].t = p.runs[p.runs.length - 1].t.replace(/ +$/, "");
+      if (p.runs.length) p.runs[p.runs.length - 1].t = cutEnd(p.runs[p.runs.length - 1].t, " ");
     }
     return out.filter((p) => p.runs.some((r) => r.t.trim()));
   }
@@ -16470,11 +16723,31 @@ function psMotion(el, k, delay, done) {
 }
 const PS_TRANSITIONS = ["", "morph", "fade", "push", "wipe", "cover", "split", "zoom", "dissolve", "cut"];
 function isSlidesItem(it) { return !!it && it.kind === "file" && /\.(pptx|pptm)$/i.test(it.name || ""); }
+// What the lines of a presentation hold (see kObj).
+const PS_KINDS = (() => {
+  const look = { sz: kNum(4000), f: kText, c: kText, hl: kText, bl: kNum(), sp: kNum(), cap: kText };
+  const para = kObj({ runs: kList(kObj({ ...look, t: kText }, { t: () => "" })), lvl: (v) => Math.max(0, Math.min(8, Math.trunc(+v) || 0)), bu: kText, a: kText, ls: kNum(), sb: kNum(), sa: kNum() }, { runs: kNone });
+  const place = { x: kNum(), y: kNum(), w: kNum(), h: kNum(), rot: kNum() };
+  const def = kObj({ sz: kList(kNum(4000), () => 18), a: kList(kText, () => "l"), bu: kList(kText, () => ""), ins: kNums, c: kText, f: kText, anchor: kText });
+  const cell = kObj({ paras: kList(para), fill: kText });
+  const elem = { ...place, lw: kNum(), geom: kText, fill: kText, line: kText, sf: kText, sl: kText, ph: kText, src: kText, what: kText, va: kText, def, paras: kList(para),
+    tbl: kObj({ cols: kNums, rows: kNums, cells: kList(kList(cell, () => ({ paras: [] }))) }, { cols: kNone, rows: kNone, cells: kNone }),
+    chart: kObj({ title: kText, cats: kList((v) => kText(v) ?? "", () => ""), series: kList(kObj({ name: kText, color: kText, vals: kList((v) => (v === null ? null : kNum(1e300)(v)), () => null) }, { vals: kNone })) }) };
+  const bg = kObj({ c: kText, img: kText }), kid = kObj(elem), one = kObj({ ...elem, kids: kList(kid) });
+  return {
+    F: kObj({ w: kNum(), h: kNum() }),
+    M: kObj({ bg: kText, fh: kText, fb: kText }),
+    L: kObj({ name: kText, bg, items: kList(one), master: kList(one), ph: kList(kObj({ ...place, type: kText, def })) }),
+    S: kObj({ bg, tr: kText, notes: kText, an: kList(kObj({ k: kText, w: kText })) }),
+    E: one,
+  };
+})();
 function psLine(raw) {
   const sp = raw.indexOf(" "); if (sp < 0) return null;
   const tag = raw.slice(0, sp); let v;
   try { v = docSafe(JSON.parse(raw.slice(sp + 1))); } catch (e) { return null; }
-  if (!v || typeof v !== "object") return null;
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  if (Object.hasOwn(PS_KINDS, tag)) PS_KINDS[tag](v);
   const key = tag === "F" ? "F" : tag + ":" + v.id;
   return { tag, key, v, raw };
 }
@@ -16590,7 +16863,7 @@ async function openSlides(it) {
   const stage = $("#psStage"), thumbs = $("#psThumbs");
   const setStatus = (k) => { const el = $("#psStatus"); if (!el) return; const live = docWs && docWs.readyState === 1; el.innerHTML = `<span class="${live ? "dot-live" : "dot-off"}"></span>${esc(t(k || (live ? (P.dirty || P.saving ? "shSaving" : "shSaved") : "connecting")))}`; };
   // ---- the model
-  const size = () => { const l = P.lines.find((x) => x.tag === "F"); return l ? l.v : { w: 960, h: 540 }; };
+  const size = () => { const l = P.lines.find((x) => x.tag === "F"); return l && l.v.w > 0 && l.v.h > 0 ? l.v : { w: 960, h: 540 }; };
   const slides = () => P.lines.filter((l) => l.tag === "S").map((l) => l.v);
   const layouts = () => P.lines.filter((l) => l.tag === "L").map((l) => l.v);
   const layoutOf = (s) => layouts().find((l) => l.id === s.l) || layouts()[0] || { bg: {}, items: [], master: [], ph: [] };
@@ -16712,8 +16985,10 @@ async function openSlides(it) {
   // size to the new one; the others fade in or out.
   function morphIn(root, from, to, s) {
     const box = root.querySelector(".psslide"); if (!box || !from || !to || !box.animate) return;
-    const A = elemsOf(from.id), B = elemsOf(to.id), taken = new Set(), pair = new Map();
-    const text = (e) => (e.paras || []).map((p) => (p.runs || []).map((r) => r.t || "").join("")).join("\n").trim();
+    const A = elemsOf(from.id), B = elemsOf(to.id), taken = new Set(), pair = new Map(), said = new Map();
+    // Each is compared with each: slides made of very many parts just change.
+    if (A.length * B.length > 1e5) return;
+    const text = (e) => { let x = said.get(e); if (x === undefined) { x = (e.paras || []).map((p) => (p.runs || []).map((r) => r.t || "").join("")).join("\n").trim(); said.set(e, x); } return x; };
     const tests = [
       (a, b) => a.ref != null && a.ref === b.ref && a.k === b.k,
       (a, b) => a.ph && a.ph === b.ph && (a.phi || "") === (b.phi || ""),
@@ -16738,14 +17013,25 @@ async function openSlides(it) {
       [...tmp.children].forEach((el) => { box.appendChild(el); el.animate([{ opacity: 1 }, { opacity: 0, offset: 0.6 }, { opacity: 0 }], opt).onfinish = () => el.remove(); });
     }
   }
-  function slideHtml(sl, s, opts) {
-    const lay = layoutOf(sl);
+  // The slides as small pictures. What a layout holds is drawn again on each
+  // of its slides, so beyond some length the rest stay blank.
+  function slidesHtml(list, s) {
+    const by = new Map(), lays = new Map(); let room = 2e7;
+    for (const l of P.lines) if (l.tag === "E") { if (!by.has(l.v.s)) by.set(l.v.s, []); by.get(l.v.s).push(l.v); } else if (l.tag === "L" && !lays.has(l.v.id)) lays.set(l.v.id, l.v);
+    const sz = size(), first = lays.values().next().value;
+    return list.map((sl) => {
+      if (room <= 0) return `<div class="psslide" style="width:${sz.w * s}px;height:${sz.h * s}px;background:#fff"></div>`;
+      const html = slideHtml(sl, s, { ro: true }, by.get(sl.id) || [], lays.get(sl.l) || first);
+      room -= html.length;
+      return html;
+    });
+  }
+  function slideHtml(sl, s, opts, els = elemsOf(sl.id), lay = layoutOf(sl)) {
     const bg = sl.bg || lay.bg || {};
     const bgCss = bg.img ? `background:#fff url('/mail/api${offPath("/media")}?item=${info.item}&path=${encodeURIComponent(bg.img)}') center/cover` : `background:${cssColor(bg.c) || "#fff"}`;
     const sz = size();
     const kids = (list) => list.flatMap((e) => e.kids && e.kids.length ? e.kids : []);
     const base = [...(sl.nm ? [] : lay.master || []), ...(lay.items || [])];
-    const els = elemsOf(sl.id);
     const html = [...base.map((e) => elemHtml(e, s, { ro: true })), ...kids(base).map((e) => elemHtml(e, s, { ro: true })),
       ...els.flatMap((e) => [elemHtml(e, s, opts), ...(e.kids || []).map((k) => elemHtml(k, s, { ro: true }))])].join("");
     return `<div class="psslide" style="width:${sz.w * s}px;height:${sz.h * s}px;${bgCss}">${html}</div>`;
@@ -16780,12 +17066,13 @@ async function openSlides(it) {
   // Effects by click: group 0 runs when the slide comes up, each click starts
   // the next group; within one, "after" waits for the effect before it.
   function anPlan(sl) { let g = 0, d = 0; return (sl.an || []).map((a) => { if (!a.w) { g++; d = 0; } else if (a.w === "after") d += 0.5; return { g, d }; }); }
-  const anMax = (sl) => Math.max(0, ...anPlan(sl).map((p) => p.g));
+  const anMax = (sl) => Math.max(0, most(anPlan(sl).map((p) => p.g)));
   // Groups up to `step` done (shown or gone); group `play` animated now.
   function anApply(root, sl, step, play) {
     if (!root) return;
+    const at = new Map([...root.querySelectorAll("[data-an]")].map((el) => [+el.dataset.an, el]));
     anPlan(sl).forEach((p, i) => {
-      const el = root.querySelector(`[data-an="${i}"]`); if (!el || p.g > step) return;
+      const el = at.get(i); if (!el || p.g > step) return;
       const k = el.dataset.ak || "fade", c = anClass(k);
       if (k === "play") { const a = el.querySelector("audio"); if (a && p.g === play) setTimeout(() => { if (a.isConnected) a.play().catch(() => {}); }, p.d * 1000); return; }
       if (k.startsWith("path:")) { psMotion(el, k, p.d, p.g !== play); return; }
@@ -16807,8 +17094,8 @@ async function openSlides(it) {
     }
     const frame = stage.querySelector(".psframe"); if (!frame) return;
     frame.querySelectorAll(".psanum").forEach((x) => x.remove());
-    const plan = anPlan(sl);
-    (sl.an || []).forEach((a, i) => { const e = elem(a.e); if (e) frame.insertAdjacentHTML("beforeend", `<span class="psanum" style="left:${e.x * P.scale - 10}px;top:${e.y * P.scale - 10}px">${plan[i].g || "▶"}</span>`); });
+    const plan = anPlan(sl), at = new Map(elemsOf(sl.id).map((e) => [e.id, e]));
+    (sl.an || []).slice(0, 2000).forEach((a, i) => { const e = at.get(a.e); if (e) frame.insertAdjacentHTML("beforeend", `<span class="psanum" style="left:${e.x * P.scale - 10}px;top:${e.y * P.scale - 10}px">${plan[i].g || "▶"}</span>`); });
   }
   function drawHandles() {
     drawAnims();
@@ -16824,7 +17111,8 @@ async function openSlides(it) {
     const key = JSON.stringify([P.lines.filter((l) => l.tag !== "F").map((l) => l.raw), P.cur]);
     if (key === P.layoutKey) return;
     P.layoutKey = key;
-    thumbs.innerHTML = ss.map((sl, i) => `<div class="psthumb${i === P.cur ? " cur" : ""}${sl.hide ? " hid" : ""}" data-i="${i}" ${W ? 'draggable="true"' : ""}><span>${i + 1}</span>${slideHtml(sl, s, { ro: true })}</div>`).join("");
+    const pics = slidesHtml(ss, s);
+    thumbs.innerHTML = ss.map((sl, i) => `<div class="psthumb${i === P.cur ? " cur" : ""}${sl.hide ? " hid" : ""}" data-i="${i}" ${W ? 'draggable="true"' : ""}><span>${i + 1}</span>${pics[i]}</div>`).join("");
   }
   function drawNotes() {
     const n = $("#psNotes"), sl = curSlide();
@@ -17636,8 +17924,8 @@ async function openSlides(it) {
   }
   // Slide sorter: all slides as tiles; click opens one, drag moves it.
   function drawSorter() {
-    const ss = slides(), sz = size(), s = 220 / sz.w;
-    stage.innerHTML = `<div class="pssorter">${ss.map((sl, i) => `<div class="psthumb pssort${i === P.cur ? " cur" : ""}${sl.hide ? " hid" : ""}" data-i="${i}" ${W ? 'draggable="true"' : ""}><span>${i + 1}${sl.tr ? " ★" : ""}</span>${slideHtml(sl, s, { ro: true })}</div>`).join("")}</div>`;
+    const ss = slides(), sz = size(), s = 220 / sz.w, pics = slidesHtml(ss, s);
+    stage.innerHTML = `<div class="pssorter">${ss.map((sl, i) => `<div class="psthumb pssort${i === P.cur ? " cur" : ""}${sl.hide ? " hid" : ""}" data-i="${i}" ${W ? 'draggable="true"' : ""}><span>${i + 1}${sl.tr ? " ★" : ""}</span>${pics[i]}</div>`).join("")}</div>`;
   }
   // Outline: the slides' titles and text, one block each.
   function drawOutline() {
@@ -18030,11 +18318,20 @@ async function openOdfCopy(it, asked) {
   if (fmt === "xlsx") openSheet(copy); else if (fmt === "pptx") openSlides(copy); else openText(copy);
 }
 function isPdfFile(it) { return !!it && it.kind === "file" && /\.pdf$/i.test(it.name || ""); }
+const PD_KINDS = (() => {
+  const four = (v) => { const l = kNums(v); return l && l.length >= 4 ? l : undefined; };
+  return {
+    P: kObj({ b: four, r: kNum(), s: kText }, { b: () => [0, 0, 595, 842] }),
+    A: kObj({ q: kNums, ink: kList(kNums), r: four, t: kText, au: kText, c: kText, bg: kText, fs: kNum(), w: kNum(), op: kNum() }),
+    V: kObj({ n: kText, w: kList(kObj({ r: four }, { r: () => [0, 0, 0, 0] })), o: kList(kList((v) => kText(v) ?? "")), fs: kNum() }, { w: kNone }),
+  };
+})();
 function pdLine(raw) {
   const sp = raw.indexOf(" "); if (sp < 0) return null;
   const tag = raw.slice(0, sp); let v;
   try { v = docSafe(JSON.parse(raw.slice(sp + 1))); } catch (e) { return null; }
-  if (!v || typeof v !== "object") return null;
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  if (Object.hasOwn(PD_KINDS, tag)) PD_KINDS[tag](v);
   const key = tag === "A" ? "A:" + v.id : tag === "V" ? "V:" + v.n : tag;
   return { tag, key, v, raw };
 }
@@ -18110,7 +18407,7 @@ async function openPdf(it) {
   const rot = (p) => (((p.r || 0) % 360) + 360) % 360;
   function fitScale() {
     const avail = Math.max(240, scroll.clientWidth - 48);
-    const widest = Math.max(...pages().map((p) => { const b = box(p); return rot(p) % 180 ? b.h : b.w; }), 1);
+    const widest = Math.max(1, most(pages().map((p) => { const b = box(p); return rot(p) % 180 ? b.h : b.w; })));
     return Math.min(avail / widest, 1.6);
   }
   const X = (p, x) => (x - p.b[0]) * P.scale, Y = (p, y) => (p.b[3] - y) * P.scale;
@@ -18132,7 +18429,10 @@ async function openPdf(it) {
     P.scale = fitScale() * P.zoom;
     const layout = JSON.stringify([ps, P.scale, fields().map((x) => [x.n, x.w])]);
     if (layout !== P.layout) { P.layout = layout; buildPages(ps); buildThumbs(ps); }
-    for (const el of pagesEl.querySelectorAll(".pdpage")) drawOverlay(el);
+    const at = new Map(), notes = new Map();
+    for (const p of ps) if (!at.has(p.o)) at.set(p.o, p);
+    for (const a of annots()) if (notes.has(a.p)) notes.get(a.p).push(a); else notes.set(a.p, [a]);
+    for (const el of pagesEl.querySelectorAll(".pdpage")) { const p = at.get(+el.dataset.o); if (p) drawOverlay(el, p, notes.get(p.o) || []); }
     updateFields();
     pagesEl.querySelectorAll(".pdpage").forEach((el, i) => el.classList.toggle("cur", i === P.cur));
     thumbs.querySelectorAll(".pdthumb").forEach((el, i) => el.classList.toggle("cur", i === P.cur));
@@ -18192,7 +18492,7 @@ async function openPdf(it) {
     if (a.r) { const r = a.k === "note" ? [a.r[0], a.r[3] - 20, a.r[0] + 20, a.r[3]] : a.r; pts.push([r[0], r[1]], [r[2], r[3]]); }
     if (!pts.length) return null;
     const xs = pts.map((q) => X(p, q[0])), ys = pts.map((q) => Y(p, q[1]));
-    return { l: Math.min(...xs), t: Math.min(...ys), r: Math.max(...xs), b: Math.max(...ys) };
+    return { l: least(xs), t: least(ys), r: most(xs), b: most(ys) };
   }
   function annSvg(a, p) {
     const c = cssColor(a.c) || P.colors[a.k] || "#000", id = esc(a.id);
@@ -18223,9 +18523,9 @@ async function openPdf(it) {
     if (a.k === "note" && a.r) return `<div class="pdnote" data-id="${id}" title="${esc((a.au ? a.au + ": " : "") + (a.t || ""))}" style="left:${X(p, a.r[0])}px;top:${Y(p, a.r[3])}px;width:${20 * P.scale}px;height:${20 * P.scale}px;background:${cssColor(a.c) || "#ffd400"}"></div>`;
     return "";
   }
-  function drawOverlay(el) {
-    const p = pageOf(+el.dataset.o); if (!p) return;
-    const list = annots().filter((a) => a.p === p.o);
+  function drawOverlay(el, p = pageOf(+el.dataset.o), list) {
+    if (!p) return;
+    list = list || annots().filter((a) => a.p === p.o);
     let svg = list.map((a) => annSvg(a, p)).join("");
     let html = list.map((a) => annHtml(a, p)).join("");
     if (P.preview && P.preview.p === p.o) { svg += annSvg(P.preview, p); html += annHtml(P.preview, p); }
@@ -18639,6 +18939,7 @@ async function openPdf(it) {
 // host element, share-link token, onClose).
 function isBoardItem(it) { return !!it && it.kind === "file" && /\.whiteboard$/i.test(it.name || ""); }
 const WB_COLORS = ["#1b1f27", "#e03131", "#2f9e44", "#1c7ed6", "#f08c00", "#9c36b5", "#ffffff"];
+const WB_KIND = kObj({ x: kNum(1e7), y: kNum(1e7), x2: kNum(1e7), y2: kNum(1e7), w: kNum(1e7), h: kNum(1e7), s: kNum(), p: kList(kNum(1e7), () => 0), t: kText, c: kText, f: kText });
 const WB_NOTES = ["#ffe066", "#b2f2bb", "#a5d8ff", "#ffc9c9", "#e5dbff"];
 async function openBoard(it, opts) {
   opts = opts || {};
@@ -18677,7 +18978,7 @@ async function openBoard(it, opts) {
   // ---- model
   const parseLine = (l) => {
     const p = l.split("\t");
-    if (p[0] === "I" && p.length >= 3) { try { return { key: p[1], raw: l, v: docSafe(JSON.parse(p.slice(2).join("\t"))) }; } catch (e) {} }
+    if (p[0] === "I" && p.length >= 3) { try { return { key: p[1], raw: l, v: WB_KIND(docSafe(JSON.parse(p.slice(2).join("\t")))) || null }; } catch (e) {} }
     return { key: "#" + l, raw: l, v: null };
   };
   const parse = (text) => text.split("\n").filter((l) => l && !/^W\t/.test(l)).map(parseLine);
@@ -18715,8 +19016,8 @@ async function openBoard(it, opts) {
         return `<g${d}><rect x="${v.x}" y="${v.y}" width="${v.w}" height="${v.h}" rx="3" fill="${col(v.c, "#ffe066")}" stroke="#0000001f" filter="drop-shadow(0 1px 2px rgba(0,0,0,.18))"/>${lines.map((l, i) => `<text x="${v.x + 10}" y="${v.y + 26 + 20 * i}" font-size="16" fill="#1b1f27">${svgEsc(l)}</text>`).join("")}</g>`;
       }
       case "text": {
-        const s = Math.max(8, Math.min(120, +v.s || 22)), lines = String(v.t || "").split("\n");
-        return `<g${d}><rect x="${v.x - 4}" y="${v.y}" width="${Math.max(30, Math.max(...lines.map((l) => l.length)) * s * 0.58 + 8)}" height="${lines.length * s * 1.25 + 6}" fill="transparent"/>${lines.map((l, i) => `<text x="${v.x}" y="${v.y + s * (1 + 1.25 * i)}" font-size="${s}" fill="${c}">${svgEsc(l)}</text>`).join("")}</g>`;
+        const s = Math.max(8, Math.min(120, +v.s || 22)), lines = String(v.t || "").split("\n", 2000);
+        return `<g${d}><rect x="${v.x - 4}" y="${v.y}" width="${Math.max(30, most(lines.map((l) => l.length)) * s * 0.58 + 8)}" height="${lines.length * s * 1.25 + 6}" fill="transparent"/>${lines.map((l, i) => `<text x="${v.x}" y="${v.y + s * (1 + 1.25 * i)}" font-size="${s}" fill="${c}">${svgEsc(l)}</text>`).join("")}</g>`;
       }
       case "rect": return `<rect${d} x="${Math.min(v.x, v.x2)}" y="${Math.min(v.y, v.y2)}" width="${Math.abs(v.x2 - v.x)}" height="${Math.abs(v.y2 - v.y)}" fill="${col(v.f, "transparent")}" stroke="${c}" stroke-width="${w}" rx="2"/>`;
       case "ellipse": return `<ellipse${d} cx="${(v.x + v.x2) / 2}" cy="${(v.y + v.y2) / 2}" rx="${Math.abs(v.x2 - v.x) / 2}" ry="${Math.abs(v.y2 - v.y) / 2}" fill="${col(v.f, "transparent")}" stroke="${c}" stroke-width="${w}"/>`;
@@ -19731,7 +20032,7 @@ function chatDomToMd(root) {
       const inner = inline(x);
       if (!inner.trim()) { s += inner; return; }
       const st = x.style || {};
-      const wrap = (m) => { const lead = inner.match(/^\s*/)[0], tail = inner.match(/\s*$/)[0]; s += lead + m + inner.trim() + m + tail; };
+      const wrap = (m) => { const lead = inner.slice(0, inner.length - inner.trimStart().length), tail = inner.slice(inner.trimEnd().length); s += lead + m + inner.trim() + m + tail; };
       if (tg === "B" || tg === "STRONG" || +st.fontWeight >= 600 || st.fontWeight === "bold") wrap("**");
       else if (tg === "I" || tg === "EM" || st.fontStyle === "italic") wrap("*");
       else if (tg === "U" || /underline/.test(st.textDecoration || "")) wrap("__");
@@ -19746,7 +20047,7 @@ function chatDomToMd(root) {
   const block = (n, prefix) => {
     let buf = null;
     const push = (text, raw) => { text.split("\n").forEach((l) => lines.push(prefix + (raw ? l : lineStart(l)))); };
-    const end = () => { if (buf !== null) { push(buf.replace(/\s+$/, "")); buf = null; } };
+    const end = () => { if (buf !== null) { push(buf.trimEnd()); buf = null; } };
     n.childNodes.forEach((x) => {
       const tg = x.nodeType === 1 ? x.tagName : "";
       if (["DIV", "P", "H1", "H2", "H3", "H4", "H5", "H6", "UL", "OL", "BLOCKQUOTE", "PRE", "HR", "TABLE"].includes(tg)) {
@@ -19884,7 +20185,7 @@ function chatEditor(el, o) {
 }
 function chatLinkify(text, me) {
   const mine = me ? [(me.name || "").split(/\s+/)[0], me.email.split("@")[0], me.email].filter(Boolean).map((w) => w.toLowerCase()) : [];
-  const people = (s) => esc(s).replace(/(^|[^\w@\/])@([\w][\w.\-]*(?:@[\w.\-]*\w)?)/g, (all, pre, w) => { const bare = w.replace(/[.\-]+$/, ""); return `${pre}<span class="chatat${mine.includes(bare.toLowerCase()) ? " me" : ""}">@${bare}</span>${w.slice(bare.length)}`; });
+  const people = (s) => esc(s).replace(/(^|[^\w@\/])@([\w][\w.\-]*(?:@[\w.\-]*\w)?)/g, (all, pre, w) => { const bare = cutEnd(w, ".-"); return `${pre}<span class="chatat${mine.includes(bare.toLowerCase()) ? " me" : ""}">@${bare}</span>${w.slice(bare.length)}`; });
   return String(text == null ? "" : text).split(/(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)])/)
     .map((p, i) => i % 2 ? `<a href="${esc(p)}" target="_blank" rel="noopener noreferrer">${esc(p)}</a>` : people(p)).join("").replace(/\n/g, "<br>");
 }
@@ -23066,7 +23367,13 @@ async function showCallBanner(chat) {
 // A meeting link (/meet/join/<token>) opens a join page: signed-in people
 // join the room's call right away, guests give their name and wait in the
 // lobby until someone in the call lets them in.
-const MEET_RE = /https?:\/\/[^\s<>"']+\/meet\/join\/[a-f0-9]{32}/;
+function meetLinkIn(text) {
+  for (const w of String(text || "").split(/[\s<>"']+/)) {
+    const at = w.search(/https?:\/\//), m = at < 0 ? null : /^https?:\/\/.+?\/meet\/join\/[a-f0-9]{32}/.exec(w.slice(at));
+    if (m) return m[0];
+  }
+  return "";
+}
 let meetGuest = null;
 const meetState = { token: null, info: null, waiting: false, video: true, mic: true };
 // Webinars one organises: a new one, and the list with registrations.

@@ -248,7 +248,9 @@ content.
   later (and when leaving the editor). xlsx is written by the server from the
   document, with the results of formulas the browser calculated, so readers
   that don't calculate still show values; Excel and LibreOffice calculate
-  again on opening. csv is written as the browser sends it (first sheet,
+  again on opening. A formula that needs very much time (more than ten million
+  steps) shows `#CALC!` in the browser and gets no result in the file; the
+  other programs work it out. csv is written as the browser sends it (first sheet,
   values of formulas, `;` in German, `,` otherwise). The first write after
   ten minutes keeps the previous content as a version.
 - **Changed elsewhere:** if the file no longer matches what was read or last

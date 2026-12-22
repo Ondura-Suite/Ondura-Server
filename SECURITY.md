@@ -292,7 +292,9 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   one account or share link, and what a file unpacks to and consists of has
   a limit too (`zipread.rs`, `xml.rs`). Reading the text of attachments for
   mail rules stops after 256 MB or a minute for the whole message, archives
-  in archives included.
+  in archives included. In the browser the spreadsheet editor limits what
+  formulas, conditional formats, filters and charts of a file may take, so
+  that it can't freeze the tab of whoever opens it.
 - **Process.** Runs as a dedicated unprivileged `ondura` user under a hardened
   systemd unit; binds the low ports through `CAP_NET_BIND_SERVICE` rather than
   running as root. The unit also keeps it to internet and local sockets,

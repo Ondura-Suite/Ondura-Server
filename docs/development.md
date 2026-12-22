@@ -107,6 +107,27 @@ ONDURA_TEST_PG_ERRORS=/tmp/pg-errors.log \
 cargo test -p ondura-server --lib -- --test-threads 4
 ```
 
+The web app's editors run in the browser, as parts of its page. The formulas and
+charts of spreadsheets and the lines of presentations, PDFs and boards have a
+test of their own, with nothing to install:
+
+```sh
+node scripts/web-editors-test.cjs
+```
+
+A workbook can come from anybody, so in that editor every loop, array and text
+whose size comes from the file or from a cell is limited: formulas pay for each
+step with `pay` (`shCalc`; a formula that wants too much shows `#CALC!`), places
+are checked with `shPlaces`/`shSpot`, areas are gone through with `eachFilled`
+or `areaCells`, long lists of areas with `ofRow`, and what is drawn is worked
+out `once` per change.
+
+While a document is open, everybody who may edit it can put any line into its
+shared text. So the lines of a presentation, a PDF or a board go through
+`PS_KINDS`, `PD_KINDS` and `WB_KIND` (`kObj`, `kList`, `kNum`, `kText`): what has
+the wrong kind is left out, and one odd line doesn't keep the rest from being
+shown. A new field gets its kind there.
+
 A local instance without TLS, for clients on the same machine:
 
 ```toml
