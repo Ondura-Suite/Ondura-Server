@@ -35,6 +35,8 @@ Everything lives in one SQLite database (WAL mode). Each mailbox has a **modseq*
 - EWS `SyncState` is `S<folder>:<modseq>` for items and `H<modseq>` for the hierarchy.
 - ActiveSync Ping, Sync with `Wait` and EWS streaming notifications wait on an in-process broadcast channel that the store fires on every change.
 
+The `id` of a row is used once: PostgreSQL never gives it out again, and with SQLite (which would, for the newest row of a table) triggers note the highest id deleted in `used_ids`, and new rows go on after it (`Db::keep_ids`). So what still names a deleted account, conversation or file never means the next one. For this an `INSERT` into a table with an `id` names its columns and adds one row (`INSERT INTO t (a, b) VALUES (…)`).
+
 Mail is stored as raw MIME plus index columns (subject, sender, recipients, preview, flags). Calendar items, contacts, tasks and notes are JSON documents of the types in `model.rs`; both protocols convert from and to them. Recurring series are expanded on the server (`Event::occurrences`) in the event's IANA time zone, so local times survive DST changes. Changed and deleted occurrences are exceptions keyed by their original start.
 
 ## Protocols

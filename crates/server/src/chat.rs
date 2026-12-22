@@ -612,9 +612,10 @@ impl Store {
     /// files from disk).
     pub fn delete_chat(&self, chat_id: i64) -> Result<()> {
         let db = self.db();
-        for table in ["chat_members", "chat_files", "chat_reactions", "chat_replies", "chat_poll_votes", "chat_polls", "chat_saved", "chat_pins", "chat_scheduled", "chat_messages", "site_channels"] {
+        for table in ["chat_members", "chat_files", "chat_reactions", "chat_replies", "chat_poll_votes", "chat_polls", "chat_saved", "chat_pins", "chat_scheduled", "chat_messages", "chat_notes", "site_channels"] {
             db.execute(&format!("DELETE FROM {table} WHERE chat_id = ?1"), [chat_id])?;
         }
+        db.execute("UPDATE meeting_rooms SET chat_id = 0 WHERE chat_id = ?1", [chat_id])?;
         db.execute("DELETE FROM chats WHERE id = ?1", [chat_id])?;
         drop(db);
         ring();
@@ -890,7 +891,7 @@ impl Store {
     /// an account joins; everyone with an account who joins is added.
     pub fn join_meeting_chat(&self, room: &crate::meetings::MeetingRoom, user_id: i64) -> Result<i64> {
         let have: i64 = self.db_read().query_row("SELECT chat_id FROM meeting_rooms WHERE id = ?1", [room.id], |r| r.get(0))?;
-        if have > 0 && self.chat(have)?.is_some() {
+        if have > 0 && self.chat(have)?.is_some_and(|c| c.kind == "meeting") {
             if self.chat_joined(have, user_id)?.is_none() {
                 self.add_chat_member(have, user_id)?;
             } else {

@@ -2003,6 +2003,45 @@ fn schema_tables(schema: &str) -> Vec<(&str, Vec<&str>)> {
     tables
 }
 
+/// Where the ids of rows deleted by earlier releases may still be named
+/// (table, where, column), see [`Db::keep_ids`].
+const STILL_NAMED: &[(&str, &str, &str)] = &[
+    ("users", "chat_messages", "user_id"),
+    ("users", "chat_scheduled", "user_id"),
+    ("users", "chat_saved", "user_id"),
+    ("users", "chat_reactions", "user_id"),
+    ("users", "chat_poll_votes", "user_id"),
+    ("users", "chat_push", "user_id"),
+    ("users", "chats", "created_by"),
+    ("users", "presence", "user_id"),
+    ("users", "junk_senders", "user_id"),
+    ("users", "user_profiles", "manager_id"),
+    ("users", "activity", "actor_id"),
+    ("users", "collab_ops", "user_id"),
+    ("users", "drive_items", "created_by"),
+    ("users", "drive_items", "updated_by"),
+    ("users", "drive_links", "created_by"),
+    ("users", "library_links", "created_by"),
+    ("users", "sites", "created_by"),
+    ("users", "site_templates", "created_by"),
+    ("users", "site_list_comments", "author_id"),
+    ("users", "plans", "created_by"),
+    ("users", "plan_tasks", "created_by"),
+    ("users", "plan_templates", "created_by"),
+    ("users", "notebooks", "created_by"),
+    ("users", "notebook_pages", "created_by"),
+    ("users", "page_templates", "owner_id"),
+    ("chats", "meeting_rooms", "chat_id"),
+    ("chats", "chat_notes", "chat_id"),
+    ("drive_items", "office_sessions", "item_id"),
+    ("drive_items", "drive_text", "item_id"),
+    ("drive_items", "item_labels", "item_id"),
+    ("collab_docs", "office_sessions", "doc_id"),
+    ("collab_docs", "notebook_pages", "doc_id"),
+    ("fed_contacts", "fed_messages", "contact_id"),
+    ("fed_contacts", "chat_messages", "-user_id"),
+];
+
 /// The columns a table has in the database (none when it doesn't exist yet).
 fn table_columns(db: &Db, table: &str) -> Result<Vec<String>> {
     let sql = match db.backend() {
@@ -2126,6 +2165,8 @@ impl Store {
         }
         add_missing_columns(&mut db).context("upgrade the database schema")?;
         db.execute_batch(SCHEMA)?;
+        let numbered: Vec<&str> = schema_tables(SCHEMA).into_iter().filter(|(_, c)| c.iter().any(|c| c.starts_with("id INTEGER PRIMARY KEY"))).map(|(t, _)| t).collect();
+        db.keep_ids(&numbered, STILL_NAMED).context("number new rows")?;
         // Schema version of this release, so later releases know what to upgrade.
         db.execute_batch(&format!(
             "INSERT INTO meta (key, value) VALUES ('schema_version', '{SCHEMA_VERSION}') ON CONFLICT (key) DO NOTHING"
@@ -2398,7 +2439,11 @@ impl Store {
         tx.execute("DELETE FROM online_archive_folders WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM held_items WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM booking_pages WHERE owner_id = ?1", [id])?;
-        tx.execute("DELETE FROM chat_members WHERE user_id = ?1", [id])?;
+        // What they wrote stays with the others in the conversation; what was
+        // only for them, or still to be sent for them, goes.
+        for table in ["chat_members", "chat_scheduled", "chat_saved", "chat_push", "presence", "junk_senders"] {
+            tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [id])?;
+        }
         // People from other servers in their one-to-one chats.
         tx.execute("DELETE FROM chat_members WHERE user_id IN (SELECT -id FROM fed_contacts WHERE user_id = ?1)", [id])?;
         tx.execute("DELETE FROM fed_outbox WHERE contact_id IN (SELECT id FROM fed_contacts WHERE user_id = ?1)", [id])?;
@@ -4363,13 +4408,19 @@ mod tests {
             c.execute_batch(
                 "CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL DEFAULT '', password TEXT NOT NULL,
                  is_admin INTEGER NOT NULL DEFAULT 0, enabled INTEGER NOT NULL DEFAULT 1, quota INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL DEFAULT 'user', created INTEGER NOT NULL);
-                 INSERT INTO users (email, name, password, created) VALUES ('anna@example.com', 'Anna', 'x', 1);",
+                 INSERT INTO users (email, name, password, created) VALUES ('anna@example.com', 'Anna', 'x', 1);
+                 CREATE TABLE chat_messages (id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL, user_id INTEGER NOT NULL, body TEXT NOT NULL, created INTEGER NOT NULL, edited INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0);
+                 INSERT INTO chat_messages (chat_id, user_id, body, created) VALUES (1, 7, 'Tschüss', 1);",
             )
             .unwrap();
         }
         let s = Store::open(&path).unwrap();
         let anna = s.user_by_email("anna@example.com").unwrap().unwrap();
         assert_eq!(anna.name, "Anna");
+        // Account 7 is gone, its message is still there: the next account
+        // isn't taken for it.
+        s.add_domain("example.com").unwrap();
+        assert_eq!(s.create_user("neu@example.com", "Neu", "pw", "user").unwrap().id, 8);
         assert!(anna.mailbox);
         assert_eq!(s.get_meta("schema_version").unwrap().as_deref(), Some("1"));
         drop(s);

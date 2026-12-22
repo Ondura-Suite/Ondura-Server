@@ -2429,6 +2429,39 @@ async fn meeting_rooms_get_a_conversation() {
     assert_eq!(chat::get(&app, &user, &format!("id={c}")).unwrap()["members"].as_array().unwrap().len(), 2);
 }
 
+#[test]
+fn an_old_meeting_link_leads_into_no_other_conversation() {
+    let (app, anna) = App::test();
+    let ben = app.store.create_user("ben@example.com", "Ben", "pw", "user").unwrap();
+    let mallory = app.store.create_user("mallory@example.com", "Mallory", "pw", "user").unwrap();
+    // A meeting whose conversation is gone, since everyone left it.
+    let room = app.store.create_meeting_room(mallory.id, "Leer").unwrap();
+    let old = app.store.join_meeting_chat(&room, mallory.id).unwrap();
+    app.store.leave_chat(old, mallory.id).unwrap();
+    assert!(app.store.chat(old).unwrap().is_none());
+    // The next conversation of two others is not the meeting's.
+    let private = app.store.direct_chat(anna.id, ben.id).unwrap();
+    let again = app.store.join_meeting_chat(&room, mallory.id).unwrap();
+    assert_ne!(again, private);
+    assert!(app.store.chat_joined(private, mallory.id).unwrap().is_none());
+}
+
+#[test]
+fn a_new_account_inherits_nothing() {
+    let (app, anna) = App::test();
+    let former = app.store.create_user("former@example.com", "Former", "pw", "user").unwrap();
+    let ben = app.store.create_user("zzz@example.com", "Ben", "pw", "user").unwrap();
+    app.store.delete_user(ben.id).unwrap();
+    let chat = app.store.group_chat("Team", anna.id, &[former.id]).unwrap();
+    let said = app.store.post_chat_reply(chat, former.id, "Bis morgen!", None).unwrap();
+    app.store.delete_user(former.id).unwrap();
+    // Whoever comes next is someone else, also to the messages that stay.
+    let new = app.store.create_user("new@example.com", "New", "pw", "user").unwrap();
+    assert!(new.id > former.id && new.id > ben.id);
+    let m = app.store.chat_message(said.id).unwrap().unwrap();
+    assert!(m.user_id != new.id && m.author != "New", "{m:?}");
+}
+
 #[tokio::test]
 async fn calls_in_conversations() {
     use super::calls_api as calls;

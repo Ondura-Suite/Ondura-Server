@@ -159,6 +159,8 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   fonts (no tracking pixels).
 - **Database.** Every query is parameterised; there is no SQL built from
   request data. Read connections are read-only, so a read path can never write.
+  The id of a deleted account, conversation or file is never given to a new
+  one, with either database, so nothing left behind opens the wrong thing.
 - **Access control.** Mailbox isolation is enforced at the store layer: EWS
   checks access before touching an item or folder, every ActiveSync lookup is
   filtered by the signed-in user, so a guessed id of someone else's item is

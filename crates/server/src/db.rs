@@ -28,8 +28,11 @@
 //! isn't (what ran before is lost): the transaction fails until the caller
 //! ends it, and the next one gets a new connection.
 
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::marker::PhantomData;
 use std::path::Path;
+use std::sync::OnceLock;
 use std::sync::mpsc::Sender;
 
 use anyhow::{Result, anyhow, bail};
@@ -328,7 +331,7 @@ impl Db {
     pub fn execute(&self, sql: &str, params: impl IntoParams) -> Result<u64> {
         let p = params.into_params();
         match self {
-            Db::Sqlite(c) => Ok(c.execute(sql, params_from_iter(p.iter().map(sqlite_value)))? as u64),
+            Db::Sqlite(c) => Ok(c.execute(&fresh_id(sql), params_from_iter(p.iter().map(sqlite_value)))? as u64),
             Db::Postgres(h) => h.execute(&pg::sql_to_pg(sql), p),
         }
     }
@@ -399,7 +402,7 @@ impl Tx<'_> {
         match self {
             Tx::Sqlite(t) => {
                 let t = t.as_ref().ok_or_else(|| anyhow!("transaction already finished"))?;
-                Ok(t.execute(sql, params_from_iter(p.iter().map(sqlite_value)))? as u64)
+                Ok(t.execute(&fresh_id(sql), params_from_iter(p.iter().map(sqlite_value)))? as u64)
             }
             Tx::Postgres { sender, .. } => pg::exec(sender, &pg::sql_to_pg(sql), p),
         }
@@ -456,6 +459,62 @@ impl Drop for Tx<'_> {
     }
 }
 
+// ------------------------------------------------------ ids are used once
+
+/// Tables whose rows SQLite numbers itself (see [`Db::keep_ids`]).
+static NUMBERED: OnceLock<HashSet<String>> = OnceLock::new();
+
+impl Db {
+    /// Never give the id of a deleted row to another one. PostgreSQL doesn't,
+    /// but SQLite hands out the highest id again once its row is gone, and
+    /// what still names it would mean the wrong thing: the messages of a
+    /// deleted account the next account, a meeting's old conversation the
+    /// next one two people start.
+    ///
+    /// Triggers note the highest id deleted from each of `tables` (also when
+    /// it goes along with another row), and [`fresh_id`] numbers new rows
+    /// after it. `named` says where ids of rows deleted before this existed
+    /// may still be found: `(table, where, column)`.
+    pub fn keep_ids(&mut self, tables: &[&str], named: &[(&str, &str, &str)]) -> Result<()> {
+        if self.backend() == Backend::Postgres {
+            return Ok(());
+        }
+        let mut sql = String::from("CREATE TABLE IF NOT EXISTS used_ids (tab TEXT PRIMARY KEY, last INTEGER NOT NULL);");
+        for t in tables {
+            sql += &format!(
+                "CREATE TRIGGER IF NOT EXISTS used_id_{t} AFTER DELETE ON {t} WHEN OLD.id > COALESCE((SELECT MAX(id) FROM {t}), 0)
+                 BEGIN INSERT INTO used_ids (tab, last) VALUES ('{t}', OLD.id) ON CONFLICT (tab) DO UPDATE SET last = MAX(last, excluded.last); END;"
+            );
+        }
+        self.execute_batch(&sql)?;
+        for t in tables {
+            let places: Vec<String> = named.iter().filter(|n| n.0 == *t).map(|(_, place, column)| format!("SELECT MAX({column}) AS id FROM {place}")).collect();
+            if !places.is_empty() && self.query_opt("SELECT last FROM used_ids WHERE tab = ?1", [*t], |r| r.get::<_, i64>(0))?.is_none() {
+                self.execute(&format!("INSERT INTO used_ids (tab, last) SELECT '{t}', COALESCE(MAX(id), 0) FROM ({})", places.join(" UNION ALL ")), [] as [i64; 0])?;
+            }
+        }
+        let _ = NUMBERED.set(tables.iter().map(|t| t.to_string()).collect());
+        Ok(())
+    }
+}
+
+/// For SQLite: a row added to one of the [`NUMBERED`] tables gets the id
+/// after the highest one ever used there. (Where that row is still there,
+/// the `NULL` lets SQLite count on as usual.)
+fn fresh_id(sql: &str) -> Cow<'_, str> {
+    let numbered = || {
+        let (table, rest) = sql.trim_start().strip_prefix("INSERT INTO ")?.split_once('(')?;
+        let (columns, rest) = rest.split_once(')')?;
+        let values = rest.trim_start().strip_prefix("VALUES")?.trim_start().strip_prefix('(')?;
+        let table = table.trim();
+        if !NUMBERED.get()?.contains(table) || columns.split(',').any(|c| c.trim() == "id") {
+            return None;
+        }
+        Some(format!("INSERT INTO {table} (id, {columns}) VALUES ((SELECT last + 1 FROM used_ids WHERE tab = '{table}' AND last > (SELECT COALESCE(MAX(id), 0) FROM {table})), {values}"))
+    };
+    numbered().map_or(Cow::Borrowed(sql), Cow::Owned)
+}
+
 // ------------------------------------------------------------ sqlite glue
 
 fn sqlite_value(v: &Val) -> rusqlite::types::Value {
@@ -487,7 +546,7 @@ fn sqlite_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Row> {
 }
 
 fn sqlite_query<T>(conn: &rusqlite::Connection, sql: &str, params: Vec<Val>, mut f: impl FnMut(&Row) -> Result<T>) -> Result<Vec<T>> {
-    let mut stmt = conn.prepare(sql)?;
+    let mut stmt = conn.prepare(&fresh_id(sql))?;
     let mut rows = stmt.query(params_from_iter(params.iter().map(sqlite_value)))?;
     let mut out = Vec::new();
     while let Some(r) = rows.next()? {
@@ -941,7 +1000,46 @@ mod pg {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
     use super::pg::{schema_to_pg, sql_to_pg};
+
+    #[test]
+    fn new_rows_get_ids_after_deleted_ones() {
+        let tidy = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+        // A table made for this test.
+        let (store, user) = crate::store::test_store();
+        if store.db().backend() == Backend::Postgres {
+            return;
+        }
+        let q = "INSERT INTO chats (kind, name) VALUES (?1, ?2) RETURNING id";
+        assert_eq!(tidy(&fresh_id(q)), "INSERT INTO chats (id, kind, name) VALUES ((SELECT last + 1 FROM used_ids WHERE tab = 'chats' AND last > (SELECT COALESCE(MAX(id), 0) FROM chats)), ?1, ?2) RETURNING id");
+        // Rows that bring their id, tables without one and other statements
+        // stay as they are.
+        for same in ["INSERT INTO chats (id, kind) VALUES (1, 'x')", "INSERT INTO chat_members (chat_id, user_id) VALUES (1, 2)", "UPDATE chats SET name = 'INSERT INTO chats (kind) VALUES (1)'", "INSERT INTO held_items (kind) SELECT kind FROM items"] {
+            assert_eq!(fresh_id(same), same);
+        }
+        let s = &store;
+        let lib = s.create_library(user.id, "Team").unwrap();
+        let a = s.create_drive_folder(lib, None, "A", user.id).unwrap();
+        let b = s.create_drive_folder(lib, None, "B", user.id).unwrap();
+        // Deleting a row in the middle changes nothing, the last one's id is
+        // skipped, also when it goes with its library, and in a transaction.
+        s.delete_drive_item(a).unwrap();
+        let c = s.create_drive_folder(lib, None, "C", user.id).unwrap();
+        assert_eq!(c, b + 1);
+        s.delete_drive_item(c).unwrap();
+        s.delete_library(lib).unwrap();
+        let lib2 = s.create_library(user.id, "Neu").unwrap();
+        assert_eq!(lib2, lib + 1);
+        assert_eq!(s.create_drive_folder(lib2, None, "D", user.id).unwrap(), c + 1);
+        assert_eq!(s.create_drive_folder(lib2, None, "E", user.id).unwrap(), c + 2);
+        let mut db = s.db();
+        let tx = db.transaction().unwrap();
+        tx.execute("DELETE FROM drive_items", [] as [i64; 0]).unwrap();
+        tx.execute("INSERT INTO drive_items (drive_id, kind, name, created, created_by, updated, updated_by) VALUES (?1, 'folder', 'F', 1, 1, 1, 1)", [lib2]).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(db.query_row("SELECT id FROM drive_items", [] as [i64; 0], |r| r.get::<_, i64>(0)).unwrap(), c + 3);
+    }
 
     #[test]
     fn placeholders_become_dollar() {
