@@ -868,6 +868,10 @@ mod pg {
                         f.to_sql(&Type::FLOAT8, out)
                     }
                 }
+                // PostgreSQL has no zero byte in a text and refuses the whole
+                // row. Not left out but replaced, or a name with one would be
+                // the same as the name without.
+                Val::Text(s) if s.contains('\0') => s.replace('\0', "\u{fffd}").to_sql(ty, out),
                 Val::Text(s) => s.to_sql(ty, out),
                 Val::Blob(b) => b.to_sql(&Type::BYTEA, out),
             }

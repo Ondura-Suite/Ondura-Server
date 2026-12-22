@@ -1008,6 +1008,7 @@ pub fn purge(app: &crate::app::App, owner: i64, id: i64) -> Result<()> {
     app.store.dms_purge(id)?;
     let _ = std::fs::remove_file(file_path(app, owner, id));
     let _ = std::fs::remove_file(thumb_path(app, id));
+    let _ = std::fs::remove_file(thumb_path(app, id).with_extension("fail"));
     Ok(())
 }
 
@@ -1092,8 +1093,11 @@ pub fn work(app: &crate::app::App) -> usize {
         let Ok(Some(d)) = app.store.dms_doc(id) else { continue };
         let work = dir(app).join("work").join(id.to_string());
         // One document that can't be read doesn't keep the others waiting.
-        let read = || extract::text_of(&file_path(app, owner, id), &d.file_name, &d.content_type, state == "ocr", &work).0;
-        let text = crate::services::held("reading a document", read).unwrap_or_default();
+        let read = || {
+            let _tries = crate::services::Tries::start(&app.cfg.data_dir, &format!("document-{id}"))?;
+            Some(extract::text_of(&file_path(app, owner, id), &d.file_name, &d.content_type, state == "ocr", &work).0)
+        };
+        let text = crate::services::held("reading a document", read).flatten().unwrap_or_default();
         if app.store.dms_set_text(id, &text, "ready").is_ok() {
             let assign = || {
                 let m = model(&app.store, owner);

@@ -19,6 +19,8 @@ ExecStart=/usr/bin/ondura-server --config /etc/ondura-server/config.toml serve
 ExecReload=/bin/kill -HUP $MAINPID
 Restart=on-failure
 RestartSec=5
+# When memory runs out for a tool that makes a preview, only the tool ends.
+OOMPolicy=continue
 Environment=ONDURA_LOG=info
 # Ports 25, 80, 443, 465 and 587 without running as root.
 AmbientCapabilities=CAP_NET_BIND_SERVICE

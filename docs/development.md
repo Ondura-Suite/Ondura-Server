@@ -153,8 +153,11 @@ A program that reads what people upload (previews, OCR, text extraction)
 is started with `sandbox::command(tool, read, write)` instead of
 `Command::new(tool)`: it names the files the tool may read and the
 directories it may write to, and the tool sees nothing else (see
-`sandbox.rs`). The server starts itself as `ondura-server run-tool …` for
-that, so the sub-command must stay.
+`sandbox.rs`). Give it a new empty directory for its output, never one that
+holds other people's files too, and take no more of its answer than fits
+its purpose. The server starts itself as `ondura-server run-tool …` for
+that, so the sub-command must stay. `tests/tool_box.rs` checks the box from
+the inside.
 
 Session tokens and app passwords are in the database as
 `store::kept_token(value)` (their SHA-256); look them up through the store's

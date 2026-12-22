@@ -110,7 +110,11 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   digits of a number format, a PDF's object numbers and row lengths, a
   picture's size) never decide how much memory is set aside: running out
   of it ends the server as well. `office_robustness.rs` makes every number
-  in sample files and editor text huge, one name at a time.
+  in sample files and editor text huge, one name at a time, and a picture
+  that would take more than 512 MB to decode gets no preview. Should a
+  file end the server all the same while its preview is made or its text is
+  read, it counts as unreadable after the third time instead of doing it
+  again after every start.
   Text is never cut at a byte that may lie inside a character, and dates
   outside the years 1 to 9999 aren't accepted: `hostile_text.rs` puts odd
   characters and numbers at every position of invitations, contacts, mail,
@@ -125,8 +129,10 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   at submission and again before sending on), header text is kept as one
   line when a message is stored, IMAP quoted strings carry no line breaks
   and literals are written as bytes of exactly the announced length,
-  ActiveSync text carries no zero byte (which ends a WBXML string), and
-  iCalendar and vCard lines carry no control characters.
+  ActiveSync text carries no zero byte (which ends a WBXML string),
+  iCalendar and vCard lines carry no control characters, and PostgreSQL,
+  which has no zero byte in a text, gets a replacement character, so a mail
+  with one is stored and not turned away.
 - **S/MIME work.** What a signed or encrypted message makes the server
   compute is bounded, because its sender picks the certificates and key
   blocks in it: RSA keys over 16,384 bits or with a public exponent over
@@ -261,11 +267,17 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   is revoked.
 - **External tools.** `ffmpeg`, `pdftoppm`, `pdftotext`, `tesseract` and
   `heif-convert` read uploaded files in a box of their own (`sandbox.rs`,
-  Landlock): the file system is read-only, only the system's directories
-  and the one file being read are visible, not the data directory or the
-  configuration; TCP connections are refused on Linux 6.7 and later; CPU
-  time and output size are limited. On kernels without Landlock (before
-  5.13) they run unconfined, as before.
+  Landlock and seccomp): the file system is read-only, only the system's
+  directories, a few files of `/etc` and the one file being read are
+  visible, never the data directory, the configuration or the TLS key; what
+  they make goes to a directory of its own. They get no sockets, so neither
+  the network nor PostgreSQL, which lets the server's user in without a
+  password, and nothing of the server's environment but the search path,
+  language and the like. CPU time, memory (4 GB) and output size are
+  limited, and when the machine runs out of memory a tool is ended before
+  the server is. On kernels without Landlock (before 5.13) they see the
+  files the server's user sees; the rest holds there too. `tool_box.rs`
+  starts a program in the box and has it try all of this.
 - **Process.** Runs as a dedicated unprivileged `ondura` user under a hardened
   systemd unit; binds the low ports through `CAP_NET_BIND_SERVICE` rather than
   running as root. The unit also keeps it to internet and local sockets,

@@ -745,6 +745,8 @@ pub fn file(app: &Shared, user: &User, id: &str, query: &str) -> Response {
 pub async fn thumb(app: &Shared, user: &User, id: &str) -> Response {
     let Some((d, _)) = id.parse().ok().and_then(|id| open(app, user, id).ok()) else { return plain(StatusCode::NOT_FOUND) };
     let (src, dest) = (dms::file_path(app, d.owner_id, d.id), dms::thumb_path(app, d.id));
+    // Like the previews in Files: two at a time.
+    let _permit = if dest.exists() { None } else { crate::thumbs::limiter().acquire().await.ok() };
     let made = tokio::task::spawn_blocking(move || dms::extract::thumbnail(&src, &dest, &d.file_name, &d.content_type)).await.ok().flatten();
     let Some(data) = made.and_then(|p| std::fs::read(p).ok()) else { return plain(StatusCode::NOT_FOUND) };
     let mut r = data.into_response();

@@ -19,13 +19,16 @@ const OCR_PAGES: u32 = 30;
 /// A PDF with less text than this per page counts as a scan.
 const SCAN_CHARS_PER_PAGE: usize = 40;
 
+/// Most text taken from a tool.
+const MAX_ANSWER: u64 = 32 << 20;
+
 fn run(cmd: &mut Command, limit: Duration) -> Option<std::process::Output> {
     use std::io::Read;
     let mut child = cmd.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().ok()?;
-    let mut out = child.stdout.take()?;
+    let out = child.stdout.take()?;
     let reader = std::thread::spawn(move || {
         let mut buf = Vec::new();
-        let _ = out.read_to_end(&mut buf);
+        let _ = out.take(MAX_ANSWER).read_to_end(&mut buf);
         buf
     });
     let started = std::time::Instant::now();
@@ -147,18 +150,33 @@ pub fn text_of(path: &Path, name: &str, content_type: &str, ocr: bool, work: &Pa
 }
 
 /// A preview picture of a document's first page (PNG), made once and kept.
+/// What can't be made isn't tried again (`<id>.fail`): a document's file
+/// never changes.
 pub fn thumbnail(src: &Path, dest: &Path, name: &str, content_type: &str) -> Option<PathBuf> {
     if dest.exists() {
         return Some(dest.to_path_buf());
     }
+    let fail = dest.with_extension("fail");
+    if fail.exists() || (is_pdf(name, content_type) && !have_pdftoppm()) {
+        return None;
+    }
     let _ = std::fs::create_dir_all(dest.parent()?);
+    let made = make_thumbnail(src, dest, name, content_type);
+    if made.is_none() {
+        let _ = std::fs::write(fail, b"");
+    }
+    made
+}
+
+fn make_thumbnail(src: &Path, dest: &Path, name: &str, content_type: &str) -> Option<PathBuf> {
     if is_pdf(name, content_type) {
-        if !have_pdftoppm() {
-            return None;
-        }
-        let stem = dest.with_extension("");
-        let out = run(crate::sandbox::command("pdftoppm", &[src], &[dest.parent().unwrap_or(dest)]).args(["-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", "480"]).arg(src).arg(&stem), Duration::from_secs(60))?;
-        return (out.status.success() && dest.exists()).then(|| dest.to_path_buf());
+        // In a directory of its own: next to the picture are everyone's.
+        let dir = std::env::temp_dir().join(format!("ondura-page-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).ok()?;
+        let out = run(crate::sandbox::command("pdftoppm", &[src], &[&dir]).args(["-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", "480"]).arg(src).arg(dir.join("page")), Duration::from_secs(60));
+        let made = out.is_some_and(|o| o.status.success()) && std::fs::copy(dir.join("page.png"), dest).is_ok();
+        let _ = std::fs::remove_dir_all(&dir);
+        return made.then(|| dest.to_path_buf());
     }
     if is_image(name, content_type) {
         let img = image::open(src).ok()?;

@@ -95,7 +95,8 @@ The tile view shows a picture of the first page of a file:
   keep their icon.
 - The old binary formats doc, xls and ppt keep their icon.
 
-At most two previews are made at a time; files over 100 MB get none. Previews
+At most two previews are made at a time; files over 100 MB and pictures that
+would take more than 512 MB of memory to decode get none. Previews
 are cached under `<data_dir>/thumbs/<item>-<changed>.<png|jpg|svg>`; a new
 version of a file gets a new picture, a failed attempt is not repeated until
 the file changes, and the pictures go when the file is deleted for good.

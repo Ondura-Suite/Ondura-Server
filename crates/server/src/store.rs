@@ -4047,6 +4047,23 @@ pub(crate) fn test_store() -> (Store, User) {
     (s, u)
 }
 
+/// A zero byte in a text (a mail's subject or body, a file's text) is data
+/// like any other; PostgreSQL knows none in a text and would refuse the row.
+#[cfg(test)]
+#[test]
+fn text_with_zero_bytes_is_kept() {
+    let (s, u) = test_store();
+    let inbox = s.folder_by_role(u.id, "inbox").unwrap().unwrap();
+    let raw = b"From: =?utf-8?Q?A=00B?= <a@b.de>\r\nSubject: =?utf-8?Q?Pro=00jekt?=\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHal\0lo Welt\r\n";
+    let id = s.insert_mail(NewMail { user_id: u.id, folder_id: inbox.id, mime: raw, flags: 0, received: now(), writer: "smtp" }).unwrap();
+    let item = s.item(id).unwrap().unwrap();
+    assert!(item.subject.starts_with("Pro") && item.subject.ends_with("jekt"), "{:?}", item.subject);
+    assert_eq!(s.mime(id).unwrap().as_deref(), Some(&raw[..]), "the message itself stays as it came");
+    let doc = s.dms_add(u.id, u.id, "a.txt", "text/plain", 3, "00", "upload").unwrap();
+    s.dms_set_text(doc, "eins\0zwei", "ready").unwrap();
+    assert!(s.dms_pending(10).unwrap().is_empty());
+}
+
 /// Run the full store smoke test against a real PostgreSQL server when the
 /// `ONDURA_TEST_PG` environment variable holds a libpq connection string, e.g.
 /// `host=/var/run/postgresql user=ondura dbname=ondura`. The test resets the

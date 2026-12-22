@@ -335,6 +335,33 @@ pub fn held<R>(what: &str, work: impl FnOnce() -> R) -> Option<R> {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(work)).map_err(|p| warn!("{what} broke off: {}", panic_text(p))).ok()
 }
 
+/// Work on a file from outside that could end the whole program: no memory
+/// left, a stack too deep. After the third time it isn't tried again, or
+/// the server would end soon after every start. The tries are counted in a
+/// small file, which is gone once the work came to an end.
+pub struct Tries(std::path::PathBuf);
+
+impl Tries {
+    /// `None`: it ended the program too often, the file counts as unreadable.
+    pub fn start(data_dir: &std::path::Path, what: &str) -> Option<Tries> {
+        let dir = data_dir.join("tries");
+        let this = Tries(dir.join(what));
+        let before = std::fs::read(&this.0).map_or(0, |b| b.len());
+        if before >= 3 {
+            warn!("{what} broke the server off {before} times and is left out");
+            return None;
+        }
+        let _ = std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&this.0, vec![b'x'; before + 1]));
+        Some(this)
+    }
+}
+
+impl Drop for Tries {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+
 /// Why a task ended before its time.
 pub fn failure(e: tokio::task::JoinError) -> String {
     match e.try_into_panic() {

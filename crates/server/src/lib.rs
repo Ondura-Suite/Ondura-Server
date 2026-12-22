@@ -464,6 +464,7 @@ pub fn run() -> Result<()> {
         return Ok(());
     }
     let cfg = Config::load(&cli.config)?;
+    sandbox::keep_out([Some(cli.config.clone()), Some(cfg.data_dir.clone()), Some(cfg.cloud.files_dir(&cfg.data_dir)), cfg.tls.key.clone()].into_iter().flatten().collect());
     model::set_default_tz(cfg.time_zone.parse().map_err(|_| anyhow!("invalid time zone"))?);
     model::set_public_host(&cfg.hostname);
 

@@ -903,11 +903,20 @@ fn poppler_slots() -> &'static tokio::sync::Semaphore {
     S.get_or_init(|| tokio::sync::Semaphore::new(3))
 }
 
+/// What a tool writes out: the words of one page, never more than this.
+const MAX_ANSWER: u64 = 32 << 20;
+
 async fn run_tool(cmd: &mut tokio::process::Command) -> Option<Vec<u8>> {
+    use tokio::io::AsyncReadExt;
     let _slot = poppler_slots().acquire().await.ok()?;
-    cmd.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).kill_on_drop(true);
-    let out = tokio::time::timeout(std::time::Duration::from_secs(30), cmd.output()).await.ok()?.ok()?;
-    out.status.success().then_some(out.stdout)
+    let mut child = cmd.stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).kill_on_drop(true).spawn().ok()?;
+    let out = child.stdout.take()?;
+    let work = async {
+        let mut answer = Vec::new();
+        out.take(MAX_ANSWER).read_to_end(&mut answer).await.ok()?;
+        child.wait().await.ok()?.success().then_some(answer)
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(30), work).await.ok()?
 }
 
 fn cached(bytes: Vec<u8>, ct: &'static str) -> axum::response::Response {
@@ -934,18 +943,17 @@ pub async fn pdf_page(app: &Shared, who: &Who<'_>, query: &str) -> axum::respons
     }
     let Some(view) = pdf_view(app, doc, src.as_deref()).await else { return nf() };
     let n = (page + 1).to_string();
-    // pdftoppm adds ".png" to the name it is given.
-    let root = cache.with_file_name(format!("{doc}-r{}", uuid::Uuid::new_v4().simple()));
-    let made = root.with_extension("png");
-    let ok = run_tool(tokio::process::Command::from(crate::sandbox::command("pdftoppm", &[&view], &[root.parent().unwrap_or(&root)])).args(["-png", "-f", &n, "-l", &n, "-singlefile", "-scale-to-x", &w.to_string(), "-scale-to-y", "-1"]).arg(&view).arg(&root)).await.is_some();
-    let png = std::fs::read(&made).ok().filter(|p| ok && p.starts_with(b"\x89PNG"));
-    let Some(png) = png else {
-        let _ = std::fs::remove_file(&made);
+    // In a directory of its own: next to the picture are everyone's documents.
+    let dir = std::env::temp_dir().join(format!("ondura-page-{}", uuid::Uuid::new_v4().simple()));
+    if std::fs::create_dir_all(&dir).is_err() {
         return nf();
-    };
-    if std::fs::rename(&made, &cache).is_err() {
-        let _ = std::fs::remove_file(&made);
     }
+    // pdftoppm adds ".png" to the name it is given.
+    let ok = run_tool(tokio::process::Command::from(crate::sandbox::command("pdftoppm", &[&view], &[&dir])).args(["-png", "-f", &n, "-l", &n, "-singlefile", "-scale-to-x", &w.to_string(), "-scale-to-y", "-1"]).arg(&view).arg(dir.join("page"))).await.is_some();
+    let png = std::fs::read(dir.join("page.png")).ok().filter(|p| ok && p.starts_with(b"\x89PNG"));
+    let _ = std::fs::remove_dir_all(&dir);
+    let Some(png) = png else { return nf() };
+    let _ = std::fs::write(&cache, &png);
     cached(png, "image/png")
 }
 

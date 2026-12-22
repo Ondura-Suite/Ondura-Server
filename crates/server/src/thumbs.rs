@@ -23,6 +23,7 @@ use tokio::sync::Semaphore;
 
 use crate::app::Shared;
 use crate::cloud::Item;
+use crate::services::Tries;
 
 /// Width of the longer side of a preview, in pixels.
 const SIZE: u32 = 480;
@@ -66,7 +67,7 @@ pub fn supported(_app: &Shared, s: Source) -> bool {
 
 const CACHE_EXT: [(&str, &str); 3] = [("png", "image/png"), ("jpg", "image/jpeg"), ("svg", "image/svg+xml")];
 
-fn limiter() -> &'static Semaphore {
+pub(crate) fn limiter() -> &'static Semaphore {
     static S: OnceLock<Semaphore> = OnceLock::new();
     S.get_or_init(|| Semaphore::new(2))
 }
@@ -97,6 +98,10 @@ pub async fn thumbnail(app: &Shared, it: &Item, source_file: &Path) -> Option<(P
         return Some(hit);
     }
     std::fs::create_dir_all(&dir).ok()?;
+    let Some(_tries) = Tries::start(&app.cfg.data_dir, &format!("preview-{}-{}", it.id, it.updated)) else {
+        let _ = std::fs::write(&fail, b"");
+        return None;
+    };
     let png = dir.join(format!("{}-{}.png", it.id, it.updated));
     let mut ok = false;
     if kind == Source::Pdf {
@@ -224,6 +229,10 @@ pub async fn image_preview(app: &Shared, it: &Item, source_file: &Path, want: u3
         return Some(hit);
     }
     std::fs::create_dir_all(&dir).ok()?;
+    let Some(_tries) = Tries::start(&app.cfg.data_dir, &format!("preview-{base}")) else {
+        let _ = std::fs::write(&fail, b"");
+        return None;
+    };
     // HEIF and videos are first turned into a full-size picture by the
     // outside program, in a private temporary directory.
     let tmp = std::env::temp_dir().join(format!("ondura-thumb-{}-{}", it.id, uuid::Uuid::new_v4().simple()));
@@ -279,7 +288,8 @@ async fn video_frame(src: &Path, tmp: &Path) -> Option<PathBuf> {
         let mut c = Command::from(crate::sandbox::command("ffmpeg", &[src], &[tmp]));
         // Local files only: a file that is really a playlist or a stream
         // description must not make ffmpeg open network addresses.
-        c.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-protocol_whitelist", "file", "-ss", at, "-i"])
+        // For one frame two threads do; each has pictures of its own in memory.
+        c.args(["-nostdin", "-hide_banner", "-loglevel", "error", "-y", "-protocol_whitelist", "file", "-threads", "2", "-ss", at, "-i"])
             .arg(src)
             .args(["-frames:v", "1", "-vf", "scale='min(1024,iw)':-2", "-q:v", "3", "-f", "image2"])
             .arg(&out);
@@ -295,10 +305,13 @@ async fn video_frame(src: &Path, tmp: &Path) -> Option<PathBuf> {
 fn scale_image(src: &Path, size: u32) -> Option<(Vec<u8>, bool)> {
     use image::ImageDecoder as _;
     let mut decoder = image::ImageReader::open(src).ok()?.with_guessed_format().ok()?.into_decoder().ok()?;
+    // Decoding sets aside what the picture says it takes, however few bytes
+    // it has: at most half a gigabyte.
+    image::Limits::default().reserve(decoder.total_bytes()).ok()?;
     let orientation = decoder.orientation().unwrap_or(image::metadata::Orientation::NoTransforms);
-    let mut img = image::DynamicImage::from_decoder(decoder).ok()?;
-    img.apply_orientation(orientation);
-    let small = if img.width() > size || img.height() > size { img.thumbnail(size, size) } else { img };
+    let img = image::DynamicImage::from_decoder(decoder).ok()?;
+    let mut small = if img.width() > size || img.height() > size { img.thumbnail(size, size) } else { img };
+    small.apply_orientation(orientation);
     let mut out = std::io::Cursor::new(Vec::new());
     if small.color().has_alpha() {
         small.write_to(&mut out, image::ImageFormat::Png).ok()?;
@@ -347,6 +360,43 @@ async fn render_pdf(it: &Item, source_file: &Path, png: &Path) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A picture says in a few bytes how large it is. What it takes to
+    /// decode it is looked at first: memory that can't be had ends the
+    /// server, not only the preview.
+    #[test]
+    fn huge_pictures_have_no_preview() {
+        let crc = |b: &[u8]| {
+            let mut c = !0u32;
+            for x in b {
+                c ^= u32::from(*x);
+                for _ in 0..8 {
+                    c = if c & 1 == 1 { (c >> 1) ^ 0xedb8_8320 } else { c >> 1 };
+                }
+            }
+            !c
+        };
+        let chunk = |kind: &[u8], data: &[u8]| {
+            let body = [kind, data].concat();
+            [&(data.len() as u32).to_be_bytes()[..], &body, &crc(&body).to_be_bytes()].concat()
+        };
+        let png = |side: u32| {
+            let head = [&side.to_be_bytes()[..], &side.to_be_bytes(), &[16, 6, 0, 0, 0]].concat();
+            [b"\x89PNG\r\n\x1a\n".to_vec(), chunk(b"IHDR", &head), chunk(b"IDAT", &[0x78, 0x9c, 3, 0, 0, 0, 0, 1]), chunk(b"IEND", b"")].concat()
+        };
+        let gif = b"GIF89a\xff\xff\xff\xff\x80\0\0\0\0\0\xff\xff\xff,\0\0\0\0\xff\xff\xff\xff\0\x02\x02L\x01\0;".to_vec();
+        let bmp = [&b"BM\x36\0\0\0\0\0\0\0\x36\0\0\0\x28\0\0\0"[..], &60_000i32.to_le_bytes(), &60_000i32.to_le_bytes(), &[1, 0, 32, 0], &[0; 24]].concat();
+        let dir = std::env::temp_dir().join(format!("ondura-huge-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for (name, data) in [("a.png", png(200_000)), ("b.png", png(20_000)), ("c.gif", gif), ("d.bmp", bmp)] {
+            let p = dir.join(name);
+            std::fs::write(&p, data).unwrap();
+            let limit = image::ImageReader::open(&p).unwrap().with_guessed_format().unwrap().into_decoder().map(|d| image::ImageDecoder::total_bytes(&d));
+            assert!(limit.is_ok_and(|n| n > 1 << 30), "{name} says how large it is");
+            assert!(scale_image(&p, 256).is_none(), "{name}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn preview_kinds() {
