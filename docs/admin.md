@@ -418,7 +418,7 @@ There are three kinds of mailbox:
 | `shared` | A team address (info@, support@): no own login, opened by users with *full access*. |
 | `room` | A meeting room or resource: no login, books itself – it accepts invitations when free and declines conflicts. |
 
-Further addresses go to the same mailbox as **aliases**; `@example.com` as alias catches every address of the domain that does not exist. Plus addressing (`name+anything@example.com`) always works. One address is the **primary** address — the default sender address and the one shown as the mailbox name. In the mailbox's *E-mail addresses* tab, the ★ next to an alias makes it the primary address; the former primary becomes an alias, so mail to it still arrives and the user can still sign in with either address. Apps signed in with an app password keep working even after the old address is removed (an app password names its account; the address given with it only has to agree while it still exists), and the Ondura client takes over the new primary address at its next start.
+Further addresses go to the same mailbox as **aliases**; `@example.com` as alias catches every address of the domain that does not exist. Plus addressing (`name+anything@example.com`) always works. One address is the **primary** address — the default sender address and the one shown as the mailbox name. In the mailbox's *E-mail addresses* tab, the ★ next to an alias makes it the primary address; the former primary becomes an alias, so mail to it still arrives and the user can still sign in with either address. Only these addresses sign in (also through single sign-on): a plus address or an address that only a catch-all takes mail for does not open the mailbox. Apps signed in with an app password keep working even after the old address is removed (an app password names its account; the address given with it only has to agree while it still exists), and the Ondura client takes over the new primary address at its next start.
 
 **Permissions**: *full access* lets a user open a shared or another person's mailbox (Ondura Mail and other EWS clients open it by its address; the web app lists it under *Mailboxes* in the mail folder list). *Send as* lets them send with that address. *Send on behalf* lets them send with the mailbox as From while the message names them as Sender, so recipients see "X on behalf of Y"; the server sets the Sender header itself (one set by a client is removed). It works from the web app, SMTP clients and Outlook. With full access but no send-as, the web app opens the mailbox for reading and organising and says that sending from it needs send-as.
 
@@ -671,6 +671,8 @@ there are refused for 15 minutes (`429` with `Retry-After: 900` over HTTP,
 `NO [UNAVAILABLE]` in IMAP, `454 4.7.0` in SMTP, `-ERR [SYS/TEMP]` in POP3 —
 answers that mail apps take as temporary, so they don't ask for the password
 again; audited as `login.locked`; the server log says when a lock starts).
+All names of one account (its addresses, the part before the `@` alone,
+`DOMAIN\name`) share one count.
 The limit on all sign-ins from one address doesn't apply to private,
 loopback and carrier-grade NAT addresses, since a router, NAT or proxy in
 front of the server makes everybody come from such an address. App passwords are
@@ -781,7 +783,14 @@ client in `ldap.rs`):
   with the password given (empty passwords are refused before they reach
   the directory, where they would count as anonymous); the password stored
   here isn't used. App passwords, passkeys and single sign-on work as
-  before. If the directory can't be reached, those sign-ins fail.
+  before. If the directory can't be reached, those sign-ins fail. Where the
+  web app asks for the account password (two-step sign-in, passkeys), the
+  directory checks it too; it can only be changed there.
+- **One address, two entries**: the account stays with the entry it was
+  linked to first. Another entry with the same `mail` is skipped (counted
+  as skipped, with a line in the server log) as long as the first one
+  exists; otherwise whoever may edit one entry could take over someone
+  else's account.
 
 Each run is in the audit log (`ldap.sync` with the counts; created and
 switched-off accounts as `mailbox.*` with `ldap` as the actor) and shown in
@@ -837,8 +846,11 @@ provider (Keycloak, Authentik, Entra ID, Google and the like): issuer URL
 server, never shown again; empty keeps it), the name on the button, and the
 redirect URI to register at the provider (`https://<host>/mail/api/oidc/callback`).
 The provider may be on the local network. People whose verified e-mail
-address belongs to an account here are signed in; no accounts are created,
-and mail apps keep using passwords or app passwords. Changes are audited
+address belongs to an account here (its primary address or an alias) are
+signed in; no accounts are created,
+and mail apps keep using passwords or app passwords. An address the provider
+marks as not verified (`email_verified`, or `xms_edov` from Entra ID) is
+refused. Changes are audited
 without the secret. See [webmail.md](webmail.md).
 
 **SAML 2.0 sign-in** (its own card) does the same for providers that speak
@@ -856,7 +868,9 @@ canonicalisation, RSA with SHA-256/384/512 or ECDSA; SHA-1 is refused, so
 set an older provider's signature algorithm to SHA-256), and only what it
 covers is used; the status, destination, the request it answers, audience,
 time limits (three minutes of clock skew), bearer confirmation and that the
-assertion is used only once. Encrypted assertions and sign-ins started at
+assertion is used only once. Where only the assertion is signed, its
+`SubjectConfirmationData` has to name the request (`InResponseTo`), as the
+usual providers do. Encrypted assertions and sign-ins started at
 the provider aren't accepted. The attempt's cookie needs HTTPS
 (`SameSite=None; Secure`, so it comes along with the provider's post).
 
@@ -1007,8 +1021,9 @@ only read are marked *Read only* and have no buttons that change anything.
 The server checks every request itself, so the page is no way around a role.
 Only organization admins manage roles and give or take organization admin
 rights, and only they change the accounts of admins (organization admins and
-role members), so a delegated admin can't take over a more powerful account by
-resetting its password. Held items of a mailbox on litigation hold are
+role members) and their aliases, so a delegated admin can't take over a more
+powerful account by resetting its password or by taking over one of its
+addresses. Held items of a mailbox on litigation hold are
 mail: listing and downloading them takes the right to *change* that mailbox,
 reading mailboxes is not enough. Changes to roles are audited (`admin-role.create`,
 `.update`, `.delete`). Taking a role away ends the member's Admin Center
@@ -1168,7 +1183,7 @@ The *Audit log* page records who did what and when:
 | Actions | What |
 | --- | --- |
 | `admin.login`, `webmail.login` | Sign-ins to the Admin Center and the web app (with the address they came from). |
-| `login.failed`, `login.locked` | Wrong passwords and sign-ins refused because of too many failures (the typed address, which app, and the address they came from). |
+| `login.failed`, `login.locked` | Wrong passwords and sign-ins refused because of too many failures (the typed address, which app, and the address they came from), from the web app, the Admin Center, mail programs, phones and the Ondura and Nextcloud apps. An app repeats a refused sign-in all the time, so the same one is written every ten minutes at most; on the mail ports only names of accounts are recorded, and one public address causes at most 100 entries in ten minutes. |
 | `mailbox.*`, `alias.*`, `domain.*`, `permission.*`, `device.*`, `transport-rule.*`, `settings.change`, … | Changes made in the Admin Center. |
 | `2fa.*`, `app-password.*`, `passkey.*` | Two-step sign-in turned on or off, app passwords created, passkeys added or removed. |
 | `smime.import`, `smime.delete` | S/MIME certificates imported or removed by their owner. |

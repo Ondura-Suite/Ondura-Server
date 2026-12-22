@@ -425,7 +425,15 @@ fn may_mailbox(store: &crate::store::Store, access: &Access, need: Level, u: &Us
 }
 
 fn is_any_admin(store: &crate::store::Store, u: &User) -> bool {
-    u.is_admin || !store.admin_roles_of(u.id).unwrap_or_default().is_empty()
+    u.is_admin || store.admin_roles_of(u.id).map_or(true, |r| !r.is_empty())
+}
+
+/// Whether the admin may take `address` away from the account that has it as
+/// an alias now. An administrator's addresses are for organization admins
+/// only, like the account itself: whoever gets one gets the mail sent there
+/// (a reset link, say) and may sign in with it.
+fn may_take_alias(store: &crate::store::Store, access: &Access, address: &str) -> Result<bool, (StatusCode, String)> {
+    Ok(access.org || store.alias_owner(address).map_err(internal)?.is_none_or(|u| !is_any_admin(store, &u)))
 }
 
 /// Whether `domain` is in `scope` (`None`: everything).
@@ -971,7 +979,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         ("POST", ["aliases"]) => {
             let req: AliasBody = parse(body)?;
             let u = store.user(req.mailbox_id).map_err(internal)?.ok_or_else(not_found)?;
-            if !may("aliases", &req.address) || !may_mailbox(store, access, Level::Edit, &u) {
+            if !may("aliases", &req.address) || !may_mailbox(store, access, Level::Edit, &u) || !may_take_alias(store, access, &req.address)? {
                 return Err(forbidden());
             }
             store.add_alias(&req.address, req.mailbox_id).map_err(|e| bad(e.to_string()))?;
@@ -980,7 +988,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         }
         ("DELETE", ["aliases", address]) => {
             let address = urldecode(address);
-            if !may("aliases", &address) {
+            if !may("aliases", &address) || !may_take_alias(store, access, &address)? {
                 return Err(forbidden());
             }
             store.remove_alias(&address).map_err(internal)?;
@@ -1860,20 +1868,7 @@ fn check_device_owner(store: &crate::store::Store, access: &Access, user_id: i64
 }
 
 pub(crate) fn urldecode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = Vec::with_capacity(b.len());
-    let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%' && i + 3 <= b.len()
-            && let Ok(v) = u8::from_str_radix(std::str::from_utf8(&b[i + 1..(i + 3).min(b.len())]).unwrap_or("zz"), 16) {
-                out.push(v);
-                i += 3;
-                continue;
-            }
-        out.push(b[i]);
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
+    crate::http::percent_decode(s, false)
 }
 
 #[cfg(test)]
@@ -1944,6 +1939,42 @@ mod tests {
         // Someone who is no administrator is left alone.
         let anna = app.store.create_user("anna@example.com", "Anna", "pw-anna", "user").unwrap();
         assert!(!app.store.must_set_up_two_step(anna.id));
+    }
+
+    #[tokio::test]
+    async fn limited_admins_leave_the_addresses_of_admins_alone() {
+        let (app, niklas) = crate::app::App::test();
+        let s = &app.store;
+        s.update_user(niklas.id, None, None, Some(true), None).unwrap();
+        s.add_alias("chef@example.com", niklas.id).unwrap();
+        s.add_alias("@example.com", niklas.id).unwrap();
+        let anna = s.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        s.add_alias("info@example.com", anna.id).unwrap();
+        s.create_user("ben@example.com", "Ben", "pw-ben", "user").unwrap();
+        let permissions = [("mailboxes".to_string(), "edit".to_string()), ("aliases".into(), "edit".into())].into();
+        s.save_admin_role(roles::Role { name: "Helpdesk".into(), permissions, members: vec!["ben@example.com".into()], ..Default::default() }).unwrap();
+        let (st, _, cookie) = sign_in(&app, "ben@example.com", "pw-ben").await;
+        assert_eq!(st, StatusCode::OK);
+        let helpdesk = cookie.as_deref();
+        // Neither to another mailbox nor away.
+        for address in ["chef@example.com", "Chef@Example.com ", "@example.com"] {
+            let (st, _, _) = req(&app, "POST", "/admin/api/aliases", helpdesk, json!({ "address": address, "mailboxId": anna.id })).await;
+            assert_eq!(st, StatusCode::FORBIDDEN, "{address}");
+            let (st, _, _) = req(&app, "DELETE", &format!("/admin/api/aliases/{}", address.trim().replace('@', "%40")), helpdesk, Value::Null).await;
+            assert_eq!(st, StatusCode::FORBIDDEN, "{address}");
+        }
+        assert_eq!(s.aliases_of(niklas.id).unwrap(), ["@example.com", "chef@example.com"]);
+        // Those of other people as before.
+        let carla = s.create_user("carla@example.com", "Carla", "pw", "user").unwrap();
+        let (st, _, _) = req(&app, "POST", "/admin/api/aliases", helpdesk, json!({ "address": "info@example.com", "mailboxId": carla.id })).await;
+        assert_eq!(st, StatusCode::OK);
+        let (st, _, _) = req(&app, "DELETE", "/admin/api/aliases/info%40example.com", helpdesk, Value::Null).await;
+        assert_eq!(st, StatusCode::OK);
+        // An organization admin may.
+        let (_, _, cookie) = sign_in(&app, "niklas@example.com", "secret").await;
+        let (st, _, _) = req(&app, "POST", "/admin/api/aliases", cookie.as_deref(), json!({ "address": "chef@example.com", "mailboxId": carla.id })).await;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(s.aliases_of(carla.id).unwrap(), ["chef@example.com"]);
     }
 
     #[tokio::test]
