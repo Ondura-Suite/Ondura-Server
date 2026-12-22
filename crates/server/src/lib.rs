@@ -84,6 +84,7 @@ pub mod odf;
 pub mod odswrite;
 pub mod odtwrite;
 pub mod odpwrite;
+pub mod officejob;
 pub mod officeprev;
 pub mod oidc;
 pub mod saml;
@@ -437,10 +438,14 @@ fn log_lines(filter: tracing_subscriber::EnvFilter) {
 }
 
 pub fn run() -> Result<()> {
-    // Started by the server itself to run an external tool boxed in.
+    // Started by the server itself to run an external tool boxed in, or for
+    // a job on an uploaded file.
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
     if args.get(1).is_some_and(|a| a == sandbox::LAUNCHER) {
         return Err(sandbox::launch(&args[2..]));
+    }
+    if args.get(1).is_some_and(|a| a == officejob::WORKER) {
+        return officejob::worker();
     }
     let cli = Cli::parse();
     let filter = tracing_subscriber::EnvFilter::try_from_env("ONDURA_LOG").unwrap_or_else(|_| "info".into());

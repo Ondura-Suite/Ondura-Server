@@ -2,6 +2,10 @@
 //! (checked with their country's length and the ISO 7064 mod-97 check) and
 //! payment card numbers (known issuer prefixes and the Luhn check).
 
+use std::time::{Duration, Instant};
+
+use crate::zipread::{Archive, Budget};
+
 /// IBAN lengths by country (ISO 13616 registry).
 const IBAN_LENGTHS: &[(&str, usize)] = &[
     ("AD", 24), ("AE", 23), ("AL", 28), ("AT", 20), ("AZ", 28), ("BA", 20), ("BE", 16), ("BG", 22), ("BH", 22), ("BR", 29),
@@ -155,6 +159,28 @@ pub fn count(text: &str, kinds: &[String]) -> usize {
 const MAX_ATTACHMENT: usize = 25 * 1024 * 1024;
 /// Text taken from all attachments of a message.
 const MAX_TEXT: usize = 8 * 1024 * 1024;
+/// Bytes that the archives of a message, or one file, are unpacked to.
+const MAX_UNPACKED: usize = 256 * 1024 * 1024;
+/// After this no further file of a message is looked into.
+const MAX_TIME: Duration = Duration::from_secs(60);
+
+/// What reading the attachments of one message may take. An archive can hold
+/// a thousand times its size, and hundreds of files that take seconds each,
+/// while the message waits.
+struct Effort {
+    unpack: Budget,
+    until: Instant,
+}
+
+impl Effort {
+    fn new() -> Effort {
+        Effort { unpack: Budget::new(MAX_UNPACKED), until: Instant::now() + MAX_TIME }
+    }
+
+    fn over(&self) -> bool {
+        Instant::now() > self.until
+    }
+}
 
 /// The text of an XML part: text in runs (`t`, `r`, `span`, …) joins up,
 /// other elements are separated by a space.
@@ -202,8 +228,8 @@ fn xml_text(xml: &str) -> String {
 }
 
 /// Text of an Office or OpenDocument file (all pages, sheets and slides).
-fn office_text(data: &[u8]) -> Option<String> {
-    let zip = crate::zipread::Archive::open(data).ok()?;
+fn office_text(data: &[u8], effort: &Effort) -> Option<String> {
+    let zip = Archive::open_within(data, effort.unpack.clone()).ok()?;
     let names: Vec<String> = zip
         .names()
         .filter(|n| {
@@ -267,7 +293,11 @@ fn pdf_text(data: &[u8]) -> Option<String> {
 
 /// The text of one attachment, when its kind can be read.
 pub fn attachment_text(name: &str, content_type: &str, data: &[u8]) -> Option<String> {
-    if data.len() > MAX_ATTACHMENT {
+    text_within(name, content_type, data, &Effort::new())
+}
+
+fn text_within(name: &str, content_type: &str, data: &[u8], effort: &Effort) -> Option<String> {
+    if data.len() > MAX_ATTACHMENT || effort.over() {
         return None;
     }
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
@@ -276,10 +306,10 @@ pub fn attachment_text(name: &str, content_type: &str, data: &[u8]) -> Option<St
         return pdf_text(data);
     }
     if matches!(ext.as_str(), "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp" | "docm" | "xlsm") {
-        return office_text(data);
+        return office_text(data, effort);
     }
     if ext == "zip" || ct == "application/zip" || ct == "application/x-zip-compressed" {
-        return zip_text(data, 0);
+        return zip_text(data, 0, effort);
     }
     if ext == "rtf" {
         return Some(crate::officeprev::rtf_paragraphs(data).into_iter().map(|(t, _)| t).collect::<Vec<_>>().join("\n"));
@@ -296,8 +326,8 @@ pub fn attachment_text(name: &str, content_type: &str, data: &[u8]) -> Option<St
 /// The text of the files inside a ZIP archive (and of archives in it, one
 /// level deep): at most 200 files and `MAX_TEXT` of text; encrypted or
 /// broken entries are skipped.
-fn zip_text(data: &[u8], depth: usize) -> Option<String> {
-    let zip = crate::zipread::Archive::open(data).ok()?;
+fn zip_text(data: &[u8], depth: usize, effort: &Effort) -> Option<String> {
+    let zip = Archive::open_within(data, effort.unpack.clone()).ok()?;
     let names: Vec<String> = zip.names().filter(|n| !n.ends_with('/')).take(200).map(str::to_string).collect();
     let mut out = String::new();
     // The names of the files count too (a file called "passwords.txt").
@@ -312,9 +342,9 @@ fn zip_text(data: &[u8], depth: usize) -> Option<String> {
         let Ok(Some(inner)) = zip.read(n) else { continue };
         let ext = n.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
         let t = if ext == "zip" {
-            if depth > 0 { None } else { zip_text(&inner, depth + 1) }
+            if depth > 0 { None } else { zip_text(&inner, depth + 1, effort) }
         } else {
-            attachment_text(n, "", &inner)
+            text_within(n, "", &inner, effort)
         };
         if let Some(t) = t {
             out.push_str(&t);
@@ -326,10 +356,11 @@ fn zip_text(data: &[u8], depth: usize) -> Option<String> {
 
 /// The text of all readable attachments of a message.
 pub fn attachments_text(raw: &[u8]) -> String {
+    let effort = Effort::new();
     let mut out = String::new();
     for a in crate::mime::attachments(raw).iter().filter(|a| !a.inline).take(50) {
         if let Some((info, data)) = crate::mime::attachment_data(raw, a.index)
-            && let Some(t) = attachment_text(&info.name, &info.content_type, &data)
+            && let Some(t) = text_within(&info.name, &info.content_type, &data, &effort)
         {
             out.push_str(&t);
             out.push('\n');
@@ -396,5 +427,20 @@ mod tests {
         // A message with a text attachment.
         let raw = b"From: a@x.de\r\nSubject: Liste\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nAnbei.\r\n--b\r\nContent-Type: text/csv; name=k.csv\r\nContent-Disposition: attachment; filename=k.csv\r\n\r\nMax;4111111111111111\r\n--b--\r\n";
         assert_eq!(cards(&attachments_text(raw)).len(), 1);
+    }
+
+    #[test]
+    fn archives_in_archives_have_an_end() {
+        use crate::zipread::{write, OutEntry};
+        // Eight megabytes of nothing, once and then in many copies.
+        let xml = format!("<a{}/>", " ".repeat(8 << 20));
+        let doc = write(&[OutEntry::new("word/document.xml", xml.as_bytes())]);
+        let docs: Vec<_> = (0..100).map(|i| OutEntry::new(&format!("{i}.docx"), &doc)).collect();
+        let effort = Effort::new();
+        text_within("a.zip", "", &write(&docs), &effort);
+        assert!(effort.unpack.left() < 8 << 20);
+        // Nothing is begun after the time is over.
+        let late = Effort { until: Instant::now() - Duration::from_secs(1), ..Effort::new() };
+        assert_eq!(text_within("a.txt", "", b"Hallo", &late), None);
     }
 }

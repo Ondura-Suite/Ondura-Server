@@ -1,10 +1,12 @@
-//! What a tool started with `ondura-server run-tool` can reach. The tool here
-//! is this test program itself, started again as [`probe`].
+//! What a tool started with `ondura-server run-tool` can reach, and what a
+//! job on an uploaded file (`ondura-server office-job`) can. The tool here is
+//! this test program itself, started again as [`probe`].
 #![cfg(all(target_os = "linux", any(target_arch = "x86_64", target_arch = "aarch64")))]
 
+use std::io::Write;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// Looks around in the box and prints what it can do.
 #[test]
@@ -116,4 +118,57 @@ fn a_pdf_gets_its_picture_and_text() {
     let _ = std::fs::remove_dir_all(&dir);
     assert!(picture.starts_with(b"\x89PNG"), "{drawn:?}");
     assert!(String::from_utf8_lossy(&text.stdout).contains("Hallo Vorschau"), "{text:?}");
+}
+
+/// Shuts itself in as a job does, then looks around.
+#[test]
+fn shut_in_probe() {
+    let Some(file) = std::env::var_os("ONDURA_PROBE_FILE") else { return };
+    ondura_server::sandbox::shut_in();
+    let can = |what: &str, ok: bool| println!("\n{what}: {ok}");
+    can("reads", std::fs::read(&file).is_ok());
+    can("lists", std::fs::read_dir("/usr").is_ok());
+    can("writes", std::fs::write(Path::new(&file).with_extension("new"), "x").is_ok());
+    can("starts programs", Command::new("/bin/true").status().is_ok());
+    can("sends", std::net::UdpSocket::bind("127.0.0.1:0").is_ok());
+    can("takes three gigabytes", Vec::<u8>::new().try_reserve_exact(3 << 30).is_ok());
+    can("still works", vec![1u8; 1 << 20].iter().map(|b| *b as usize).sum::<usize>() == 1 << 20);
+}
+
+#[test]
+fn a_job_has_only_what_it_was_handed() {
+    let file = std::env::temp_dir().join(format!("ondura-job-{}.txt", std::process::id()));
+    std::fs::write(&file, "x").unwrap();
+    let out = Command::new(std::env::current_exe().unwrap()).args(["--exact", "shut_in_probe", "--nocapture", "--test-threads", "1"]).env("ONDURA_PROBE_FILE", &file).output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let written = std::fs::remove_file(file.with_extension("new")).is_ok();
+    let _ = std::fs::remove_file(&file);
+    let can = |what: &str| text.lines().find_map(|l| l.strip_prefix(what)?.strip_prefix(": ")).unwrap_or_else(|| panic!("{what}? {text}")) == "true";
+    assert!(can("still works"));
+    assert!(!can("sends") && !can("takes three gigabytes"), "{text}");
+    if landlock() > 0 {
+        assert!(!can("reads") && !can("lists") && !can("writes") && !can("starts programs") && !written, "{text}");
+    }
+}
+
+/// A head and files as `officejob` sends them.
+fn message(parts: &[&[u8]]) -> Vec<u8> {
+    parts.iter().flat_map(|p| [&(p.len() as u64).to_le_bytes()[..], p].concat()).collect()
+}
+
+fn job(input: &[u8]) -> std::process::Output {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_ondura-server")).arg("office-job").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn a_job_answers() {
+    let out = job(&message(&[br#"{"open":{"format":"csv","stem":"Liste"}}"#, b"a;b\r\n1;2\r\n"]));
+    assert!(out.status.success(), "{out:?}");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains(r#"{"done":null}"#) && text.contains("Liste") && text.contains("B2\t2"), "{text}");
+    let out = job(&message(&[br#"{"open":{"format":"docx","stem":"Brief"}}"#, b"not a document"]));
+    assert!(out.status.success() && String::from_utf8_lossy(&out.stdout).contains(r#"{"refused":{"broken":"#), "{out:?}");
+    assert!(!job(b"").status.success());
 }

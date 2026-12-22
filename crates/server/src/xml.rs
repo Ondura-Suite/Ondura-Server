@@ -15,6 +15,38 @@ pub struct Node {
 /// Elements inside each other: far more than any request or document has.
 pub(crate) const MAX_DEPTH: usize = 200;
 
+/// Elements and attributes of a request, which has a few thousand.
+const MAX_REQUEST: usize = 1_000_000;
+/// Elements and attributes of one part of an Office file: a sheet with a
+/// million cells.
+pub(crate) const MAX_DOCUMENT: usize = 5_000_000;
+/// Attributes of one element.
+const MAX_ATTRS: usize = 1000;
+
+/// Counts what a document consists of. An element takes four characters and
+/// becomes a hundred bytes and more in memory, so that thirty megabytes of
+/// them (thirty kilobytes, packed) would fill gigabytes.
+pub(crate) struct Room(pub usize);
+
+impl Room {
+    /// Room for an element with so many attributes.
+    pub fn take(&mut self, attrs: usize) -> Result<(), String> {
+        if attrs > MAX_ATTRS {
+            return Err("XML element with too many attributes".into());
+        }
+        self.0 = self.0.checked_sub(1 + attrs).ok_or("XML with too many elements")?;
+        Ok(())
+    }
+}
+
+/// The attributes of an element. Not checked for doubles, which would take
+/// the square of their number; the first of a name counts.
+pub(crate) fn attributes<'a>(e: &'a quick_xml::events::BytesStart<'_>) -> impl Iterator<Item = quick_xml::events::attributes::Attribute<'a>> {
+    let mut all = e.attributes();
+    all.with_checks(false);
+    all.flatten().take(MAX_ATTRS + 1)
+}
+
 fn local(name: &str) -> String {
     match name.rsplit_once(':') {
         Some((_, l)) => l.to_string(),
@@ -24,11 +56,16 @@ fn local(name: &str) -> String {
 
 impl Node {
     pub fn parse(xml: &str) -> Result<Node, String> {
+        Node::parse_within(xml, MAX_REQUEST)
+    }
+
+    /// A tree of at most `most` elements and attributes.
+    pub(crate) fn parse_within(xml: &str, most: usize) -> Result<Node, String> {
+        let mut room = Room(most);
         let mut reader = Reader::from_str(xml);
         let mut stack: Vec<Node> = vec![Node { name: "#document".into(), ..Default::default() }];
         let attrs = |e: &quick_xml::events::BytesStart<'_>| -> Vec<(String, String)> {
-            e.attributes()
-                .flatten()
+            attributes(e)
                 .filter(|a| !a.key.as_ref().starts_with("xmlns"))
                 .map(|a| {
                     let value = a.normalized_value(quick_xml::XmlVersion::Implicit1_0).map(|v| v.into_owned()).unwrap_or_default();
@@ -44,10 +81,14 @@ impl Node {
                     if stack.len() > MAX_DEPTH {
                         return Err("XML nested too deeply".into());
                     }
-                    stack.push(Node { name: local(e.name().as_ref()), attrs: attrs(&e), ..Default::default() })
+                    let attrs = attrs(&e);
+                    room.take(attrs.len())?;
+                    stack.push(Node { name: local(e.name().as_ref()), attrs, ..Default::default() })
                 }
                 Event::Empty(e) => {
-                    let n = Node { name: local(e.name().as_ref()), attrs: attrs(&e), ..Default::default() };
+                    let attrs = attrs(&e);
+                    room.take(attrs.len())?;
+                    let n = Node { name: local(e.name().as_ref()), attrs, ..Default::default() };
                     stack.last_mut().ok_or("unbalanced XML")?.children.push(n);
                 }
                 Event::Text(t) => {
@@ -156,6 +197,17 @@ mod tests {
         assert!(Node::parse(&deep).is_err());
         let fine = "<a>".repeat(150) + &"</a>".repeat(150);
         assert!(Node::parse(&fine).is_ok());
+    }
+
+    #[test]
+    fn elements_and_attributes_are_counted() {
+        let many = format!("<a>{}</a>", "<b/>".repeat(1000));
+        assert!(Node::parse_within(&many, 1000).is_err());
+        assert_eq!(Node::parse_within(&many, 1001).unwrap().children[0].children.len(), 1000);
+        assert!(Node::parse_within(r#"<a b="1" c="2"/>"#, 2).is_err());
+        assert!(Node::parse(&format!("<a>{}</a>", "<b/>".repeat(MAX_REQUEST))).is_err());
+        let attrs: String = (0..200_000).map(|i| format!(" a{i}=\"\"")).collect();
+        assert!(Node::parse(&format!("<a{attrs}/>")).is_err());
     }
 
     #[test]

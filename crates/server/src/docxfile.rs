@@ -2908,7 +2908,7 @@ pub fn write_with(orig: &[u8], text: &str, uploads: Uploads) -> Result<Vec<u8>> 
             }
             None if !sources_now.is_empty() => {
                 let mut n = 1;
-                while zip.names().any(|p| p == format!("customXml/item{n}.xml") || p == format!("customXml/itemProps{n}.xml")) {
+                while zip.has(&format!("customXml/item{n}.xml")) || zip.has(&format!("customXml/itemProps{n}.xml")) {
                     n += 1;
                 }
                 let path = format!("customXml/item{n}.xml");

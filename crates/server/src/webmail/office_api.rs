@@ -6,8 +6,11 @@
 //! (see `xlsxkeep`, `docxfile`, `pdfedit`). For PDF files the pictures of the
 //! pages and the word positions are made from it too, and kept beside it
 //! (`<doc>-…`).
+//!
+//! The files themselves are read and written in processes of their own
+//! (`officejob`).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -20,11 +23,38 @@ use super::drive_api::{file_path, file_changed, over_quota, role_at, snapshot_ve
 use super::{bad, internal, not_found, parse, ApiResult};
 use crate::app::Shared;
 use crate::office::{format_of, signature};
-use crate::sheetfile::{read_csv, read_xlsx, write_xlsx, Book};
+use crate::officejob::{self, Refused, ToWrite};
+use crate::sheetfile::{write_xlsx, Book};
 use crate::store::User;
 
-/// One write-back at a time, so two people's saves don't interleave.
-static WRITING: Mutex<()> = Mutex::new(());
+type Failure = (StatusCode, String);
+
+/// What the editor shows when a file could not be worked on.
+fn refused(r: Refused, what: &str) -> Failure {
+    match r {
+        Refused::Parts => (StatusCode::CONFLICT, "This file has parts the editor can't keep; edit a copy instead.".into()),
+        Refused::TooLarge => bad("The file is too large to edit in the browser."),
+        Refused::Busy => busy(),
+        Refused::Broken(e) => bad(format!("{what}: {e}")),
+    }
+}
+
+fn busy() -> Failure {
+    (StatusCode::SERVICE_UNAVAILABLE, "Too many files are being opened and saved. Please try again in a moment.".into())
+}
+
+fn unreadable(r: Refused) -> Failure {
+    refused(r, "The file can't be read")
+}
+
+fn unwritable(r: Refused) -> Failure {
+    refused(r, "The file can't be written")
+}
+
+/// Lets a request of `who` on open files in (see `officejob::enter`).
+pub async fn enter(who: &Who<'_>) -> Result<officejob::Entered, Failure> {
+    officejob::enter(&who.key()).await.ok_or_else(busy)
+}
 
 /// The copy of the file as it was when the session started.
 fn original_path(app: &Shared, doc: i64) -> PathBuf {
@@ -44,23 +74,41 @@ pub(crate) fn forget_originals(app: &Shared, docs: &[i64]) {
     }
 }
 
-/// Pictures added to a document in the editor (see `upload`), by name.
-fn uploads_of(app: &Shared, doc: i64) -> impl Fn(&str) -> Option<Vec<u8>> + use<> {
+/// Pictures and pages added to a document in the editor (see `upload`) that
+/// its text mentions, with their names.
+fn uploads_in(app: &Shared, doc: i64, text: &str) -> Vec<(String, Vec<u8>)> {
+    use std::sync::LazyLock;
+    static NAME: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"u[0-9a-f]{16}\.[a-z0-9]{3,4}\b").expect("valid"));
     let dir = app.cfg.data_dir.join("office");
-    move |name: &str| {
-        if name.contains(['/', '\\']) || name.starts_with('.') {
-            return None;
-        }
-        std::fs::read(dir.join(format!("{doc}-{name}"))).ok()
+    let names: HashSet<&str> = NAME.find_iter(text).map(|m| m.as_str()).collect();
+    names.into_iter().filter_map(|n| Some((n.to_string(), std::fs::read(dir.join(format!("{doc}-{n}"))).ok()?))).collect()
+}
+
+/// A name for something added to an open file.
+fn upload_name(ext: &str) -> String {
+    format!("u{}.{ext}", &uuid::Uuid::new_v4().simple().to_string()[..16])
+}
+
+/// Keeps something added to an open file, under a new name.
+fn keep_upload(app: &Shared, doc: i64, ext: &str, data: &[u8]) -> Result<String, Failure> {
+    /// All that is added to one open file.
+    const MAX_ADDED: u64 = 300 * 1024 * 1024;
+    let dir = app.cfg.data_dir.join("office");
+    std::fs::create_dir_all(&dir).map_err(|e| internal(e.into()))?;
+    let own = format!("{doc}-u");
+    let there: u64 = std::fs::read_dir(&dir).map_err(|e| internal(e.into()))?.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(&own)).filter_map(|e| e.metadata().ok()).map(|m| m.len()).sum();
+    if there + data.len() as u64 > MAX_ADDED {
+        return Err((StatusCode::PAYLOAD_TOO_LARGE, "The file is too large.".into()));
     }
+    let name = upload_name(ext);
+    std::fs::write(dir.join(format!("{doc}-{name}")), data).map_err(|e| internal(e.into()))?;
+    Ok(name)
 }
 
 /// Largest file opened for editing.
 const MAX_FILE: u64 = 50 * 1024 * 1024;
 /// A file written within this many seconds isn't kept as a version again.
 const VERSION_GAP: i64 = 600;
-/// Most UTF-16 units of a document (see `collab::docstore`).
-const MAX_TEXT: usize = 1_900_000;
 
 const XLSX_TYPE: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const DOCX_TYPE: &str = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
@@ -94,16 +142,22 @@ impl Who<'_> {
             Who::Guest(_) => None,
         }
     }
+    /// Whose turn it is, for `officejob`.
+    fn key(&self) -> String {
+        match self {
+            Who::User(u) => format!("account {}", u.id),
+            Who::Guest(token) => format!("link {token}"),
+        }
+    }
 }
 
 fn file_stem(name: &str) -> &str {
     name.rsplit_once('.').map(|(s, _)| s).filter(|s| !s.is_empty()).unwrap_or(name)
 }
 
-/// `POST /cloud/office/open {item}` — the document to edit a file in,
-/// read from the file unless it is already open and unchanged.
-/// The lock that runs the opens of one file one after the other.
-fn open_lock(item: i64) -> std::sync::Arc<Mutex<()>> {
+/// The lock that opens and writes one file one after the other: two people
+/// opening it end on the same document, and their saves don't interleave.
+fn file_lock(item: i64) -> std::sync::Arc<Mutex<()>> {
     use std::sync::{Arc, OnceLock, Weak};
     static LOCKS: OnceLock<Mutex<HashMap<i64, Weak<Mutex<()>>>>> = OnceLock::new();
     let mut m = LOCKS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner());
@@ -116,6 +170,8 @@ fn open_lock(item: i64) -> std::sync::Arc<Mutex<()>> {
     l
 }
 
+/// `POST /cloud/office/open {item}` — the document to edit a file in,
+/// read from the file unless it is already open and unchanged.
 pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
     let b: ItemRef = parse(body)?;
     let it = app.store.drive_item(b.item).map_err(internal)?.ok_or_else(not_found)?;
@@ -137,9 +193,7 @@ pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
     if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > MAX_FILE {
         return Err(bad("The file is too large to edit in the browser."));
     }
-    // Two opens of one file at once (two people, or a page asking twice)
-    // must end on the same document: the second waits for the first.
-    let lock = open_lock(it.id);
+    let lock = file_lock(it.id);
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
     let data = std::fs::read(&path).unwrap_or_default();
     let sig = signature(&data);
@@ -148,87 +202,8 @@ pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
     let doc = match current {
         Some(s) => s.doc_id,
         None => {
-            // An empty Word file (made elsewhere) starts as a new document.
-            let data = if format == "docx" && data.is_empty() { crate::docxfile::empty_docx() } else { data };
-            let data = if format == "pptx" && data.is_empty() { crate::pptxfile::empty_pptx() } else { data };
-            // A presentation edited as itself goes through the slide editor's
-            // model; the copy kept for writing is that pptx (pictures come
-            // from it, and the file's masters are kept in it).
-            let mut odp_text: Option<String> = None;
-            let data = if format != "odp" {
-                data
-            } else if data.is_empty() {
-                crate::pptxfile::empty_pptx()
-            } else if !crate::odpwrite::odp_keeps(&data) {
-                return Err((StatusCode::CONFLICT, "This file has parts the editor can't keep; edit a copy instead.".into()));
-            } else {
-                let (pptx, text) = crate::odf::odp_session(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?;
-                odp_text = Some(text);
-                pptx
-            };
-            let text = if let Some(t) = odp_text.take() {
-                t
-            } else if format == "whiteboard" {
-                crate::whiteboard::session_text(&data)
-            } else if format == "pptx" || format == "odp" {
-                crate::pptxfile::read_pptx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
-            } else if format == "pdf" {
-                crate::pdfedit::read_pdf(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
-            } else if format == "odt" {
-                // Only files the editor holds completely are edited as themselves.
-                if !data.is_empty() && !crate::odf::odt_keeps(&data) {
-                    return Err((StatusCode::CONFLICT, "This file has parts the editor can't keep; edit a copy instead.".into()));
-                }
-                if data.is_empty() { crate::docxfile::read_docx(&crate::docxfile::empty_docx()) } else { crate::odf::odt_session_text(&data) }.map_err(|e| bad(format!("The file can't be read: {e}")))?
-            } else if format == "docx" {
-                crate::docxfile::read_docx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
-            } else {
-                let book = if data.is_empty() {
-                    Book::empty("Sheet1")
-                } else if format == "ods" {
-                    // Only files the editor holds completely are edited as themselves.
-                    if !crate::odswrite::ods_keeps(&data) {
-                        return Err((StatusCode::CONFLICT, "This file has parts the editor can't keep; edit a copy instead.".into()));
-                    }
-                    crate::odf::read_ods(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?.0
-                } else if format == "csv" {
-                    read_csv(&data, file_stem(&it.name)).map_err(|e| bad(format!("The file can't be read: {e}")))?
-                } else {
-                    read_xlsx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?
-                };
-                // Charts the editor can change come in as its own.
-                let mut book = book;
-                if format == "xlsx" {
-                    book.own_charts = true;
-                    for (sid, charts) in crate::sheetlook::editable_charts(&data) {
-                        if let Some(sh) = book.sheets.iter_mut().find(|s| s.id == sid) {
-                            sh.charts = charts;
-                        }
-                    }
-                    // Pivot tables, when each is of the kind the editor keeps.
-                    if crate::sheetpivot::can_own(&data) {
-                        book.own_pivots = true;
-                        for (sid, list) in crate::sheetpivot::file_pivots(&data) {
-                            if let Some(sh) = book.sheets.iter_mut().find(|s| s.id == sid) {
-                                sh.pivots = list;
-                            }
-                        }
-                    }
-                    // Notes too, when the file's note drawings hold nothing else.
-                    if crate::sheetnotes::can_own(&data) {
-                        book.own_notes = true;
-                        for (sid, notes) in crate::sheetnotes::file_notes(&data) {
-                            if let Some(sh) = book.sheets.iter_mut().find(|s| s.id == sid) {
-                                sh.notes = notes;
-                            }
-                        }
-                    }
-                }
-                book.to_text()
-            };
-            if text.encode_utf16().count() > MAX_TEXT {
-                return Err(bad("The file is too large to edit in the browser."));
-            }
+            let read = officejob::open(&who.key(), format, file_stem(&it.name), &data).map_err(unreadable)?;
+            let (text, data) = (read.text, read.kept.unwrap_or(data));
             let doc = app.store.start_office_session(it.id, by, &it.name, &text, &sig).map_err(internal)?;
             if let Some(old) = before {
                 forget_originals(app, &[old.doc_id]);
@@ -280,14 +255,33 @@ pub fn save(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
         Who::User(u) => u.id,
         Who::Guest(token) => super::drive_api::link_file_access(app, token, b.item).map(|(_, by)| by).unwrap_or(0),
     };
-    write_back(app, who.user(), by, b.item, b.doc, b.rev, &b.values, b.text)
+    let lock = file_lock(b.item);
+    let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+    write_back(app, &who.key(), who.user(), by, b.item, b.doc, b.rev, &b.values, b.text)
+}
+
+/// Documents that couldn't be written to their file: the revision, and how
+/// often it was tried.
+static FAILED: Mutex<BTreeMap<i64, (i64, u32)>> = Mutex::new(BTreeMap::new());
+
+fn tries(doc: i64, rev: i64) -> u32 {
+    FAILED.lock().unwrap_or_else(|e| e.into_inner()).get(&doc).filter(|(r, _)| *r == rev).map_or(0, |(_, n)| *n)
+}
+
+fn failed(doc: i64, rev: i64) {
+    let n = tries(doc, rev) + 1;
+    let mut m = FAILED.lock().unwrap_or_else(|e| e.into_inner());
+    if m.len() > 10_000 {
+        m.pop_first();
+    }
+    m.insert(doc, (rev, n));
 }
 
 /// Write revision `rev` of a file's document to the file. Answers `saved`,
 /// `stale` (the document moved on) or `conflict` (the file changed elsewhere).
+/// `who` names whose turn it takes.
 #[allow(clippy::too_many_arguments)]
-fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, rev: i64, values: &HashMap<String, HashMap<String, Value>>, text: Option<String>) -> ApiResult {
-    let _one = WRITING.lock().unwrap_or_else(|e| e.into_inner());
+fn write_back(app: &Shared, who: &str, user: Option<&User>, by: i64, item: i64, doc: i64, rev: i64, values: &HashMap<String, HashMap<String, Value>>, text: Option<String>) -> ApiResult {
     let sess = app.store.office_session(item).map_err(internal)?.ok_or_else(not_found)?;
     if sess.doc_id != doc {
         return Ok(json!({ "saved": false, "conflict": true }));
@@ -300,75 +294,50 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
     if rev == sess.saved_rev {
         return Ok(json!({ "saved": true }));
     }
+    // What takes too long once does so every time.
+    const TRIES: u32 = 2;
+    if tries(doc.id, rev) >= TRIES {
+        return Err(unwritable(Refused::TooLarge));
+    }
     let path = file_path(app, it.drive_id, it.id);
+    let stamp = || std::fs::metadata(&path).and_then(|m| Ok((m.len(), m.modified()?))).ok();
+    let before = stamp();
     let old = std::fs::read(&path).unwrap_or_default();
     if signature(&old) != sess.sig {
         return Ok(json!({ "saved": false, "conflict": true }));
     }
-    let book = Book::parse(&doc.content);
-    let data = match format_of(&it.name) {
-        Some("docx") => {
-            let orig = std::fs::read(original_path(app, doc.id)).unwrap_or_else(|_| crate::docxfile::empty_docx());
-            let uploads = uploads_of(app, doc.id);
-            crate::docxfile::write_with(&orig, &doc.content, &uploads).map_err(|e| internal(e.context("writing the document")))?
-        }
-        Some("pptx") => {
-            let orig = std::fs::read(original_path(app, doc.id)).unwrap_or_else(|_| crate::pptxfile::empty_pptx());
-            let uploads = uploads_of(app, doc.id);
-            crate::pptxfile::write_onto(&orig, &doc.content, &uploads).map_err(|e| bad(format!("The file can't be written: {e}")))?
-        }
-        Some("pdf") => {
-            let orig = std::fs::read(original_path(app, doc.id)).map_err(|e| internal(e.into()))?;
-            let uploads = uploads_of(app, doc.id);
-            crate::pdfedit::write_with(&orig, &doc.content, &uploads).map_err(|e| bad(format!("The file can't be written: {e}")))?
-        }
-        Some("odp") => {
-            let orig = std::fs::read(original_path(app, doc.id)).unwrap_or_else(|_| crate::pptxfile::empty_pptx());
-            let zip = crate::zipread::Archive::open(&orig).map_err(|e| internal(e.context("reading the presentation")))?;
-            let uploads = uploads_of(app, doc.id);
-            let picture = |src: &str| match src.strip_prefix("upload:") {
-                Some(name) => uploads(name),
-                None => zip.read(src).ok().flatten(),
-            };
-            crate::odpwrite::write_odp(&doc.content, &picture).map_err(|e| bad(format!("The file can't be written: {e}")))?
-        }
-        Some("odt") => {
-            // Pictures come from the opened file or from uploads in the editor.
-            let orig = std::fs::read(original_path(app, doc.id)).unwrap_or_default();
-            let zip = crate::zipread::Archive::open(&orig).ok();
-            let uploads = uploads_of(app, doc.id);
-            let picture = |src: &str| match src.strip_prefix("upload:") {
-                Some(name) => uploads(name),
-                None if src.starts_with("Pictures/") || src == "meta.xml" => zip.as_ref().and_then(|z| z.read(src).ok().flatten()),
-                None => None,
-            };
-            crate::odtwrite::write_odt(&doc.content, &picture).map_err(|e| internal(e.context("writing the document")))?
-        }
-        Some("whiteboard") => doc.content.clone().into_bytes(),
-        Some("ods") => crate::odswrite::write_ods(&book, values).map_err(|e| internal(e.context("writing the spreadsheet")))?,
-        Some("csv") => match text {
-            Some(t) => t.into_bytes(),
-            None => csv_from_inputs(&book, &old).into_bytes(),
-        },
-        Some(_) => match std::fs::read(original_path(app, doc.id)) {
-            Ok(orig) => match crate::xlsxkeep::write_onto_with(&orig, &book, values, &uploads_of(app, doc.id)) {
-                Ok(d) => d,
-                Err(e) => {
-                    // Never lose the edit: without the file's extras rather than not at all.
-                    tracing::warn!("writing {} onto the original failed ({e:#}); writing it plain", it.name);
-                    write_xlsx(&book, values)
+    let data = match (format_of(&it.name), text) {
+        (None, _) => return Err(bad("This kind of file can't be edited in the browser.")),
+        (Some("csv"), Some(t)) => t.into_bytes(),
+        (Some("whiteboard"), _) => doc.content.clone().into_bytes(),
+        (Some(format), _) => {
+            let kept = std::fs::read(original_path(app, doc.id)).ok();
+            if format == "pdf" && kept.is_none() {
+                return Err(internal(anyhow::anyhow!("the opened file is gone")));
+            }
+            let uploads = uploads_in(app, doc.id, &doc.content);
+            let written = officejob::write(who, ToWrite { format, kept, now: &old, text: &doc.content, values, uploads });
+            let (data, note) = written.map_err(|e| {
+                if e == Refused::TooLarge {
+                    failed(doc.id, rev);
                 }
-            },
-            Err(_) => write_xlsx(&book, values),
-        },
-        None => return Err(bad("This kind of file can't be edited in the browser.")),
+                unwritable(e)
+            })?;
+            if let Some(note) = note {
+                tracing::warn!("{}: {note}", it.name);
+            }
+            data
+        }
     };
+    if stamp() != before {
+        return Ok(json!({ "saved": false, "conflict": true }));
+    }
     if user.map_or_else(|| super::drive_api::guest_over_quota(app, it.drive_id, old.len() as i64, data.len() as i64), |u| over_quota(app, u, it.drive_id, old.len() as i64, data.len() as i64)) {
         return Err((StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.".into()));
     }
     // What the editor wrote is scanned like any stored file.
-    let who = user.map_or_else(|| "(browser editor)".to_string(), |u| u.email.clone());
-    crate::antivirus::check_file(app, &who, &it.name, &data).map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, m))?;
+    let name = user.map_or_else(|| "(browser editor)".to_string(), |u| u.email.clone());
+    crate::antivirus::check_file(app, &name, &it.name, &data).map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, m))?;
     // Keep what was there before a round of editing as a version.
     if sess.saved_at < crate::store::now() - VERSION_GAP {
         snapshot_version(app, it.drive_id, it.id, by);
@@ -381,32 +350,6 @@ fn write_back(app: &Shared, user: Option<&User>, by: i64, item: i64, doc: i64, r
     Ok(json!({ "saved": true }))
 }
 
-/// A csv file from the typed inputs of the first sheet (formulas as typed),
-/// with the separator the file had.
-fn csv_from_inputs(book: &Book, old: &[u8]) -> String {
-    let first = String::from_utf8_lossy(old).lines().next().unwrap_or("").to_string();
-    let sep = if first.matches(';').count() > first.matches(',').count() { ';' } else { ',' };
-    let Some(sh) = book.sheets.first() else { return String::new() };
-    let (mut mr, mut mc) = (None::<u32>, 0u32);
-    for (r, c) in sh.cells.keys() {
-        mr = Some(mr.map_or(*r, |m| m.max(*r)));
-        mc = mc.max(*c);
-    }
-    let Some(mr) = mr else { return String::new() };
-    let mut out = String::new();
-    for r in 0..=mr {
-        let row: Vec<String> = (0..=mc)
-            .map(|c| {
-                let v = sh.cells.get(&(r, c)).map(|x| x.raw.strip_prefix('\'').unwrap_or(&x.raw).to_string()).unwrap_or_default();
-                if v.contains(sep) || v.contains('"') || v.contains('\n') { format!("\"{}\"", v.replace('"', "\"\"")) } else { v }
-            })
-            .collect();
-        out.push_str(&row.join(&sep.to_string()));
-        out.push_str("\r\n");
-    }
-    out
-}
-
 /// Write documents nobody saved (the editor was closed before its write)
 /// once they've been quiet for two minutes. Formula results aren't known
 /// here; Excel and LibreOffice calculate them on opening.
@@ -415,14 +358,19 @@ pub(crate) fn save_idle(app: &Shared) {
     let now = crate::store::now();
     for s in sessions {
         let Ok(Some((rev, updated, owner))) = app.store.doc(s.doc_id).map(|d| d.map(|d| (d.revision, doc_updated(app, d.id), d.owner_id))) else { continue };
-        if rev <= s.saved_rev || updated > now - 120 {
+        if rev <= s.saved_rev || updated > now - 120 || tries(s.doc_id, rev) > 2 {
             continue;
         }
         let user = app.store.user(owner).ok().flatten();
-        match write_back(app, None, user.as_ref().map(|u| u.id).unwrap_or(0), s.item_id, s.doc_id, rev, &HashMap::new(), None) {
+        let lock = file_lock(s.item_id);
+        let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
+        match write_back(app, "(idle)", None, user.as_ref().map(|u| u.id).unwrap_or(0), s.item_id, s.doc_id, rev, &HashMap::new(), None) {
             Ok(v) if v["saved"] == true => tracing::info!(item = s.item_id, "unsaved changes written to the file"),
             Ok(v) => tracing::debug!(item = s.item_id, "not written: {v}"),
-            Err((_, e)) => tracing::warn!(item = s.item_id, "writing unsaved changes failed: {e}"),
+            Err((_, e)) => {
+                failed(s.doc_id, rev);
+                tracing::warn!(item = s.item_id, "writing unsaved changes failed: {e}");
+            }
         }
     }
 }
@@ -517,13 +465,16 @@ pub fn revisions(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !write {
         return Err((StatusCode::FORBIDDEN, "You can't change this file.".into()));
     }
-    let saved = write_back(app, Some(user), user.id, b.item, b.doc, b.rev, &HashMap::new(), None)?;
+    let key = Who::User(user).key();
+    let lock = file_lock(b.item);
+    let held = lock.lock().unwrap_or_else(|e| e.into_inner());
+    let saved = write_back(app, &key, Some(user), user.id, b.item, b.doc, b.rev, &HashMap::new(), None)?;
     if saved["saved"] != json!(true) {
         return Ok(saved);
     }
     let path = file_path(app, it.drive_id, it.id);
     let data = std::fs::read(&path).map_err(|e| internal(e.into()))?;
-    let out = if odt { crate::odtwrite::resolve_revisions(&data, b.accept, b.id.as_deref()) } else { crate::docxfile::resolve_revisions(&data, b.accept, b.id.as_deref()) }.map_err(|e| bad(format!("The file can't be read: {e}")))?;
+    let out = officejob::revisions(&key, odt, b.accept, b.id.as_deref(), &data).map_err(unreadable)?;
     if over_quota(app, user, it.drive_id, data.len() as i64, out.len() as i64) {
         return Err((StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.".into()));
     }
@@ -532,6 +483,7 @@ pub fn revisions(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     std::fs::write(&path, &out).map_err(|e| internal(e.into()))?;
     file_changed(app, it.id, Some(user));
     app.store.audit(&user.email, if b.accept { "office.revisions.accept" } else { "office.revisions.reject" }, &format!("{} (#{})", it.name, it.id));
+    drop(held);
     open(app, &Who::User(user), &Bytes::from(json!({ "item": it.id }).to_string()))
 }
 
@@ -566,7 +518,7 @@ pub fn to_pdf(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         }
         parts.push((it.name.clone(), std::fs::read(&path).map_err(|e| internal(e.into()))?));
     }
-    let out = crate::pdfedit::create::combine(&parts).map_err(|e| bad(e.to_string()))?;
+    let out = officejob::pdf_join(&Who::User(user).key(), &parts).map_err(unreadable)?;
     let name = b.name.trim();
     let name = if name.is_empty() { "Document" } else { name };
     let name = if format_of(name) == Some("pdf") { name.to_string() } else { format!("{name}.pdf") };
@@ -591,15 +543,14 @@ pub fn convert(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let data = std::fs::read(&path).map_err(|e| internal(e.into()))?;
     let ext = it.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
-    let (name, ctype, out) = match ext.as_str() {
-        "ods" => {
-            let (book, values) = crate::odf::read_ods(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?;
-            (format!("{}.xlsx", file_stem(&it.name)), XLSX_TYPE, write_xlsx(&book, &values))
-        }
-        "odt" => (format!("{}.docx", file_stem(&it.name)), DOCX_TYPE, crate::odf::odt_to_docx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?),
-        "odp" => (format!("{}.pptx", file_stem(&it.name)), PPTX_TYPE, crate::odf::odp_to_pptx(&data).map_err(|e| bad(format!("The file can't be read: {e}")))?),
+    let (to, ctype) = match ext.as_str() {
+        "ods" => ("xlsx", XLSX_TYPE),
+        "odt" => ("docx", DOCX_TYPE),
+        "odp" => ("pptx", PPTX_TYPE),
         _ => return Err(bad("Only OpenDocument spreadsheets, text documents and presentations are copied this way.")),
     };
+    let name = format!("{}.{to}", file_stem(&it.name));
+    let out = officejob::copy(&Who::User(user).key(), &ext, &data).map_err(unreadable)?;
     // Beside the file, or in one's own files when one can only read there.
     let here = role_at(app, user, it.drive_id, it.parent_id).is_ok_and(|r| r.can_write());
     let (drive, parent) = if here { (it.drive_id, it.parent_id) } else { (app.store.ensure_personal_drive(user.id).map_err(internal)?, None) };
@@ -648,7 +599,8 @@ pub fn extract(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     pages.sort_by_key(|(pos, _)| *pos);
     let text: String = other.iter().copied().chain(pages.iter().map(|(_, l)| *l)).map(|l| format!("{l}\n")).collect();
     let orig = std::fs::read(original_path(app, doc.id)).map_err(|e| internal(e.into()))?;
-    let out = crate::pdfedit::write_with(&orig, &text, &uploads_of(app, doc.id)).map_err(|e| bad(format!("The pages can't be written: {e}")))?;
+    let job = ToWrite { format: "pdf", kept: Some(orig), now: b"", text: &text, values: &HashMap::new(), uploads: uploads_in(app, doc.id, &text) };
+    let (out, _) = officejob::write(&Who::User(user).key(), job).map_err(|e| refused(e, "The pages can't be written"))?;
     let name = format!("{} ({}).pdf", file_stem(&it.name), if pages.len() == 1 { "1 page".to_string() } else { format!("{} pages", pages.len()) });
     let here = role_at(app, user, it.drive_id, it.parent_id).is_ok_and(|r| r.can_write());
     let (drive, parent) = if here { (it.drive_id, it.parent_id) } else { (app.store.ensure_personal_drive(user.id).map_err(internal)?, None) };
@@ -686,7 +638,7 @@ pub fn redact(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     let (it, orig, text, (drive, parent), elsewhere) = current_pdf(app, user, b.item)?;
     let sess = app.store.office_session(it.id).map_err(internal)?.ok_or_else(not_found)?;
-    let (out, n) = crate::pdfedit::redact(&orig, &text, &uploads_of(app, sess.doc_id)).map_err(|e| bad(e.to_string()))?;
+    let (out, n) = officejob::pdf_redact(&Who::User(user).key(), &orig, &text, &uploads_in(app, sess.doc_id, &text)).map_err(unwritable)?;
     let name = format!("{} (redacted).pdf", file_stem(&it.name));
     let id = store_new_file(app, user, drive, parent, &name, "application/pdf", &out)?;
     let made = app.store.drive_item(id).map_err(internal)?.ok_or_else(not_found)?;
@@ -710,13 +662,12 @@ pub fn sign(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     let (it, orig, text, (drive, parent), elsewhere) = current_pdf(app, user, b.item)?;
     let id = app.store.smime_signer(&app.cfg.data_dir, user.id, &user.email).map_err(internal)?.ok_or_else(|| bad("Signing needs an S/MIME certificate for your address (Settings → S/MIME)."))?;
-    let key = id.key().map_err(internal)?;
     let sess = app.store.office_session(it.id).map_err(internal)?.ok_or_else(not_found)?;
-    let current = crate::pdfedit::write_with(&orig, &text, &uploads_of(app, sess.doc_id)).map_err(|e| bad(format!("The file can't be written: {e}")))?;
     let name_shown = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
     let reason: String = b.reason.chars().filter(|c| !c.is_control()).take(200).collect();
-    let place = b.rect.map(|r| crate::pdfedit::Place { page: b.page, rect: [r[0].min(r[2]), r[1].min(r[3]), r[0].max(r[2]), r[1].max(r[3])] });
-    let out = crate::pdfedit::sign(&current, &id.cert, &id.chain, &key, crate::store::now(), &name_shown, &reason, place).map_err(|e| bad(e.to_string()))?;
+    let place = b.rect.map(|r| (b.page, [r[0].min(r[2]), r[1].min(r[3]), r[0].max(r[2]), r[1].max(r[3])]));
+    let seal = officejob::Seal { name: name_shown, reason, at: crate::store::now(), place };
+    let out = officejob::pdf_sign(&Who::User(user).key(), &orig, &text, &uploads_in(app, sess.doc_id, &text), &id, seal).map_err(unwritable)?;
     let name = format!("{} (signed).pdf", file_stem(&it.name));
     let nid = store_new_file(app, user, drive, parent, &name, "application/pdf", &out)?;
     let made = app.store.drive_item(nid).map_err(internal)?.ok_or_else(not_found)?;
@@ -735,7 +686,7 @@ pub fn signatures(app: &Shared, user: &User, query: &str) -> ApiResult {
         return Err(bad("The file is too large to check here."));
     }
     let data = std::fs::read(&path).map_err(|e| internal(e.into()))?;
-    let list = crate::pdfedit::signatures(&data).map_err(|e| bad(e.to_string()))?;
+    let list = officejob::pdf_signatures(&Who::User(user).key(), &data).map_err(unreadable)?;
     Ok(json!({ "signatures": list }))
 }
 
@@ -824,11 +775,8 @@ pub fn odf_info(app: &Shared, user: &User, query: &str) -> ApiResult {
     if std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0) > MAX_FILE {
         return Ok(json!({ "direct": false }));
     }
-    let data = std::fs::read(&path).unwrap_or_default();
     let direct = match format_of(&it.name) {
-        Some("ods") => data.is_empty() || crate::odswrite::ods_keeps(&data),
-        Some("odt") => data.is_empty() || crate::odf::odt_keeps(&data),
-        Some("odp") => data.is_empty() || crate::odpwrite::odp_keeps(&data),
+        Some(f @ ("ods" | "odt" | "odp")) => officejob::keeps(&Who::User(user).key(), f, &std::fs::read(&path).unwrap_or_default()).map_err(unreadable)?,
         _ => false,
     };
     Ok(json!({ "direct": direct }))
@@ -878,7 +826,7 @@ fn pdf_session(app: &Shared, who: &Who, query: &str) -> Option<(i64, usize, Opti
 
 /// The copy the pages are shown from (see `pdfedit::view_copy`), made once:
 /// of the file, or of a PDF added in the editor.
-async fn pdf_view(app: &Shared, doc: i64, src: Option<&str>) -> Option<PathBuf> {
+async fn pdf_view(app: &Shared, who: &Who<'_>, doc: i64, src: Option<&str>) -> Option<PathBuf> {
     let stem = match src {
         Some(s) => format!("{doc}-{}", s.trim_end_matches(".pdf")),
         None => doc.to_string(),
@@ -891,7 +839,8 @@ async fn pdf_view(app: &Shared, doc: i64, src: Option<&str>) -> Option<PathBuf> 
         Some(s) => app.cfg.data_dir.join("office").join(format!("{doc}-{s}")),
         None => original_path(app, doc),
     };
-    let made = tokio::task::spawn_blocking(move || std::fs::read(orig).ok().and_then(|d| crate::pdfedit::view_copy(&d).ok())).await.ok()??;
+    let key = who.key();
+    let made = tokio::task::spawn_blocking(move || officejob::pdf_view(&key, &std::fs::read(orig).ok()?).ok()).await.ok()??;
     let tmp = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4().simple()));
     std::fs::write(&tmp, made).ok()?;
     std::fs::rename(&tmp, &path).ok()?;
@@ -941,7 +890,7 @@ pub async fn pdf_page(app: &Shared, who: &Who<'_>, query: &str) -> axum::respons
     if let Ok(b) = std::fs::read(&cache) {
         return cached(b, "image/png");
     }
-    let Some(view) = pdf_view(app, doc, src.as_deref()).await else { return nf() };
+    let Some(view) = pdf_view(app, who, doc, src.as_deref()).await else { return nf() };
     let n = (page + 1).to_string();
     // In a directory of its own: next to the picture are everyone's documents.
     let dir = std::env::temp_dir().join(format!("ondura-page-{}", uuid::Uuid::new_v4().simple()));
@@ -969,7 +918,7 @@ pub async fn pdf_words(app: &Shared, who: &Who<'_>, query: &str) -> axum::respon
     if let Ok(b) = std::fs::read(&cache) {
         return cached(b, "application/json");
     }
-    let Some(view) = pdf_view(app, doc, src.as_deref()).await else { return nf() };
+    let Some(view) = pdf_view(app, who, doc, src.as_deref()).await else { return nf() };
     let n = (page + 1).to_string();
     let Some(html) = run_tool(tokio::process::Command::from(crate::sandbox::command("pdftotext", &[&view], &[])).args(["-bbox", "-f", &n, "-l", &n]).arg(&view).arg("-")).await else { return nf() };
     let body = serde_json::to_vec(&words_of(&String::from_utf8_lossy(&html))).unwrap_or_default();
@@ -1034,6 +983,7 @@ pub fn upload(app: &Shared, who: &Who, query: &str, body: &Bytes) -> ApiResult {
     if who.may(app, item, sess.doc_id) != Some(true) {
         return Err((StatusCode::FORBIDDEN, "You can't change this file.".into()));
     }
+    let key = who.key();
     let who = match who {
         Who::User(u) => u.email.clone(),
         _ => "(share link)".to_string(),
@@ -1044,7 +994,7 @@ pub fn upload(app: &Shared, who: &Who, query: &str, body: &Bytes) -> ApiResult {
     // A picture put into a PDF becomes a page of its own.
     let converted;
     let body: &Bytes = if into_pdf && crate::pdfedit::create::is_picture(body) {
-        converted = Bytes::from(crate::pdfedit::create::from_picture(body).map_err(|e| bad(e.to_string()))?);
+        converted = Bytes::from(officejob::pdf_from_picture(&key, body).map_err(unreadable)?);
         &converted
     } else {
         body
@@ -1053,11 +1003,9 @@ pub fn upload(app: &Shared, who: &Who, query: &str, body: &Bytes) -> ApiResult {
         if body.len() as u64 > MAX_FILE {
             return Err((StatusCode::PAYLOAD_TOO_LARGE, "The file is too large.".into()));
         }
-        let pages = crate::pdfedit::page_boxes(body).map_err(|e| bad(format!("The file can't be read: {e}")))?;
-        let name = format!("u{}.pdf", &uuid::Uuid::new_v4().simple().to_string()[..16]);
-        let path = app.cfg.data_dir.join("office").join(format!("{}-{name}", sess.doc_id));
-        std::fs::create_dir_all(path.parent().unwrap_or(&path)).and_then(|_| std::fs::write(&path, body)).map_err(|e| internal(e.into()))?;
-        return Ok(json!({ "src": name, "pages": pages.iter().map(|(b, r)| json!({ "b": b, "r": r })).collect::<Vec<_>>() }));
+        let pages = officejob::pdf_pages(&key, body).map_err(unreadable)?;
+        let name = keep_upload(app, sess.doc_id, "pdf", body)?;
+        return Ok(json!({ "src": name, "pages": pages }));
     }
     // Sounds (narration recorded for slides) may be larger.
     let sound = !into_pdf && audio_type(body).is_some();
@@ -1073,9 +1021,7 @@ pub fn upload(app: &Shared, who: &Who, query: &str, body: &Bytes) -> ApiResult {
         Some("audio/mp4") => "m4a",
         _ => return Err(bad("Only PNG, JPEG and GIF pictures (or WAV, MP3 and M4A sounds) can be added.")),
     };
-    let name = format!("u{}.{ext}", &uuid::Uuid::new_v4().simple().to_string()[..16]);
-    let path = app.cfg.data_dir.join("office").join(format!("{}-{name}", sess.doc_id));
-    std::fs::create_dir_all(path.parent().unwrap_or(&path)).and_then(|_| std::fs::write(&path, body)).map_err(|e| internal(e.into()))?;
+    let name = keep_upload(app, sess.doc_id, ext, body)?;
     Ok(json!({ "src": format!("upload:{name}") }))
 }
 
@@ -1089,9 +1035,7 @@ pub fn chart(app: &Shared, who: &Who, query: &str) -> ApiResult {
     let sess = app.store.office_session(item).map_err(internal)?.ok_or_else(not_found)?;
     who.may(app, item, sess.doc_id).ok_or_else(not_found)?;
     let orig = std::fs::read(original_path(app, sess.doc_id)).map_err(|_| not_found())?;
-    let zip = crate::zipread::Archive::open(&orig).map_err(|_| not_found())?;
-    let xml = zip.text(&path).ok().flatten().ok_or_else(not_found)?;
-    crate::sheetlook::chart_cached(&xml).ok_or_else(not_found)
+    officejob::chart(&who.key(), &path, &orig).ok().filter(|v| !v.is_null()).ok_or_else(not_found)
 }
 
 /// `GET /cloud/office/sheetextras?item=` — charts, conditional formats and
@@ -1101,5 +1045,5 @@ pub fn sheet_extras(app: &Shared, who: &Who, query: &str) -> ApiResult {
     let sess = app.store.office_session(item).map_err(internal)?.ok_or_else(not_found)?;
     who.may(app, item, sess.doc_id).ok_or_else(not_found)?;
     let Ok(orig) = std::fs::read(original_path(app, sess.doc_id)) else { return Ok(json!({ "sheets": {} })) };
-    Ok(crate::sheetlook::extras(&orig).unwrap_or_else(|_| json!({ "sheets": {} })))
+    Ok(officejob::extras(&who.key(), &orig).unwrap_or_else(|_| json!({ "sheets": {} })))
 }

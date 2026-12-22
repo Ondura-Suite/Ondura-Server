@@ -308,6 +308,10 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         // Files opened in the browser's editors through the link.
         if let Some(op) = sub.strip_prefix("office/") {
             let who = office_api::Who::Guest(token);
+            let _in = match office_api::enter(&who).await {
+                Ok(entered) => entered,
+                Err(e) => return security_headers(json_response(Err(e))),
+            };
             return match (&method, op) {
                 (&Method::POST, "open") => security_headers(json_response(crate::blocking(|| office_api::open(&app, &who, &body)))),
                 (&Method::POST, "save") => security_headers(json_response(crate::blocking(|| office_api::save(&app, &who, &body)))),
@@ -617,23 +621,21 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
         if method == Method::GET && let Some(id) = api.strip_prefix("/cloud/download/") {
             return security_headers(drive_api::download(&app, &user, id));
         }
-        if method == Method::POST && api == "/cloud/office/upload" {
-            return security_headers(json_response(crate::blocking(|| office_api::upload(&app, &office_api::Who::User(&user), query, &body))));
-        }
-        if method == Method::GET && api == "/cloud/office/media" {
-            return security_headers(crate::blocking(|| office_api::media(&app, &office_api::Who::User(&user), query)));
-        }
-        if method == Method::GET && api == "/cloud/office/chart" {
-            return security_headers(json_response(crate::blocking(|| office_api::chart(&app, &office_api::Who::User(&user), query))));
-        }
-        if method == Method::GET && api == "/cloud/office/sheetextras" {
-            return security_headers(json_response(crate::blocking(|| office_api::sheet_extras(&app, &office_api::Who::User(&user), query))));
-        }
-        if method == Method::GET && api == "/cloud/office/pdfpage" {
-            return keep_cache(office_api::pdf_page(&app, &office_api::Who::User(&user), query).await);
-        }
-        if method == Method::GET && api == "/cloud/office/pdfwords" {
-            return keep_cache(office_api::pdf_words(&app, &office_api::Who::User(&user), query).await);
+        if let Some(op) = api.strip_prefix("/cloud/office/") {
+            let who = office_api::Who::User(&user);
+            let _in = match office_api::enter(&who).await {
+                Ok(entered) => entered,
+                Err(e) => return security_headers(json_response(Err(e))),
+            };
+            return match (&method, op) {
+                (&Method::POST, "upload") => security_headers(json_response(crate::blocking(|| office_api::upload(&app, &who, query, &body)))),
+                (&Method::GET, "media") => security_headers(crate::blocking(|| office_api::media(&app, &who, query))),
+                (&Method::GET, "chart") => security_headers(json_response(crate::blocking(|| office_api::chart(&app, &who, query)))),
+                (&Method::GET, "sheetextras") => security_headers(json_response(crate::blocking(|| office_api::sheet_extras(&app, &who, query)))),
+                (&Method::GET, "pdfpage") => keep_cache(office_api::pdf_page(&app, &who, query).await),
+                (&Method::GET, "pdfwords") => keep_cache(office_api::pdf_words(&app, &who, query).await),
+                _ => security_headers(json_response(route(&app, &user, &method, api, query, &body).await)),
+            };
         }
         if method == Method::GET && api == "/cloud/version/download" {
             return security_headers(drive_api::download_version(&app, &user, query));
@@ -733,7 +735,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::GET, "/cloud/office/signatures") => crate::blocking(|| office_api::signatures(app, user, query)),
         (&Method::POST, "/cloud/office/mention") => office_api::mention(app, user, body),
         (&Method::GET, "/cloud/office/item") => office_api::item_info(app, user, query),
-        (&Method::GET, "/cloud/office/odf") => office_api::odf_info(app, user, query),
+        (&Method::GET, "/cloud/office/odf") => crate::blocking(|| office_api::odf_info(app, user, query)),
         (&Method::POST, "/cloud/office/revisions") => crate::blocking(|| office_api::revisions(app, user, body)),
         (&Method::POST, "/cloud/rename") => drive_api::rename_item(app, user, body),
         (&Method::POST, "/cloud/move") => drive_api::move_item(app, user, body),

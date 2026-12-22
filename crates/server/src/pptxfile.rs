@@ -2528,7 +2528,7 @@ fn write_slide(pk: &Package, slide: &Slide, part: &str, base: &str, elems: &[&El
                 // A new chart: its own chart part with the data in it.
                 if e.k == "obj" && e.tbl.is_none() && let Some(c) = &e.chart {
                     let mut n = 1;
-                    let taken = |p: &str| pk.zip.names().any(|x| x == p) || out.changed.contains_key(p);
+                    let taken = |p: &str| pk.zip.has(p) || out.changed.contains_key(p);
                     while taken(&format!("ppt/charts/chartO{n}.xml")) {
                         n += 1;
                     }

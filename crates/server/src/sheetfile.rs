@@ -951,7 +951,7 @@ pub(crate) fn part_path(base: &str, target: &str) -> String {
 
 pub(crate) fn parse_xml(zip: &Archive, name: &str) -> Result<Option<Node>> {
     match zip.text(name)? {
-        Some(t) => Ok(Some(Node::parse(&t).map_err(|e| anyhow!("{name}: {e}"))?)),
+        Some(t) => Ok(Some(Node::parse_within(&t, crate::xml::MAX_DOCUMENT).map_err(|e| anyhow!("{name}: {e}"))?)),
         None => Ok(None),
     }
 }

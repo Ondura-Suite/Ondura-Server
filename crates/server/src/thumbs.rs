@@ -109,10 +109,10 @@ pub async fn thumbnail(app: &Shared, it: &Item, source_file: &Path) -> Option<(P
     } else {
         let ext = it.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
         let data = std::fs::read(source_file).ok()?;
-        let pic = tokio::task::spawn_blocking(move || crate::officeprev::preview(&ext, &data)).await.ok().flatten();
-        if let Some(pic) = pic {
-            let ext = CACHE_EXT.iter().find(|(_, ct)| *ct == pic.content_type).map(|(e, _)| *e).unwrap_or("png");
-            ok = std::fs::write(dir.join(format!("{}-{}.{ext}", it.id, it.updated)), &pic.data).is_ok();
+        let pic = tokio::task::spawn_blocking(move || crate::officejob::preview(&ext, &data)).await.ok().flatten();
+        if let Some((content_type, pic)) = pic {
+            let ext = CACHE_EXT.iter().find(|(_, ct)| *ct == content_type).map(|(e, _)| *e).unwrap_or("png");
+            ok = std::fs::write(dir.join(format!("{}-{}.{ext}", it.id, it.updated)), &pic).is_ok();
         }
     }
     let made = cached();

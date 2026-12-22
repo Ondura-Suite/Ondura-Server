@@ -276,7 +276,8 @@ content.
 - **Row heights and hidden rows and columns** are shown and edited: drag a
   row's lower edge, *Hide/Show rows/columns* in the context menu (`H` lines
   and an `h` flag on `W` lines in the text form; a hidden row or column keeps
-  its size). Files over 50 MB or 200,000 cells are not opened.
+  its size). Files over 50 MB or 200,000 cells are not opened, nor those
+  that would take more than a minute or 2 GB of memory to read.
 - **Nothing gets lost when the editor closes early:** opening a file whose
   document has edits not yet in the file (`unsaved`) makes the editor write
   them at once, and the 5-minute job writes documents quiet for two minutes

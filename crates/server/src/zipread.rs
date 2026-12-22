@@ -7,10 +7,39 @@
 //! no encryption, no ZIP64. Output sizes are capped so a crafted archive
 //! can't exhaust memory.
 
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use anyhow::{anyhow, bail, Result};
 
 /// Most bytes one entry may expand to.
 pub const MAX_ENTRY: usize = 32 * 1024 * 1024;
+/// Most bytes that reading a whole file may give, an entry counted each time
+/// it is read.
+const MAX_READ: usize = 512 * 1024 * 1024;
+
+/// What reading archives may still give. Several that belong together (the
+/// attachments of a message, archives in archives) share one.
+#[derive(Clone)]
+pub struct Budget(Rc<Cell<usize>>);
+
+impl Budget {
+    pub fn new(bytes: usize) -> Budget {
+        Budget(Rc::new(Cell::new(bytes)))
+    }
+
+    #[cfg(test)]
+    pub fn left(&self) -> usize {
+        self.0.get()
+    }
+
+    fn take(&self, bytes: usize) -> Result<()> {
+        let Some(left) = self.0.get().checked_sub(bytes) else { bail!("the archive holds too much") };
+        self.0.set(left);
+        Ok(())
+    }
+}
 
 #[derive(Debug, Clone)]
 struct Entry {
@@ -26,6 +55,9 @@ struct Entry {
 pub struct Archive<'a> {
     data: &'a [u8],
     entries: Vec<Entry>,
+    /// Place of an entry in `entries`.
+    by_name: HashMap<String, usize>,
+    budget: Budget,
 }
 
 fn u16_at(d: &[u8], i: usize) -> Result<u16> {
@@ -38,6 +70,11 @@ fn u32_at(d: &[u8], i: usize) -> Result<u32> {
 
 impl<'a> Archive<'a> {
     pub fn open(data: &'a [u8]) -> Result<Archive<'a>> {
+        Archive::open_within(data, Budget::new(MAX_READ))
+    }
+
+    /// An archive that shares what may be read with others.
+    pub fn open_within(data: &'a [u8], budget: Budget) -> Result<Archive<'a>> {
         // End of central directory: the last 22..(22 + 65535) bytes.
         let min = data.len().saturating_sub(22 + 65_535);
         let eocd = (min..data.len().saturating_sub(21)).rev().find(|&i| data[i..].starts_with(b"PK\x05\x06")).ok_or_else(|| anyhow!("not a ZIP archive"))?;
@@ -46,7 +83,9 @@ impl<'a> Archive<'a> {
         if count > 20_000 {
             bail!("too many entries");
         }
-        let mut entries = Vec::with_capacity(count);
+        let mut entries: Vec<Entry> = Vec::with_capacity(count);
+        let mut by_name = HashMap::with_capacity(count);
+        let mut packed = 0usize;
         for _ in 0..count {
             if u32_at(data, pos)? != 0x0201_4b50 {
                 bail!("broken central directory");
@@ -60,10 +99,29 @@ impl<'a> Archive<'a> {
             let comment_len = u16_at(data, pos + 32)? as usize;
             let local_offset = u32_at(data, pos + 42)? as usize;
             let name = data.get(pos + 46..pos + 46 + name_len).ok_or_else(|| anyhow!("truncated archive"))?;
-            entries.push(Entry { name: String::from_utf8_lossy(name).into_owned(), method, crc, compressed, size, local_offset });
+            let name = String::from_utf8_lossy(name).into_owned();
+            // Entries that share their data could stand for any amount of it.
+            packed += compressed;
+            if packed > data.len() {
+                bail!("broken archive");
+            }
+            // Of entries with the same name the first counts.
+            if let std::collections::hash_map::Entry::Vacant(v) = by_name.entry(name.clone()) {
+                v.insert(entries.len());
+                entries.push(Entry { name, method, crc, compressed, size, local_offset });
+            }
             pos += 46 + name_len + extra_len + comment_len;
         }
-        Ok(Archive { data, entries })
+        Ok(Archive { data, entries, by_name, budget })
+    }
+
+    fn entry(&self, name: &str) -> Option<&Entry> {
+        self.by_name.get(name).map(|i| &self.entries[*i])
+    }
+
+    /// Whether there is an entry of this name.
+    pub fn has(&self, name: &str) -> bool {
+        self.by_name.contains_key(name)
     }
 
     /// Entry names, in archive order.
@@ -73,10 +131,11 @@ impl<'a> Archive<'a> {
 
     /// The contents of an entry, or `None` when there is no such entry.
     pub fn read(&self, name: &str) -> Result<Option<Vec<u8>>> {
-        let Some(e) = self.entries.iter().find(|e| e.name == name) else { return Ok(None) };
+        let Some(e) = self.entry(name) else { return Ok(None) };
         if e.size > MAX_ENTRY {
             bail!("entry too large");
         }
+        self.budget.take(e.size.max(e.compressed))?;
         let d = self.data;
         if u32_at(d, e.local_offset)? != 0x0403_4b50 {
             bail!("broken local header");
@@ -93,7 +152,7 @@ impl<'a> Archive<'a> {
 
     /// An entry as stored, to copy it into another archive unchanged.
     pub fn raw(&self, name: &str) -> Result<Option<OutEntry>> {
-        let Some(e) = self.entries.iter().find(|e| e.name == name) else { return Ok(None) };
+        let Some(e) = self.entry(name) else { return Ok(None) };
         let d = self.data;
         if u32_at(d, e.local_offset)? != 0x0403_4b50 {
             bail!("broken local header");
@@ -520,6 +579,35 @@ mod tests {
                 assert_eq!(String::from_utf8_lossy(&o.stdout).trim(), text.len().to_string());
             }
         }
+    }
+
+    #[test]
+    fn entries_with_the_same_data_or_name() {
+        let noise = vec![7; 5000];
+        let zip = write(&[OutEntry { name: "a.txt".into(), method: 0, crc: 0, size: 5000, data: noise.clone() }]);
+        let (dir, end) = (zip.len() - 22 - 51, zip.len() - 22);
+        assert!(zip[dir..].starts_with(b"PK\x01\x02"));
+        // The one entry named three times in the directory.
+        let named = |names: [&str; 3]| {
+            let mut out = zip[..dir].to_vec();
+            for n in names {
+                out.extend_from_slice(&zip[dir..end - 5]);
+                out.extend_from_slice(n.as_bytes());
+            }
+            out.extend_from_slice(&zip[end..end + 8]);
+            out.extend_from_slice(&[3, 0, 3, 0]);
+            out.extend_from_slice(&(3 * 51u32).to_le_bytes());
+            out.extend_from_slice(&zip[end + 16..]);
+            out
+        };
+        assert!(Archive::open(&named(["a.txt", "b.txt", "c.txt"])).is_err());
+        let small = write(&[OutEntry::new("a.txt", b"x")]);
+        assert_eq!(Archive::open(&small).unwrap().names().count(), 1);
+        // What is read counts each time.
+        let a = Archive::open_within(&zip, Budget::new(12_000)).unwrap();
+        assert!(a.read("a.txt").is_ok() && a.read("a.txt").is_ok() && a.read("a.txt").is_err());
+        assert!(a.has("a.txt") && !a.has("b.txt"));
+        assert_eq!(a.raw("a.txt").unwrap().unwrap().data, noise);
     }
 
     #[test]

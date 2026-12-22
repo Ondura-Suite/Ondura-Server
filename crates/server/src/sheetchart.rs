@@ -234,7 +234,7 @@ pub(crate) fn free_name(zip: &Archive, changed: &BTreeMap<String, String>, stem:
     let mut n = 1;
     loop {
         let name = format!("{stem}{n}.{ext}");
-        if !zip.names().any(|z| z == name) && !changed.contains_key(&name) {
+        if !zip.has(&name) && !changed.contains_key(&name) {
             return name;
         }
         n += 1;
@@ -312,7 +312,7 @@ pub(crate) fn add_charts(zip: &Archive, orig: &[u8], changed: &mut BTreeMap<Stri
         let sheet_rels = text(changed, &sheet_rels_name)?;
         // The sheet's drawing, or a new one.
         let existing = sheet_rels.as_deref().map(rels_of).unwrap_or_default().into_iter().find(|(_, ty, _)| ty.ends_with("/drawing")).map(|(_, _, t)| crate::sheetfile::part_path(part, &t));
-        let drawing = match existing.clone().filter(|d| zip.names().any(|n| n == d) || changed.contains_key(d)) {
+        let drawing = match existing.clone().filter(|d| zip.has(d) || changed.contains_key(d)) {
             Some(d) => d,
             None => {
                 let d = free_name(zip, changed, "xl/drawings/drawing", "xml");

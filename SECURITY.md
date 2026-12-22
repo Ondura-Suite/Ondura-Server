@@ -283,6 +283,16 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   the server is. On kernels without Landlock (before 5.13) they see the
   files the server's user sees; the rest holds there too. `tool_box.rs`
   starts a program in the box and has it try all of this.
+- **Office files and PDFs.** The editors and previews read whatever people
+  upload or share with a link, so each file is read and written in a process
+  of its own (`officejob.rs`) that gets it through a pipe and can reach
+  nothing else: no file at all, no sockets, no environment. It has a minute
+  of processor time and 2 GB of memory; a file made to take more ends that
+  one request, not the server. At most four such jobs run at a time, two of
+  one account or share link, and what a file unpacks to and consists of has
+  a limit too (`zipread.rs`, `xml.rs`). Reading the text of attachments for
+  mail rules stops after 256 MB or a minute for the whole message, archives
+  in archives included.
 - **Process.** Runs as a dedicated unprivileged `ondura` user under a hardened
   systemd unit; binds the low ports through `CAP_NET_BIND_SERVICE` rather than
   running as root. The unit also keeps it to internet and local sockets,

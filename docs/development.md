@@ -159,6 +159,16 @@ its purpose. The server starts itself as `ondura-server run-tool …` for
 that, so the sub-command must stay. `tests/tool_box.rs` checks the box from
 the inside.
 
+The server's own readers and writers of Office files and PDFs run in a
+process too, `ondura-server office-job`. The rest of the server uses them
+only through `officejob` (`open`, `write`, `preview` …), which starts it,
+hands the file over and waits; a new kind of job is a variant of `Job` there.
+The process sees no files (`sandbox::shut_in`), so a job is given everything
+it needs. Under `cargo test`, and where the system has no `/proc`, the same
+code runs in the server itself. ZIP archives are read only through
+`zipread::Archive`, which counts what it unpacks, and XML through
+`xml::Node::parse_within` or with a `xml::Room`, which counts elements.
+
 Session tokens and app passwords are in the database as
 `store::kept_token(value)` (their SHA-256); look them up through the store's
 functions, never by the value itself. Rows from releases up to 1.0.112 are

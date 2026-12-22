@@ -51,10 +51,10 @@ fn local(name: &str) -> String {
 impl El {
     fn parse(xml: &str) -> Result<El> {
         let mut r = Reader::from_str(xml);
+        let mut room = crate::xml::Room(crate::xml::MAX_DOCUMENT);
         let mut stack = vec![El { name: "#document".into(), ..Default::default() }];
         let attrs = |e: &quick_xml::events::BytesStart<'_>| -> Vec<(String, String)> {
-            e.attributes()
-                .flatten()
+            crate::xml::attributes(e)
                 .filter(|a| !a.key.as_ref().starts_with("xmlns"))
                 .map(|a| (local(a.key.as_ref()), a.normalized_value(quick_xml::XmlVersion::Implicit1_0).map(|v| v.into_owned()).unwrap_or_default()))
                 .collect()
@@ -74,17 +74,24 @@ impl El {
                     if stack.len() > crate::xml::MAX_DEPTH {
                         bail!("XML nested too deeply");
                     }
-                    stack.push(El { name: local(e.name().as_ref()), attrs: attrs(&e), kids: Vec::new() })
+                    let attrs = attrs(&e);
+                    room.take(attrs.len()).map_err(|e| anyhow!(e))?;
+                    stack.push(El { name: local(e.name().as_ref()), attrs, kids: Vec::new() })
                 }
                 Event::Empty(e) => {
-                    let el = El { name: local(e.name().as_ref()), attrs: attrs(&e), kids: Vec::new() };
+                    let attrs = attrs(&e);
+                    room.take(attrs.len()).map_err(|e| anyhow!(e))?;
+                    let el = El { name: local(e.name().as_ref()), attrs, kids: Vec::new() };
                     stack.last_mut().ok_or_else(|| anyhow!("unbalanced XML"))?.kids.push(Kid::El(el));
                 }
                 Event::End(_) => {
                     let el = stack.pop().ok_or_else(|| anyhow!("unbalanced XML"))?;
                     stack.last_mut().ok_or_else(|| anyhow!("unbalanced XML"))?.kids.push(Kid::El(el));
                 }
-                Event::Text(t) => text(&mut stack, &t.into_inner()),
+                Event::Text(t) => {
+                    room.take(0).map_err(|e| anyhow!(e))?;
+                    text(&mut stack, &t.into_inner());
+                }
                 Event::CData(t) => text(&mut stack, &t.into_inner()),
                 Event::GeneralRef(g) => {
                     let s = match g.resolve_char_ref().ok().flatten() {

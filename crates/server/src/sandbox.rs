@@ -47,6 +47,7 @@ pub fn keep_out(paths: Vec<PathBuf>) {
 pub fn command(tool: &str, read: &[&Path], write: &[&Path]) -> Command {
     let Some(me) = launcher() else { return Command::new(tool) };
     let mut c = Command::new(me);
+    named(&mut c);
     c.arg(LAUNCHER);
     for p in read {
         c.arg("--read").arg(p);
@@ -67,7 +68,55 @@ fn launcher() -> Option<PathBuf> {
         // Under `cargo test` the running program is the test binary.
         return None;
     }
-    std::env::current_exe().ok().filter(|p| p.is_file())
+    // Not by its name: after an update there is another program of that name,
+    // or none, until the server is restarted.
+    Some(PathBuf::from("/proc/self/exe")).filter(|p| p.exists())
+}
+
+/// This program started again for a job on an uploaded file (see
+/// `officejob`), without the environment. `None` where it can't be.
+pub fn own(sub_command: &str) -> Option<Command> {
+    let mut c = Command::new(launcher()?);
+    named(&mut c);
+    c.arg(sub_command).env_clear();
+    Some(c)
+}
+
+/// Shown in the process list instead of `/proc/self/exe`.
+fn named(c: &mut Command) {
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::arg0(c, "ondura-server");
+    #[cfg(not(unix))]
+    let _ = c;
+}
+
+/// Confines this process to what it has been handed: no file at all, no
+/// sockets, a minute of processor time and two gigabytes of memory.
+pub fn shut_in() {
+    #[cfg(target_os = "linux")]
+    {
+        use landlock::{ABI, Access, AccessFs, AccessNet, Ruleset, RulesetAttr, Scope};
+        limits(60, 2 << 30);
+        // Best effort, as in `confine`.
+        let _ = Ruleset::default()
+            .handle_access(AccessFs::from_all(ABI::V5))
+            .and_then(|r| r.handle_access(AccessNet::from_all(ABI::V5)))
+            .and_then(|r| r.scope(Scope::from_all(ABI::V6)))
+            .and_then(|r| r.create())
+            .and_then(|r| r.restrict_self());
+        refuse_sockets();
+    }
+}
+
+/// Processor time in seconds, memory in bytes, no core dumps; and when the
+/// machine runs out of memory, this process ends first.
+#[cfg(target_os = "linux")]
+fn limits(seconds: u64, memory: u64) {
+    use rlimit::Resource;
+    let _ = Resource::CORE.set(0, 0);
+    let _ = Resource::CPU.set(seconds, seconds);
+    let _ = Resource::DATA.set(memory, memory);
+    let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
 }
 
 /// `run-tool [--read PATH]… [--write PATH]… [--hide PATH]… -- TOOL ARGS…`:
@@ -121,12 +170,8 @@ fn exec(mut c: Command) -> anyhow::Error {
 
 #[cfg(target_os = "linux")]
 fn confine(read: &[PathBuf], write: &[PathBuf], hide: &[PathBuf]) {
-    use rlimit::Resource;
-    let _ = Resource::CORE.set(0, 0);
-    let _ = Resource::CPU.set(600, 600);
-    let _ = Resource::FSIZE.set(2 << 30, 2 << 30);
-    let _ = Resource::DATA.set(4 << 30, 4 << 30);
-    let _ = std::fs::write("/proc/self/oom_score_adj", "1000");
+    limits(600, 4 << 30);
+    let _ = rlimit::Resource::FSIZE.set(2 << 30, 2 << 30);
     // Best effort by design: whatever the kernel doesn't know is left out.
     let _ = landlock_rules(read, write, hide);
     refuse_sockets();

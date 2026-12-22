@@ -290,7 +290,7 @@ pub(crate) fn prefix_of(name: &[u8]) -> String {
 
 /// Attributes of a tag as written (values still escaped).
 pub(crate) fn raw_attrs(e: &BytesStart) -> Vec<(String, String)> {
-    e.attributes().flatten().map(|a| (a.key.as_ref().to_string(), a.value.to_string())).collect()
+    crate::xml::attributes(e).map(|a| (a.key.as_ref().to_string(), a.value.to_string())).collect()
 }
 
 pub(crate) fn get_attr<'a>(attrs: &'a [(String, String)], local_name: &str) -> Option<&'a str> {
@@ -365,6 +365,7 @@ pub(crate) fn events(xml: &str) -> Result<Vec<Ev>> {
     // trees and walk them by calling themselves, so a file nested without
     // end would overflow the stack and end the whole server.
     let mut open = 0usize;
+    let mut room = crate::xml::Room(crate::xml::MAX_DOCUMENT);
     loop {
         let ev = r.read_event().map_err(|e| anyhow!("XML: {e}"))?;
         let end = r.buffer_position() as usize;
@@ -384,6 +385,11 @@ pub(crate) fn events(xml: &str) -> Result<Vec<Ev>> {
             }
             _ => EvKind::Other,
         };
+        let attrs = match &kind {
+            EvKind::Open { attrs, .. } | EvKind::Empty { attrs, .. } => attrs.len(),
+            _ => 0,
+        };
+        room.take(attrs).map_err(|e| anyhow!(e))?;
         out.push(Ev { start: pos, end, kind });
         pos = end;
     }
@@ -1819,7 +1825,7 @@ pub fn write_onto_with(orig: &[u8], book: &Book, values: &HashMap<String, HashMa
             }
             None => {
                 // A new sheet.
-                while zip.names().any(|n| n == format!("xl/worksheets/sheet{next_part}.xml")) || changed.contains_key(&format!("xl/worksheets/sheet{next_part}.xml")) {
+                while zip.has(&format!("xl/worksheets/sheet{next_part}.xml")) || changed.contains_key(&format!("xl/worksheets/sheet{next_part}.xml")) {
                     next_part += 1;
                 }
                 let part = format!("xl/worksheets/sheet{next_part}.xml");
