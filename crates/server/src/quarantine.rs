@@ -341,7 +341,9 @@ fn page(title: &str, body: &str) -> axum::response::Response {
     h.insert("Content-Security-Policy", HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
-    h.insert("Referrer-Policy", HeaderValue::from_static("no-referrer"));
+    // Not "no-referrer": browsers then send "Origin: null" with the form, and
+    // the release is refused.
+    h.insert("Referrer-Policy", HeaderValue::from_static("same-origin"));
     h.insert("X-Robots-Tag", HeaderValue::from_static("noindex"));
     r
 }
@@ -477,7 +479,9 @@ mod tests {
         let token = s.quarantine_token(a).unwrap();
         assert!(crate::meetings::is_token(&token));
         let h = axum::http::HeaderMap::new();
-        let page = body(super::release_page(&app, &token, false, &h).await).await;
+        let page = super::release_page(&app, &token, false, &h).await;
+        assert_eq!(page.headers()["Referrer-Policy"], "same-origin");
+        let page = body(page).await;
         assert!(page.contains("You won") && page.contains("<form method=post>"));
         assert_eq!(s.quarantine_count(user.id).unwrap(), 4);
         let page = body(super::release_page(&app, &token, true, &h).await).await;
