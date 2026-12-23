@@ -556,12 +556,20 @@ pub struct Busy {
     pub recurring: bool,
 }
 
+/// Entries read for one view. A calendar somebody else fills, with
+/// invitations or as a feed, can have thousands of daily series, and each
+/// comes once for every day shown.
+pub const MOST_SHOWN: usize = 20_000;
+
 /// Busy times of a mailbox in `[from, to)` (all calendars, free and
 /// cancelled items left out).
 pub fn busy_times(app: &Shared, user_id: i64, from: i64, to: i64) -> Result<Vec<Busy>> {
     let mut out = Vec::new();
     for f in calendar_folders(app, user_id)? {
         for item in app.store.events_in_range(f.id, from, to)? {
+            if out.len() >= MOST_SHOWN {
+                break;
+            }
             let Some(e) = item.event() else { continue };
             if e.cancelled {
                 continue;

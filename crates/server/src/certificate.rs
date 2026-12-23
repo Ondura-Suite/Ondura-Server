@@ -9,8 +9,10 @@
 //! hook of the certificate, which copies each renewed certificate to the
 //! paths in `[tls]`; the server picks it up without a restart.
 
+use std::fs::File;
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -67,17 +69,15 @@ pub fn obtain(config_path: &Path, cfg: &Config, req: Request) -> Result<()> {
     }
 
     let dir = webroot(&cfg.data_dir).join(".well-known/acme-challenge");
-    std::fs::create_dir_all(&dir).with_context(|| format!("create {}", dir.display()))?;
     for d in [webroot(&cfg.data_dir), webroot(&cfg.data_dir).join(".well-known"), dir.clone()] {
-        set_mode(&d, 0o755)?;
+        open_folder(&d)?;
     }
 
     // Before asking Let's Encrypt (whose limits allow only a few failed
     // attempts an hour): does the server answer a challenge file at all?
     let token = format!("ondura-check-{:016x}", rand::random::<u64>());
     let probe = dir.join(&token);
-    std::fs::write(&probe, &token).context("write the test file")?;
-    set_mode(&probe, 0o644)?;
+    new_file(&probe, 0o644, None, token.as_bytes()).context("write the test file")?;
     let path = format!("{CHALLENGE_PREFIX}{token}");
     let local = loopback(listener).iter().any(|a| fetch(*a, &cfg.hostname, &path).is_some_and(|b| b == token));
     let public = req.skip_check || !local || reachable(&cfg.hostname, &path, &token);
@@ -151,27 +151,54 @@ pub fn install(cfg: &Config, lineage: Option<PathBuf>) -> Result<()> {
             && !dir.exists()
         {
             std::fs::create_dir_all(dir).with_context(|| format!("create {}", dir.display()))?;
-            set_mode(dir, 0o750)?;
+            std::fs::set_permissions(dir, PermissionsExt::from_mode(0o750)).with_context(|| format!("set permissions of {}", dir.display()))?;
             if let Some(gid) = gid {
                 std::os::unix::fs::chown(dir, None, Some(gid))?;
             }
         }
         // Written next to the target and renamed: the server never reads a half-written file.
         let tmp = to.with_extension("new");
-        {
-            let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(&tmp).with_context(|| format!("write {}", tmp.display()))?;
-            set_mode(&tmp, 0o640)?;
-            f.write_all(&data)?;
-            f.sync_all()?;
-        }
-        if let Some(gid) = gid {
-            std::os::unix::fs::chown(&tmp, None, Some(gid))?;
-        }
+        new_file(&tmp, 0o640, gid, &data)?;
         std::fs::rename(&tmp, to).with_context(|| format!("replace {}", to.display()))?;
         println!("Installed the {what} as {}", to.display());
     }
     println!("Ondura Server uses the new certificate within five minutes, without a restart.");
     Ok(())
+}
+
+// Root writes here into folders that belong to the service account. Whoever
+// has that account could put a link in the way of a file, so nothing is
+// opened through one, and owner and mode are set on what is open.
+
+/// A new file at `path`, in place of whatever is there.
+fn new_file(path: &Path, mode: u32, group: Option<u32>, data: &[u8]) -> Result<()> {
+    let write = || -> std::io::Result<()> {
+        match std::fs::remove_file(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+            _ => {}
+        }
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(path)?;
+        if group.is_some() {
+            std::os::unix::fs::fchown(&f, None, group)?;
+        }
+        f.set_permissions(PermissionsExt::from_mode(mode))?;
+        f.write_all(data)?;
+        f.sync_all()
+    };
+    write().with_context(|| format!("write {}", path.display()))
+}
+
+/// Makes a folder everybody may read, or opens the one that is there.
+fn open_folder(path: &Path) -> Result<()> {
+    let open = || -> std::io::Result<()> {
+        match std::fs::DirBuilder::new().mode(0o755).create(path) {
+            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(e),
+            _ => {}
+        }
+        let d: File = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW).open(path)?;
+        d.set_permissions(PermissionsExt::from_mode(0o755))
+    };
+    open().with_context(|| format!("prepare the folder {}", path.display()))
 }
 
 fn lineage(hostname: &str) -> PathBuf {
@@ -228,11 +255,6 @@ fn group_id(name: &str) -> Option<u32> {
     })
 }
 
-fn set_mode(path: &Path, mode: u32) -> Result<()> {
-    use std::os::unix::fs::PermissionsExt;
-    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).with_context(|| format!("set permissions of {}", path.display()))
-}
-
 fn is_root() -> bool {
     use std::os::unix::fs::MetadataExt;
     std::fs::metadata("/proc/self").map(|m| m.uid() == 0).unwrap_or(false)
@@ -261,6 +283,38 @@ mod tests {
         assert!(challenge_file(&dir, "/.well-known/acme-challenge/../../config.toml").is_none());
         assert!(challenge_file(&dir, "/.well-known/acme-challenge/").is_none());
         assert!(challenge_file(&dir, "/.well-known/acme-challenge/a%2Fb").is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A link in the way of a certificate or a challenge folder is replaced
+    /// or refused; what it leads to stays as it is.
+    #[test]
+    fn links_are_not_followed() {
+        use std::os::unix::fs::{MetadataExt, symlink};
+        let dir = std::env::temp_dir().join(format!("ondura-links-{}", uuid::Uuid::new_v4().simple()));
+        std::fs::create_dir_all(dir.join("private")).unwrap();
+        std::fs::set_permissions(dir.join("private"), PermissionsExt::from_mode(0o700)).unwrap();
+        let secret = dir.join("private/secret");
+        std::fs::write(&secret, "secret").unwrap();
+        std::fs::set_permissions(&secret, PermissionsExt::from_mode(0o600)).unwrap();
+        let mode = |p: &Path| std::fs::symlink_metadata(p).unwrap().mode() & 0o7777;
+
+        let file = dir.join("privkey.new");
+        symlink(&secret, &file).unwrap();
+        new_file(&file, 0o640, None, b"key").unwrap();
+        assert!(std::fs::symlink_metadata(&file).unwrap().is_file());
+        assert_eq!((std::fs::read(&file).unwrap(), mode(&file)), (b"key".to_vec(), 0o640));
+        assert_eq!((std::fs::read(&secret).unwrap(), mode(&secret)), (b"secret".to_vec(), 0o600));
+        // One left over from a run that broke off.
+        new_file(&file, 0o640, None, b"next").unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), b"next");
+
+        symlink(dir.join("private"), dir.join("acme")).unwrap();
+        assert!(open_folder(&dir.join("acme")).is_err());
+        assert_eq!(mode(&dir.join("private")), 0o700);
+        open_folder(&dir.join("other")).unwrap();
+        open_folder(&dir.join("other")).unwrap();
+        assert_eq!(mode(&dir.join("other")), 0o755);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

@@ -863,6 +863,9 @@ impl Store {
     pub fn site_events(&self, site_id: i64, from: i64, to: i64) -> Result<Vec<SiteEvent>> {
         let mut out = Vec::new();
         for e in self.site_event_series(site_id, from, to)? {
+            if out.len() >= crate::calendar::MOST_SHOWN {
+                break;
+            }
             let Some(rule) = e.recurrence.clone() else {
                 out.push(e);
                 continue;

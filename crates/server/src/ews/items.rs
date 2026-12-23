@@ -381,20 +381,26 @@ fn calendar_view(ctx: &Ctx, folder: &Folder, view: &Node, shape: &Shape) -> EwsR
         return Err(EwsError::new("ErrorCalendarViewRangeTooBig", "The time range of a calendar view may be at most two years."));
     }
     let max: usize = view.attr("MaxEntriesReturned").and_then(|m| m.parse().ok()).unwrap_or(1000);
-    let mut entries: Vec<(i64, String)> = Vec::new();
+    let mut found = Vec::new();
     for item in ctx.app.store.events_in_range(folder.id, from, to)? {
         let Some(e) = item.event() else { continue };
+        found.push((item, e));
+    }
+    // Only what is sent gets written: a series comes once for each day.
+    let mut entries = Vec::new();
+    for (n, (_, e)) in found.iter().enumerate() {
         if e.recurrence.is_some() {
-            for o in e.occurrences(from, to) {
-                entries.push((o.start, event_xml(ctx, &item, &e, Some(&o), shape, true)));
-            }
+            entries.extend(e.occurrences(from, to).into_iter().map(|o| (o.start, n, Some(o))));
         } else if e.start < to && (e.end > from || e.start >= from) {
-            entries.push((e.start, event_xml(ctx, &item, &e, None, shape, true)));
+            entries.push((e.start, n, None));
+        }
+        if entries.len() > crate::calendar::MOST_SHOWN {
+            break;
         }
     }
-    entries.sort_by_key(|(s, _)| *s);
+    entries.sort_by_key(|(start, ..)| *start);
     let total = entries.len();
-    let inner: String = entries.into_iter().take(max).map(|(_, x)| x).collect();
+    let inner: String = entries.iter().take(max.min(crate::calendar::MOST_SHOWN)).map(|(_, n, o)| event_xml(ctx, &found[*n].0, &found[*n].1, o.as_ref(), shape, true)).collect();
     Ok(format!(r#"<m:RootFolder TotalItemsInView="{total}" IncludesLastItemInRange="{}"><t:Items>{inner}</t:Items></m:RootFolder>"#, total <= max))
 }
 

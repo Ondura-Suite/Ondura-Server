@@ -48,6 +48,8 @@ const MAX_ELEMENTS: usize = 20_000;
 /// Declared at one place in the tree.
 const MAX_NAMESPACES: usize = 50;
 const MAX_PREFIXES: usize = 20;
+/// Of one element, which has five or six.
+const MAX_ATTRIBUTES: usize = 100;
 
 /// Settings kept in the server settings (Admin Center → Settings).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -300,9 +302,12 @@ fn parse_xml(text: &str) -> Result<XEl> {
         if !valid_name(&el.name) {
             bail!("a name in the answer isn't valid");
         }
-        for a in e.attributes() {
+        for (n, a) in e.attributes().enumerate() {
             let a = a?;
             let key = a.key.as_ref().to_string();
+            if n >= MAX_ATTRIBUTES {
+                bail!("the answer has too many attributes");
+            }
             if !valid_name(&key) {
                 bail!("a name in the answer isn't valid");
             }
@@ -832,6 +837,9 @@ pub(crate) mod tests {
         assert!(parse_xml(&format!("<a{}><b{}/></a>", decls(MAX_NAMESPACES), decls(1))).is_err());
         assert!(parse_xml(&format!("<a>{}</a>", format!("<b{}/>", decls(2)).repeat(1000))).is_ok());
         assert!(parse_xml(&format!("<a>{}</a>", "<b/>".repeat(MAX_ELEMENTS))).is_err());
+        let attrs = |n: usize| (0..n).map(|i| format!(" a{i}=\"\"")).collect::<String>();
+        assert!(parse_xml(&format!("<a{}/>", attrs(MAX_ATTRIBUTES))).is_ok());
+        assert!(parse_xml(&format!("<a{}/>", attrs(MAX_ATTRIBUTES + 1))).is_err());
         let list = |n: usize| parse_xml(&format!("<m><e:InclusiveNamespaces xmlns:e=\"{EXC_C14N}\" PrefixList=\"{}\"/></m>", "xs ".repeat(n))).unwrap();
         assert_eq!(inclusive_prefixes(&Vec::new(), &list(MAX_PREFIXES)).unwrap().len(), MAX_PREFIXES);
         assert!(inclusive_prefixes(&Vec::new(), &list(MAX_PREFIXES + 1)).is_err());

@@ -115,6 +115,9 @@ pub fn list(app: &Shared, user: &User, query: &str) -> ApiResult {
     let mut out = Vec::new();
     for folder in calendar_folders(app, owner)? {
         for item in app.store.events_in_range(folder, from, to).map_err(internal)? {
+            if out.len() >= crate::calendar::MOST_SHOWN {
+                break;
+            }
             let Some(e) = item.event() else { continue };
             let private = matches!(e.sensitivity, crate::model::Sensitivity::Private | crate::model::Sensitivity::Confidential);
             let blocks_only = access < CalendarAccess::Read || (private && access < CalendarAccess::Write);
@@ -634,6 +637,8 @@ pub fn rooms(app: &Shared, user: &User, query: &str) -> ApiResult {
 
 /// Largest calendar file a subscription may download.
 const MAX_FEED: usize = 5 * 1024 * 1024;
+/// Characters of all descriptions sent with a feed's view.
+const MOST_TEXT: usize = 5_000_000;
 /// How often subscribed calendars are fetched again.
 pub const REFRESH_EVERY: i64 = 3600;
 
@@ -763,12 +768,16 @@ pub async fn subscribe(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if app.store.subscriptions(user.id).map_err(internal)?.len() >= 20 {
         return Err(bad("You can subscribe to at most 20 calendars."));
     }
+    if b.url.len() > 4000 {
+        return Err(bad("The address is too long."));
+    }
     let data = fetch_feed(&b.url).await.map_err(bad)?;
     let name = if b.name.trim().is_empty() {
         data.lines().find_map(|l| l.strip_prefix("X-WR-CALNAME:")).map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).unwrap_or_else(|| b.url.clone())
     } else {
         b.name.trim().to_string()
     };
+    let name: String = name.chars().filter(|c| !c.is_control()).take(200).collect();
     let id = app.store.add_subscription(user.id, &name, b.url.trim(), &data).map_err(internal)?;
     Ok(json!({ "id": id, "name": name }))
 }
@@ -794,14 +803,18 @@ pub fn subscription_events(app: &Shared, user: &User, query: &str) -> ApiResult 
     }
     let data = app.store.subscription_data(user.id, id).map_err(internal)?.ok_or_else(super::not_found)?;
     let cal = crate::ical::parse(&data);
-    let mut out = Vec::new();
+    let (mut out, mut text) = (Vec::new(), 0);
     for e in &cal.events {
+        if out.len() >= crate::calendar::MOST_SHOWN {
+            break;
+        }
         let meet = meeting_link(&e.body);
         let description: String = e.body.chars().take(20_000).collect();
         for o in e.occurrences(from, to) {
             let mut v = occurrence_json(0, 0, e, meet.as_deref(), (o.start, o.end, o.original_start), o.exception.as_ref());
             v["subscription"] = json!(id);
-            v["description"] = json!(description);
+            text += description.len();
+            v["description"] = json!(if text <= MOST_TEXT { description.as_str() } else { "" });
             out.push(v);
         }
     }

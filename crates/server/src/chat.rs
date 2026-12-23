@@ -1201,11 +1201,12 @@ impl Store {
         self.db_read().query_row("SELECT data FROM link_previews WHERE url = ?1 AND fetched >= ?2", params![url, now() - max_age], |r| r.get(0)).optional()
     }
 
+    /// Keeps a link's preview, with its picture: the newest 2,000 of them.
     pub fn set_link_preview(&self, url: &str, data: &str) -> Result<()> {
         let db = self.db();
         db.execute("INSERT INTO link_previews (url, data, fetched) VALUES (?1, ?2, ?3) ON CONFLICT (url) DO UPDATE SET data = excluded.data, fetched = excluded.fetched", params![url, data, now()])?;
         // Old previews go.
-        db.execute("DELETE FROM link_previews WHERE fetched < ?1", [now() - 30 * 86_400])?;
+        db.execute("DELETE FROM link_previews WHERE fetched < ?1 OR url NOT IN (SELECT url FROM link_previews ORDER BY fetched DESC, url LIMIT 2000)", [now() - 30 * 86_400])?;
         Ok(())
     }
 

@@ -282,9 +282,21 @@ async fn send_all(app: &Shared, user_id: i64, messages: &[Both]) {
     futures::future::join_all(subs.into_iter().map(to)).await;
 }
 
+/// The message as the browser gets it. A push message has little room, and
+/// a notification shows two or three lines: a long subject or name is cut
+/// instead of the message getting lost.
+fn payload(msg: &Message) -> Result<Vec<u8>> {
+    let cut = |s: &str, most: usize| -> String {
+        let clean: String = s.chars().take(most + 1).map(|c| if c.is_control() { ' ' } else { c }).collect();
+        if clean.chars().count() > most { clean.chars().take(most - 1).chain(['…']).collect() } else { clean }
+    };
+    let small = Message { title: cut(&msg.title, 200), body: cut(&msg.body, 400), url: msg.url.clone(), tag: msg.tag.clone() };
+    Ok(serde_json::to_vec(&small)?)
+}
+
 async fn send_to(app: &Shared, v: &Vapid, s: &Subscription, msg: &Message) {
     let result = async {
-        let body = encrypt(&serde_json::to_vec(msg)?, &s.p256dh, &s.auth)?;
+        let body = encrypt(&payload(msg)?, &s.p256dh, &s.auth)?;
         let headers = [
             ("Authorization", v.authorization(&s.endpoint, &format!("mailto:postmaster@{}", app.cfg.hostname))?),
             ("Content-Encoding", "aes128gcm".to_string()),
@@ -541,6 +553,18 @@ mod tests {
         key.verify(format!("{}.{}", parts[0], parts[1]).as_bytes(), &URL_SAFE_NO_PAD.decode(parts[2]).unwrap()).unwrap();
         assert!(a.authorization("http://x/y", "mailto:a@b").is_err());
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn long_texts_still_arrive() {
+        let msg = Message { title: "ü".repeat(5000), body: format!("Zeile 1\nZeile 2 {}", "語".repeat(5000)), url: "/mail".into(), tag: "mail-1".into() };
+        let sent = payload(&msg).unwrap();
+        assert!(sent.len() < 3000, "{}", sent.len());
+        let v: serde_json::Value = serde_json::from_slice(&sent).unwrap();
+        assert!(v["title"].as_str().unwrap().ends_with('…') && v["body"].as_str().unwrap().starts_with("Zeile 1 Zeile 2 語"));
+        let short = Message { title: "Hallo".into(), body: "x".repeat(400), url: "/mail".into(), tag: "t".into() };
+        let v: serde_json::Value = serde_json::from_slice(&payload(&short).unwrap()).unwrap();
+        assert_eq!((v["title"].as_str(), v["body"].as_str().map(str::len)), (Some("Hallo"), Some(400)));
     }
 
     #[test]

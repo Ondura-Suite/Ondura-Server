@@ -1088,7 +1088,19 @@ async fn calendar_subscriptions_show_their_events() {
     assert_eq!(r["events"][0]["allDay"], true);
     assert!(calendar_api::subscription_events(&app, &anna, &q).is_err());
     assert_eq!(calendar_api::subscriptions(&app, &user).unwrap()["subscriptions"][0]["name"], "Feiertage");
-    calendar_api::unsubscribe(&app, &user, &body(serde_json::json!({ "id": id }))).unwrap();
+    // Thousands of daily events with long texts: a feed's owner decides what
+    // is in it, not how much of the server's memory a view takes.
+    let event = |n: usize| format!("BEGIN:VEVENT\r\nUID:{n}\r\nDTSTART:20261201T080000Z\r\nRRULE:FREQ=DAILY\r\n{}END:VEVENT\r\n", if n < 60 { format!("DESCRIPTION:{}\r\n", "x".repeat(20_000)) } else { String::new() });
+    let heavy = format!("BEGIN:VCALENDAR\r\n{}END:VCALENDAR\r\n", (0..3000).map(event).collect::<String>());
+    let big = app.store.add_subscription(user.id, "Viel", "https://example.org/v.ics", &heavy).unwrap();
+    let r = calendar_api::subscription_events(&app, &user, &q.replace(&format!("id={id}"), &format!("id={big}"))).unwrap();
+    let events = r["events"].as_array().unwrap();
+    assert!((20_000..20_100).contains(&events.len()), "{}", events.len());
+    let text: usize = events.iter().map(|e| e["description"].as_str().unwrap().len()).sum();
+    assert!((4_000_000..=5_000_000).contains(&text), "{text}");
+    for id in [big, id] {
+        calendar_api::unsubscribe(&app, &user, &body(serde_json::json!({ "id": id }))).unwrap();
+    }
     assert!(calendar_api::subscriptions(&app, &user).unwrap()["subscriptions"].as_array().unwrap().is_empty());
 }
 

@@ -90,8 +90,7 @@ fn local(name: &str) -> &str {
 }
 
 fn attr(e: &BytesStart, key: &str) -> Option<String> {
-    e.attributes()
-        .flatten()
+    crate::xml::attributes(e)
         .find(|a| local(a.key.as_ref()) == key)
         .and_then(|a| a.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok().map(|v| v.into_owned()))
 }
