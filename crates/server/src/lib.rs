@@ -51,6 +51,7 @@ pub mod pptxfile;
 pub mod sheetchart;
 pub mod signin;
 pub mod sandbox;
+pub mod secrets;
 pub mod sheetnotes;
 pub mod sheetpivot;
 pub mod sheetlook;
@@ -212,6 +213,11 @@ enum Command {
         #[command(subcommand)]
         cmd: DkimCmd,
     },
+    /// The keys and passwords that are sealed in the database.
+    Secrets {
+        #[command(subcommand)]
+        cmd: SecretsCmd,
+    },
     /// Provision a local PostgreSQL database and switch the configuration to
     /// it. Run as root after installing the `postgresql` package.
     SetupPostgres {
@@ -348,6 +354,14 @@ enum DkimCmd {
 }
 
 #[derive(Subcommand)]
+enum SecretsCmd {
+    /// Start over without `secrets.key` when it is lost for good. Domains get
+    /// new DKIM keys; two-step sign-in and the passwords for other systems
+    /// have to be set up again.
+    Reset,
+}
+
+#[derive(Subcommand)]
 enum QueueCmd {
     List,
     Retry { id: i64 },
@@ -367,6 +381,7 @@ fn open_store(cfg: &Config) -> Result<Store> {
     if let Some(dir) = dir {
         store.is_in(dir);
     }
+    store.secrets_in(&cfg.data_dir);
     Ok(store)
 }
 
@@ -779,7 +794,26 @@ fn run_command(cfg: &Config, command: Command) -> Result<()> {
                 DkimCmd::Generate { domain } => smtp::dkim::generate(&s, &store::normalize_domain(&domain)?)?,
                 DkimCmd::Show { domain } => s.dkim(&domain)?.ok_or_else(|| anyhow!("no DKIM key for {domain}"))?,
             };
-            println!("{}._domainkey.{}. TXT \"{}\"", key.selector, key.domain, smtp::dkim::dns_record(&key));
+            println!("{}", smtp::dkim::dns_line(&key));
+            Ok(())
+        }
+        Command::Secrets { cmd: SecretsCmd::Reset } => {
+            let gone = open_store(&cfg)?.reset_secrets()?;
+            for key in &gone.dkim {
+                println!("New DKIM key for {}. Publish it in the DNS:\n  {}", key.domain, smtp::dkim::dns_line(key));
+            }
+            for email in &gone.two_step {
+                println!("Two-step sign-in is off for {email}.");
+            }
+            for section in gone.settings {
+                println!("Enter again in the Admin Center: {}.", match section {
+                    "oidc" => "the client secret for single sign-on, which is off until then",
+                    "ldap" => "the password for the directory, whose sync is off until then",
+                    "ice" => "the password of the TURN server",
+                    _ => "the GIPHY key",
+                });
+            }
+            println!("What was sealed with the old key is gone. Start the server again: sudo systemctl start ondura-server");
             Ok(())
         }
         Command::Dns { domain } => {
@@ -849,6 +883,7 @@ async fn serve(cfg: Config, config_path: std::path::PathBuf) -> Result<()> {
     let _ = admin::started();
     sysmon::spawn();
     let store = open_store(&cfg)?;
+    store.seal_secrets().context("open the keys and passwords in the database")?;
     let mut reloaders = Vec::new();
     let (smtp_tls, https_tls) = match (&cfg.tls.cert, &cfg.tls.key) {
         (Some(cert), Some(key)) => {

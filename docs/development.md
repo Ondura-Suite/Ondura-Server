@@ -212,6 +212,13 @@ Session tokens and app passwords are in the database as
 functions, never by the value itself. Rows from releases up to 1.0.112 are
 hashed when the database is opened.
 
+A secret the server has to use again (a private key, a password for another
+system) goes into the database as `Store::seal(about, plain)` and comes back
+through `Store::unseal` (`secrets.rs`). `about` names what it is and whose; it
+is part of the seal, so it must never change. One in the settings of the Admin
+Center needs only a line in `SEALED` of `app.rs`. A new kind has to be taken
+care of in `Store::reset_secrets` too.
+
 A connection that stays open rests on a right that can be taken away in the
 meantime. `Store::rights` tells whenever somebody may have lost one: when a
 statement deletes or changes something in a table of `db::RIGHTS`, once it is

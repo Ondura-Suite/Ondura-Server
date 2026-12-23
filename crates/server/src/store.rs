@@ -2359,6 +2359,7 @@ pub struct Device {
 pub struct DkimKey {
     pub domain: String,
     pub selector: String,
+    /// Sealed, see [`crate::secrets`].
     #[serde(skip)]
     pub private_key: String,
     pub public_key: String,
@@ -2391,6 +2392,7 @@ pub struct Store {
     /// Who has news in their conversations.
     pub(crate) news: Arc<crate::chat::News>,
     rights: Arc<watch::Sender<u64>>,
+    pub(crate) secrets: Arc<crate::secrets::Secrets>,
 }
 
 #[derive(Default)]
@@ -2639,7 +2641,9 @@ impl Store {
             let schema = format!("t{}_{n}", std::process::id());
             // Through a worker thread like the store's: tokio tests can't block here.
             Db::connect_postgres(&base)?.execute_batch(&format!("DROP SCHEMA IF EXISTS {schema} CASCADE; CREATE SCHEMA {schema}"))?;
-            return Self::connect_postgres(&format!("{base} options='-c search_path={schema}'"));
+            let store = Self::connect_postgres(&format!("{base} options='-c search_path={schema}'"))?;
+            store.secrets_of_test();
+            return Ok(store);
         }
         let path = std::env::temp_dir().join(format!("ondura-test-{}-{n}.db", std::process::id()));
         for ext in ["", "-wal", "-shm"] {
@@ -2647,6 +2651,7 @@ impl Store {
         }
         let mut store = Self::open(&path)?;
         Arc::get_mut(&mut store.readers).expect("new store").temp = Some(path);
+        store.secrets_of_test();
         Ok(store)
     }
 
@@ -2664,7 +2669,7 @@ impl Store {
             "INSERT INTO meta (key, value) VALUES ('schema_version', '{SCHEMA_VERSION}') ON CONFLICT (key) DO NOTHING"
         ))?;
         let (notify, _) = broadcast::channel(1024);
-        let store = Store { conn: Arc::new(Mutex::new(db)), readers: Arc::default(), notify, sums: Arc::default(), disk: Arc::default(), looked: Arc::default(), news: Arc::default(), rights: Arc::default() };
+        let store = Store { conn: Arc::new(Mutex::new(db)), readers: Arc::default(), notify, sums: Arc::default(), disk: Arc::default(), looked: Arc::default(), news: Arc::default(), rights: Arc::default(), secrets: Arc::default() };
         // App passwords on their way to an app were kept readable here up to
         // 1.1.100; now they are only in memory (see `login_flows`).
         store.db().execute_batch("DROP TABLE IF EXISTS login_flows")?;

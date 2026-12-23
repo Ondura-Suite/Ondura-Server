@@ -41,7 +41,7 @@ use crate::fetch::is_own;
 use crate::store::now;
 
 /// Key in `meta` with the secret that signs the credentials.
-const SECRET_KEY: &str = "turn_secret";
+pub(crate) const SECRET_KEY: &str = "turn_secret";
 /// How long credentials handed to a browser stay valid.
 const VALID_FOR: Duration = Duration::from_secs(24 * 3600);
 const REALM: &str = "ondura";
@@ -58,13 +58,13 @@ fn set_running(v: Option<(Ipv4Addr, u16)>) {
 }
 
 fn secret(app: &Shared) -> Result<String> {
-    if let Some(s) = app.store.get_meta(SECRET_KEY)?.filter(|s| s.len() >= 32) {
+    if let Some(s) = app.store.meta_secret(SECRET_KEY)?.filter(|s| s.len() >= 32) {
         return Ok(s);
     }
     let mut b = [0u8; 32];
     rand::fill(&mut b);
     let s = hex::encode(b);
-    app.store.set_meta(SECRET_KEY, &s)?;
+    app.store.set_meta_secret(SECRET_KEY, &s)?;
     Ok(s)
 }
 

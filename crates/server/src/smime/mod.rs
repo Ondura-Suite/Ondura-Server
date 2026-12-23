@@ -32,6 +32,7 @@ pub use cert::Cert;
 pub use key::PrivateKey;
 
 use crate::db::{OptionalExtension, params};
+use crate::keyfile::SealKey;
 use crate::store::{Store, now};
 
 pub mod oids {
@@ -157,48 +158,22 @@ pub fn import(data: &[u8], password: &str) -> Result<Identity> {
 // --------------------------------------------------------------- sealing
 
 /// The server key that seals stored private keys.
-fn seal_key(dir: &Path) -> Result<&'static ring::aead::LessSafeKey> {
-    static K: OnceLock<ring::aead::LessSafeKey> = OnceLock::new();
+fn seal_key(dir: &Path) -> Result<&'static SealKey> {
+    static K: OnceLock<SealKey> = OnceLock::new();
     if let Some(k) = K.get() {
         return Ok(k);
     }
-    let read = || -> Result<ring::aead::LessSafeKey> {
-        let text = crate::keyfile::load_or_make(&dir.join("smime.key"), || {
-            let mut k = [0u8; 32];
-            rand::fill(&mut k);
-            Ok(STANDARD.encode(k))
-        })?;
-        let unbound = ring::aead::UnboundKey::new(&ring::aead::AES_256_GCM, &STANDARD.decode(text)?).map_err(|_| anyhow!("smime.key is damaged"))?;
-        Ok(ring::aead::LessSafeKey::new(unbound))
-    };
-    let key = read().context("S/MIME key store unavailable")?;
+    let key = SealKey::load(&dir.join("smime.key")).context("S/MIME key store unavailable")?;
     Ok(K.get_or_init(|| key))
 }
 
 fn seal(dir: &Path, plain: &[u8], user_id: i64) -> Result<String> {
-    let key = seal_key(dir)?;
-    let mut nonce = [0u8; 12];
-    rand::fill(&mut nonce);
-    let mut buf = plain.to_vec();
-    key.seal_in_place_append_tag(ring::aead::Nonce::assume_unique_for_key(nonce), ring::aead::Aad::from(user_id.to_be_bytes()), &mut buf)
-        .map_err(|_| anyhow!("sealing failed"))?;
-    let mut out = nonce.to_vec();
-    out.extend_from_slice(&buf);
-    Ok(STANDARD.encode(out))
+    Ok(STANDARD.encode(seal_key(dir)?.seal(&user_id.to_be_bytes(), plain)?))
 }
 
 fn unseal(dir: &Path, sealed: &str, user_id: i64) -> Result<Vec<u8>> {
-    let key = seal_key(dir)?;
-    let raw = STANDARD.decode(sealed)?;
-    if raw.len() < 28 {
-        bail!("bad sealed key");
-    }
-    let nonce: [u8; 12] = raw[..12].try_into()?;
-    let mut buf = raw[12..].to_vec();
-    let plain = key
-        .open_in_place(ring::aead::Nonce::assume_unique_for_key(nonce), ring::aead::Aad::from(user_id.to_be_bytes()), &mut buf)
-        .map_err(|_| anyhow!("The stored key can't be opened (was smime.key replaced?)."))?;
-    Ok(plain.to_vec())
+    let sealed = STANDARD.decode(sealed)?;
+    seal_key(dir)?.open(&user_id.to_be_bytes(), &sealed).map_err(|_| anyhow!("The stored key can't be opened (was smime.key replaced?)."))
 }
 
 // --------------------------------------------------------------- storage

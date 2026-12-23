@@ -63,7 +63,7 @@ const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STA
 
 /// Version of the protocol in the discovery document.
 pub const PROTOCOL: u32 = 1;
-const KEY_META: &str = "federation_key";
+pub(crate) const KEY_META: &str = "federation_key";
 /// How old a signed call may be.
 const MAX_SKEW: i64 = 300;
 /// Largest body of a call.
@@ -226,13 +226,13 @@ pub fn is_external(app: &App, address: &str) -> Result<bool> {
 // ------------------------------------------------------------- server key
 
 fn keypair(store: &Store) -> Result<Ed25519KeyPair> {
-    if let Some(raw) = store.get_meta(KEY_META)? {
+    if let Some(raw) = store.meta_secret(KEY_META)? {
         let der = B64.decode(raw.trim())?;
         return Ed25519KeyPair::from_pkcs8(&der).map_err(|_| anyhow!("the federation key can't be read"));
     }
     let doc = Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new()).map_err(|_| anyhow!("no federation key could be made"))?;
-    store.set_meta(KEY_META, &B64.encode(doc.as_ref()))?;
-    let raw = store.get_meta(KEY_META)?.unwrap_or_default();
+    store.set_meta_secret(KEY_META, &B64.encode(doc.as_ref()))?;
+    let raw = store.meta_secret(KEY_META)?.unwrap_or_default();
     Ed25519KeyPair::from_pkcs8(&B64.decode(raw.trim())?).map_err(|_| anyhow!("the federation key can't be read"))
 }
 

@@ -205,9 +205,19 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   list and signs every part, and lists come without encryption. So a list
   counts only for the certificates it says it is about; otherwise somebody on
   the way could hide a revocation behind another genuine list.
-- **Key files.** `smime.key` and `vapid.key` are made once. If one can't be
-  read, the server says so and doesn't write a new one over it, which would
-  lose everything sealed with the old one.
+- **Key files.** `smime.key`, `secrets.key` and `vapid.key` are made once. If
+  one can't be read, the server says so and doesn't write a new one over it,
+  which would lose everything sealed with the old one.
+- **Secrets in the database.** What the server has to use again can't be kept
+  as a hash: the private keys for DKIM and federation, the keys of two-step
+  sign-in, its passwords for the directory, single sign-on, the TURN server
+  and GIPHY. They are sealed (AES-256-GCM, each for its own place) with
+  `secrets.key` in the data directory, so a copy of the database alone, like a
+  dump, doesn't give them away. Passwords, session tokens, app passwords and
+  recovery codes are hashes. Whoever can read the data directory as well can
+  open what is sealed, since the server has to do so by itself; keep it private,
+  and on an encrypted disk if others get at the machine. The database has the
+  mail and everything else people keep here in readable form.
 - **What encrypted mail gives away.** Hidden (Bcc) recipients of a message
   the web app encrypts get a copy of their own, as the certificates a
   message is encrypted for can be read by everybody who gets it. Transport
@@ -563,9 +573,6 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 - **DANE.** TLSA records aren't checked for outbound delivery: that needs a
   DNSSEC-validating resolver, which the built-in resolver is not. MTA-STS
   covers domains that publish a policy.
-- **DKIM keys at rest.** Stored in the database, protected by the file-system
-  permissions of the data directory (owned by `ondura`). Keep that directory
-  private and on an encrypted disk if the host is shared.
 - **Document history.** The versions of a collaborative document go back only
   as far as its latest 32 to 64 MB of changes. Someone with write access can
   push out old versions by changing much. What is saved as a file has versions
@@ -586,8 +593,8 @@ would bring `zip` and `rsa` along: DKIM keys are made and used with
   as a redirect, or set `behind_proxy = true` when a TLS-terminating proxy sits
   in front.
 - Keep the data directory private (`0700`, owned by `ondura`), and back up the
-  database (mail, PIM data, DKIM keys) together with that directory (the
-  contents of files, the archive, the key that seals S/MIME keys); see
+  database (mail, PIM data) together with that directory (the contents of
+  files, the archive, the keys that open what is sealed in the database); see
   [Backup and restore](docs/admin.md#backup-and-restore). Keep the backups as
   private as the server.
 - Publish SPF, DKIM and DMARC records for every hosted domain (`ondura-server

@@ -37,6 +37,7 @@ Contents:
 - Outgoing connections on port 25. Some providers block it for new accounts until you ask; without it, set a relay (see [Mail flow](#mail-flow)).
 - Outgoing HTTPS (port 443) to the browsers' push services (e.g. `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com`) if people turn on push notifications. The server's VAPID key is created on first use in `<data_dir>/vapid.key`; keep it with the backups, since a new key invalidates every browser's subscription.
 - Back up `<data_dir>/smime.key` too: it seals the S/MIME private keys people imported, and without it those keys (and the mail encrypted for them) can't be opened on this server any more. The server makes a new one only where there is none; if the file can't be read (wrong owner after a restore), S/MIME reports that and the file stays as it is.
+- The same goes for `<data_dir>/secrets.key`. It seals the keys and passwords the server itself keeps in the database, and [without it the server doesn't start](#backup-and-restore).
 - Free ports **25** (SMTP), **465** and **587** (submission), **443** (HTTPS) and **80** (redirect, certificate renewal). Stop other mail servers first, e.g. `systemctl disable --now postfix` or `exim4`.
 - For Meet calls between different networks: **UDP 3478** (STUN/TURN) and **UDP 49160–49260** (relayed media) open towards the server, see [Calls](#calls-stun-and-turn). Behind a NAT or a forwarding gateway, forward these ports to the server unchanged and keep the callers' source addresses (no masquerading), and set `[turn] public_ip` to the public address.
 
@@ -1001,7 +1002,7 @@ private_peers = true          # relay to 10.x, 172.16.x, 192.168.x and 100.64.x
 
 - Open **UDP 3478** and **UDP 49160–49260** in the firewall (`ufw allow 3478/udp`, `ufw allow 49160:49260/udp`).
 - Behind NAT or a gateway that forwards to the server (port forwarding, WireGuard): forward the same UDP ports to the server with the same port numbers, set `public_ip` to the public address, and don't masquerade (SNAT) the forwarded traffic: the relay checks the callers' real source addresses, and STUN reports what it sees.
-- Every call gets the server's address with credentials that expire after 24 hours (signed with a secret in the database); there is nothing to set up. The Admin Center shows on *Settings → Calls* whether it runs and under which address.
+- Every call gets the server's address with credentials that expire after 24 hours (signed with a secret of the server); there is nothing to set up. The Admin Center shows on *Settings → Calls* whether it runs and under which address.
 - Whoever is in a call names the addresses the relay sends to. It never sends to the server itself (loopback and the server's own addresses, except its relay ports) or to link-local, multicast and broadcast addresses. Private networks are allowed, because people in a call may sit in the server's network; on a server with only the internet around it, `private_peers = false` keeps callers away from the UDP services of its internal network. For a meeting guest the relay sends to a private address only where someone signed in waits in a call. Two guests who can't reach each other directly, one of them in the server's network, therefore need the relay from both sides: port 3478 at the public address has to be reachable from that network too.
 - One person can use a third of the relay ports at a time, all guests together two thirds. A call takes one port per person and connection (two people: two ports; sixteen people: up to fifteen each), so widen `min_port`–`max_port`, in the firewall as well, if many large calls run at once.
 - It answers over UDP only. For networks that only let HTTPS through, add a TURN server on TCP/TLS 443 (e.g. coturn with `turns:`) below.
@@ -1397,6 +1398,7 @@ ondura-server alias list
 ondura-server dkim generate|show example.com
 ondura-server dns example.com                               # DNS records again
 ondura-server queue list | retry <id> | delete <id>
+ondura-server secrets reset                                 # start over when secrets.key is lost, see "Backup and restore"
 ondura-server setup-postgres [--role ondura] [--dbname ondura] [--url …] [--dry-run]
 ondura-server bootstrap [--domain …] [--email …] [--password …]   # first-run: domain + admin mailbox
 ```
@@ -1664,6 +1666,7 @@ A backup has three parts, and all of them are needed. The database has the accou
    | `cloud/` | The contents of all files in Files and in libraries with their earlier versions, and the files of chats, site lists and forms. With `files_dir` in the configuration they are there instead: back up that folder. |
    | `dms/` | The documents of the archive. |
    | `smime.key` | Seals the S/MIME private keys people imported. Without it those keys can't be opened any more, and neither can the mail encrypted for them. |
+   | `secrets.key` | Seals the keys and passwords the server keeps in the database: DKIM keys, the keys of two-step sign-in, the key for other Ondura servers, and the passwords for the directory, single sign-on, the TURN server and GIPHY. |
    | `vapid.key` | The server's key for push notifications of the browsers. |
    | `office/` | The originals of Office files that are open in the browser editors. |
    | `thumbs/` | Preview pictures. They are made again and needn't be backed up. |
@@ -1672,9 +1675,17 @@ A backup has three parts, and all of them are needed. The database has the accou
 
 3. **The configuration** `/etc/ondura-server`.
 
-Keep the backup as private as the server itself: whoever has all three can read everything, the sealed keys included.
+Keep the backup as private as the server itself: whoever has all three can read everything, the sealed keys included. Backups from releases up to 1.1.101 have the keys of `secrets.key` readable in the database, except for S/MIME. If somebody may have seen one, make new DKIM keys.
 
 To restore, stop the service, put back all three parts of the same backup (the files in `/var/lib/ondura-server` belong to `ondura`; with SQLite remove old `-wal`/`-shm` files) and start the service. Phones and desktop apps synchronise again by themselves. A file whose contents aren't there is listed but can't be opened, and the log names it. Programs that keep files in step take what came after the backup for deleted: Ondura Drive puts such files into the computer's recycle bin, from where they can be uploaded again.
+
+The server starts only with the `secrets.key` its database is sealed with, and says so if it is missing or another one. If the file is lost for good, let it start over:
+
+```sh
+sudo ondura-server secrets reset
+```
+
+This makes new DKIM keys and prints their records for the DNS. Two-step sign-in is turned off for the accounts it lists, and the passwords for the directory, single sign-on, the TURN server and GIPHY have to be entered again in the Admin Center; the first two are off until then.
 
 ## Updates
 

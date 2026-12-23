@@ -255,10 +255,76 @@ pub struct ReloadReport {
 /// Key under which the overrides are stored in `meta`.
 const SETTINGS_KEY: &str = "server_settings";
 
+/// The passwords among them, which are sealed in the database (see
+/// [`crate::secrets`]): section, field, and whether the section is off
+/// without it.
+const SEALED: [(&str, &str, bool); 4] = [("oidc", "clientSecret", true), ("ldap", "bindPassword", true), ("ice", "credential", false), ("gifs", "giphyKey", false)];
+
 impl SettingsOverrides {
     /// The settings as stored.
     pub(crate) fn stored(store: &Store) -> anyhow::Result<SettingsOverrides> {
-        store.get_meta(SETTINGS_KEY)?.map_or_else(|| Ok(Default::default()), |raw| crate::store::lenient(&raw, "settings of the Admin Center"))
+        let Some(mut raw) = store.get_meta(SETTINGS_KEY)? else { return Ok(Default::default()) };
+        if let Ok(mut parts) = serde_json::from_str(&raw) {
+            Self::each_password(&mut parts, |about, kept| store.unseal(about, kept))?;
+            raw = parts.to_string();
+        }
+        crate::store::lenient(&raw, "settings of the Admin Center")
+    }
+
+    fn store(&self, store: &Store) -> anyhow::Result<()> {
+        let mut parts = serde_json::to_value(self)?;
+        Self::each_password(&mut parts, |about, plain| store.seal(about, plain))?;
+        store.set_meta(SETTINGS_KEY, &parts.to_string())
+    }
+
+    /// Puts what `change` makes of it in the place of every password that is
+    /// set.
+    fn each_password(parts: &mut Value, mut change: impl FnMut(&str, &str) -> anyhow::Result<String>) -> anyhow::Result<()> {
+        for (section, field, _) in SEALED {
+            let Some(place) = parts.get_mut(section).and_then(|s| s.get_mut(field)) else { continue };
+            if let Some(text) = place.as_str().filter(|t| !t.is_empty()) {
+                *place = change(&format!("settings/{section}"), text)?.into();
+            }
+        }
+        Ok(())
+    }
+
+    /// Seals the passwords a release up to 1.1.101 kept readable, and nothing
+    /// else changes. Says how many.
+    pub(crate) fn seal_stored(store: &Store) -> anyhow::Result<u64> {
+        let Some(Ok(mut parts)) = store.get_meta(SETTINGS_KEY)?.map(|raw| serde_json::from_str::<Value>(&raw)) else { return Ok(0) };
+        let mut sealed = 0;
+        Self::each_password(&mut parts, |about, kept| {
+            if crate::secrets::is_sealed(kept) {
+                return Ok(kept.to_string());
+            }
+            sealed += 1;
+            store.seal(about, kept)
+        })?;
+        if sealed > 0 {
+            store.set_meta(SETTINGS_KEY, &parts.to_string())?;
+        }
+        Ok(sealed)
+    }
+
+    /// Removes the passwords that are sealed with a key which is lost, and
+    /// turns off what can't do without. Says which sections had one.
+    pub(crate) fn forget_sealed(store: &Store) -> anyhow::Result<Vec<&'static str>> {
+        let Some(raw) = store.get_meta(SETTINGS_KEY)? else { return Ok(Vec::new()) };
+        let mut parts: Value = serde_json::from_str(&raw)?;
+        let mut gone = Vec::new();
+        for (section, field, needed) in SEALED {
+            let Some(s) = parts.get_mut(section).filter(|s| s[field].as_str().is_some_and(crate::secrets::is_sealed)) else { continue };
+            s[field] = "".into();
+            if needed {
+                s["enabled"] = false.into();
+            }
+            gone.push(section);
+        }
+        if !gone.is_empty() {
+            store.set_meta(SETTINGS_KEY, &parts.to_string())?;
+        }
+        Ok(gone)
     }
 }
 
@@ -541,7 +607,7 @@ impl App {
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let mut next = self.overrides();
         change(&mut next);
-        self.store.set_meta(SETTINGS_KEY, &serde_json::to_string(&next)?)?;
+        next.store(&self.store)?;
         *self.settings.write().unwrap_or_else(|e| e.into_inner()) = next;
         // Links, documents or an app may be turned off now.
         self.store.rights_changed();

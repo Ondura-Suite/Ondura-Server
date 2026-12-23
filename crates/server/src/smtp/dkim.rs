@@ -14,18 +14,25 @@ use rustls::pki_types::{PrivateKeyDer, PrivatePkcs1KeyDer};
 use crate::smime::{asn1, oids};
 use crate::store::{DkimKey, Store};
 
+/// What the private key of a domain is sealed as (see [`crate::secrets`]).
+pub(crate) fn about(domain: &str) -> String {
+    format!("dkim/{domain}")
+}
+
 /// Create (or replace) the DKIM key of a domain.
 pub fn generate(store: &Store, domain: &str) -> Result<DkimKey> {
     let failed = |_| anyhow!("DKIM key generation failed");
     let pair = KeyPair::generate(KeySize::Rsa2048).map_err(failed)?;
     let private: Pkcs8V1Der = pair.as_der().map_err(failed)?;
     let public: PublicKeyX509Der = pair.public_key().as_der().map_err(failed)?;
+    // Without its PKCS#8 wrapping, which is how `sign` reads it.
+    let private = B64.encode(asn1::parse(private.as_ref())?.child(2)?.expect(asn1::OCTET_STRING)?.bytes());
+    let domain = domain.to_ascii_lowercase();
     let key = DkimKey {
-        domain: domain.to_ascii_lowercase(),
         selector: format!("ondura{}", chrono::Utc::now().format("%Y%m")),
-        // Without its PKCS#8 wrapping, which is how `sign` reads it.
-        private_key: B64.encode(asn1::parse(private.as_ref())?.child(2)?.expect(asn1::OCTET_STRING)?.bytes()),
+        private_key: store.seal(&about(&domain), &private)?,
         public_key: B64.encode(public.as_ref()),
+        domain,
     };
     store.set_dkim(&key)?;
     Ok(key)
@@ -34,6 +41,11 @@ pub fn generate(store: &Store, domain: &str) -> Result<DkimKey> {
 /// Value of the TXT record `<selector>._domainkey.<domain>`.
 pub fn dns_record(key: &DkimKey) -> String {
     format!("v=DKIM1; k=rsa; p={}", subject_public_key_info(&key.public_key).unwrap_or_else(|| key.public_key.clone()))
+}
+
+/// The whole record, as a line for the DNS.
+pub fn dns_line(key: &DkimKey) -> String {
+    format!("{}._domainkey.{}. TXT \"{}\"", key.selector, key.domain, dns_record(key))
 }
 
 /// Up to 1.1.100 the public key was kept, and shown for the DNS, as a bare
@@ -55,7 +67,7 @@ const SIGNED_HEADERS: &[&str] = &["From", "To", "Cc", "Subject", "Date", "Messag
 /// DKIM-Signature header line (with CRLF) for a message, if the domain has a key.
 pub fn sign(store: &Store, domain: &str, raw: &[u8]) -> Result<Option<String>> {
     let Some(key) = store.dkim(domain)? else { return Ok(None) };
-    let der = B64.decode(&key.private_key)?;
+    let der = B64.decode(store.unseal(&about(&key.domain), &key.private_key)?)?;
     let rsa = RsaKey::<Sha256>::from_key_der(PrivateKeyDer::Pkcs1(PrivatePkcs1KeyDer::from(der))).map_err(|e| anyhow!("DKIM key: {e}"))?;
     let signature = DkimSigner::from_key(rsa)
         .domain(key.domain.clone())

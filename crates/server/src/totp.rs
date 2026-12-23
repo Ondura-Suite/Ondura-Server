@@ -157,6 +157,11 @@ enum StepMatch {
     None,
 }
 
+/// What the key of an account is sealed as (see [`crate::secrets`]).
+pub(crate) fn about(user_id: i64) -> String {
+    format!("totp/{user_id}")
+}
+
 impl Store {
     /// Whether the account signs in with a code as well as its password.
     pub fn totp_enabled(&self, user_id: i64) -> Result<bool> {
@@ -179,10 +184,11 @@ impl Store {
         let mut secret = [0u8; 20];
         rand::fill(&mut secret);
         let b32 = base32_encode(&secret);
+        let kept = self.seal(&about(user_id), &b32)?;
         self.db().execute(
             "INSERT INTO totp (user_id, secret, enabled, recovery, last_step) VALUES (?1, ?2, 0, '', 0) \
              ON CONFLICT (user_id) DO UPDATE SET secret = excluded.secret, enabled = 0, recovery = '', last_step = 0",
-            params![user_id, &b32],
+            params![user_id, kept],
         )?;
         Ok(b32)
     }
@@ -192,6 +198,7 @@ impl Store {
     pub fn totp_enable(&self, user_id: i64, code: &str) -> Result<Vec<String>> {
         let secret: Option<(String, i64)> = self.db().query_row("SELECT secret, enabled FROM totp WHERE user_id = ?1", [user_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?;
         let Some((secret, 0)) = secret else { bail!("start the setup first") };
+        let secret = self.unseal(&about(user_id), &secret)?;
         let StepMatch::New(step) = self.matching_step(&secret, code, 0) else { bail!("the code is not correct") };
         let codes: Vec<String> = (0..RECOVERY_CODES)
             .map(|_| {
@@ -211,7 +218,7 @@ impl Store {
     pub fn totp_unlock(&self, user_id: i64) -> Result<()> {
         let secret: Option<String> = self.db_read().query_row("SELECT secret FROM totp WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?;
         if let Some(secret) = secret {
-            record(&secret, true);
+            record(&self.unseal(&about(user_id), &secret)?, true);
         }
         Ok(())
     }
@@ -254,6 +261,7 @@ impl Store {
             .query_row("SELECT secret, recovery, last_step FROM totp WHERE user_id = ?1 AND enabled = 1", [user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .optional()?;
         let Some((secret, recovery, last)) = row else { return Ok(CodeCheck::Ok) };
+        let secret = self.unseal(&about(user_id), &secret)?;
         if let Some(secs) = locked(&secret) {
             return Ok(CodeCheck::Locked(secs));
         }
