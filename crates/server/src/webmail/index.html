@@ -5192,6 +5192,32 @@ function actPrint(m) {
   f.onload = () => { try { f.contentWindow.focus(); f.contentWindow.print(); } catch (e) { toast(t("print"), true); } setTimeout(() => f.remove(), 60000); };
   document.body.appendChild(f);
 }
+// Where a link of a message leads, or null if it leads nowhere outside it.
+function mailTarget(href) {
+  const url = String(href || "").replace(/[\t\r\n]/g, "").trim();
+  if (/^(?:https?:\/\/|mailto:|tel:)/i.test(url)) return url;
+  if (url.startsWith("//")) return "https:" + url;
+  return /^www\./i.test(url) ? "https://" + url : null;
+}
+// Links of a message open in a new tab that knows nothing of this one. The
+// frame runs no script, and Safari calls no click handlers in such a frame:
+// the links themselves have to say so.
+function mailLinks(html) {
+  const doc = new DOMParser().parseFromString(String(html || ""), "text/html");
+  doc.querySelectorAll("a[href], area[href]").forEach((a) => {
+    const url = mailTarget(a.getAttribute("href"));
+    if (!url) { a.removeAttribute("href"); return; }
+    a.setAttribute("href", url);
+    a.setAttribute("target", "_blank");
+    a.setAttribute("rel", "noopener noreferrer");
+  });
+  return doc.documentElement.outerHTML;
+}
+// The text of a plain message, with its web addresses as links.
+function textLinks(text) {
+  return String(text || "").split(/(https?:\/\/[^\s<>"']+[^\s<>"'.,;:!?)])/i)
+    .map((p, i) => i % 2 ? `<a href="${esc(p)}" target="_blank" rel="noopener noreferrer">${esc(p)}</a>` : esc(p)).join("");
+}
 // Message HTML reduced to formatting, for places that show it outside the
 // sandboxed reading pane (the composer, printing): parsed in an inert
 // document, with script, frames, forms, event handlers and script URLs removed.
@@ -5695,9 +5721,9 @@ async function openMessage(id) {
   const addr = (list) => list && list.length ? list.map(personLink).join(", ") : "";
   let bodyHtml;
   if (m.html) {
-    bodyHtml = `<div class="rembanner" id="remBanner" style="display:none"><span>${esc(t("remoteBlocked"))}</span><button id="remLoad">${esc(t("loadRemote"))}</button></div><iframe sandbox="allow-same-origin" referrerpolicy="no-referrer"></iframe>`;
+    bodyHtml = `<div class="rembanner" id="remBanner" style="display:none"><span>${esc(t("remoteBlocked"))}</span><button id="remLoad">${esc(t("loadRemote"))}</button></div><iframe sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox" referrerpolicy="no-referrer"></iframe>`;
   } else {
-    bodyHtml = `<pre class="text">${esc(m.text || "")}</pre>`;
+    bodyHtml = `<pre class="text">${textLinks(m.text)}</pre>`;
   }
   const atts = (m.attachments || []).map((a) => `<a class="att" href="/mail/api/message/${id}/attachment/${a.index}${mboxQuery()}" download>${icon("paperclip")}${esc(a.name)} <span style="color:var(--muted)">${fmtBytes(a.size)}</span>${!mbox && feat("dms") ? `<button class="attdx" data-dx="${a.index}" title="${esc(t("dxAttToArchive"))}">${icon("archive")}</button>` : ""}</a>`).join("");
   reader.innerHTML = `
@@ -5736,7 +5762,7 @@ async function openMessage(id) {
     limitFrameMenu(f);
     // Block remote content (tracking pixels, remote CSS/fonts) via CSP until the
     // reader opts in; inline styles stay allowed so mail still renders.
-    const hasRemote = loadsWeb(m.html);
+    const hasRemote = loadsWeb(m.html), html = mailLinks(m.html);
     f.addEventListener("load", () => {
       const doc = f.contentDocument; if (!doc) return;
       const bg = mailBackdrop(doc);
@@ -5747,7 +5773,7 @@ async function openMessage(id) {
       const csp = allowRemote
         ? `default-src 'none'; img-src https: data: cid:; style-src 'unsafe-inline' https:; font-src https: data:; media-src https: data:`
         : `default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'; font-src data:`;
-      f.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><base target="_blank"><style>body{font:14px/1.5 "Segoe UI",system-ui,sans-serif;color:#1b1f27;margin:16px}img{max-width:100%}</style>` + m.html;
+      f.srcdoc = `<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><base target="_blank"><style>body{font:14px/1.5 "Segoe UI",system-ui,sans-serif;color:#1b1f27;margin:16px}img{max-width:100%}</style>` + html;
     };
     const banner = reader.querySelector("#remBanner");
     if (hasRemote && banner) {
