@@ -398,7 +398,10 @@ included); each can be downloaded as a `.cer` file to hand to others.
   the first time a message needs it, kept up to date by the server (again
   when it runs out or after a day; a failed fetch is retried after 15
   minutes) and dropped after 60 days without use. A list counts only when the
-  issuer signed it and it is current. The details show *not revoked*,
+  issuer signed it, it is current and it is the one for this certificate: a
+  list that says it is published at another address, for certification
+  authorities only, or only about changes or some reasons, answers nothing.
+  The details show *not revoked*,
   *revoked on …* (the message no longer counts as verified and the status
   line turns red), *not checked yet* (the list is still loading or out of
   date) or that the certificate names neither a list nor a responder. A
@@ -462,7 +465,8 @@ message, so recipients see them without access to the server. Endpoint: `POST
 `html` removes it); `GET /mail/api/me` returns `signatures`,
 `mailboxSignatures` (by address), `undoSend` and `signatureNewOnly`; `GET
 /mail/api/mailbox-signatures` and `POST /mail/api/mailbox-signature` (`{ "id",
-"html" }`) read and change the shared mailboxes' signatures.
+"html" }`) read and change the shared mailboxes' signatures. An account can
+have 100 of them, one for each address and use.
 
 **E-mail to task** — **Task** in the reading pane (or the message's context
 menu) opens a new task with the subject, the sender and the start of the text,
@@ -741,7 +745,8 @@ receives messages in the web app's language; clicking a notification opens the
 page it is about. A service worker (`/mail/sw.js`, scope `/`) only shows the
 notifications and caches nothing. The server checks every 30 seconds for new
 notices and for reminders that are due (events with a reminder, tasks with a
-reminder time) and sends them to the browser's push service, signed with the
+reminder time; at most 500 an hour) and sends them to the browser's push
+service, signed with the
 server's VAPID key and encrypted for the browser (RFC 8291); subscriptions the
 push service reports as gone are removed. They belong to the sign-in of the
 browser that asked for them: signing out, ending its session from another
@@ -855,7 +860,9 @@ send GIF files of their own and the GIFs already sent in the conversation.
 Conversations with other people
 on the server: one-to-one (one address; the same two people always share one
 conversation) or groups (several addresses or a name; anyone in a group can
-add people, rename it or leave; people see messages from when they joined).
+add people, rename it or leave; people see messages from when they joined, or
+as much of the earlier ones as whoever adds them lets them see and sees
+themselves). The list has the newest 2,000 conversations and all pinned ones.
 Messages are plain text with links, up to 8000 characters; Enter sends,
 Shift+Enter starts a new line; authors can edit or delete their own
 messages. The list shows the newest message and unread counts; new messages
@@ -968,7 +975,8 @@ its channels with their whole history (all marked read); leaving it takes
 them away; channels can't be left or have people added on their own. Posts
 work like other messages (files, reactions, @mentions); replies form
 threads: a post shows *n replies* below it and opens its thread beside the
-channel, where the answers are read and written. Channel
+channel, where the answers are read and written (the newest 500 of a post).
+Channel
 posts reach phones as push notifications only when they mention someone; a
 call in a channel rings nobody — the others join from the channel.
 Endpoints: `GET /mail/api/site/channels?site=`, `POST /mail/api/site/channel`

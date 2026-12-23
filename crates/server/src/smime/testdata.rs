@@ -653,3 +653,18 @@ impl Draft {
         Cert::parse(&asn1::seq(&[tbs, asn1::alg(alg, Some(asn1::null())), asn1::tlv(asn1::BIT_STRING, &[&[0u8][..], &signature].concat())])).unwrap()
     }
 }
+
+/// A revocation list of this issuer (with the key of [`cert_der`]) that names
+/// these serial numbers. Every [`Draft`] gets the number 7.
+pub fn crl(issuer: &str, serials: std::ops::Range<u32>, extensions: &[Vec<u8>]) -> Vec<u8> {
+    let at = crate::store::now();
+    let revoked: Vec<u8> = serials.flat_map(|n| asn1::seq(&[asn1::uint(&n.to_be_bytes()), asn1::utc_time(at - 86_400)])).collect();
+    let mut tbs = vec![asn1::small_uint(1), asn1::alg(oids::SHA256_RSA, Some(asn1::null())), name(issuer), asn1::utc_time(at - 3600), asn1::utc_time(at + 86_400), asn1::tlv(asn1::SEQUENCE, &revoked)];
+    if !extensions.is_empty() {
+        tbs.push(asn1::explicit(0, &asn1::seq(extensions)));
+    }
+    let tbs = asn1::seq(&tbs);
+    let digest = ring::digest::digest(&ring::digest::SHA256, &tbs);
+    let signature = rsa::PrivateKey::from_der(&key_der()).unwrap().sign(&rsa::digest_info(oids::SHA256, digest.as_ref())).unwrap();
+    asn1::seq(&[tbs, asn1::alg(oids::SHA256_RSA, Some(asn1::null())), asn1::tlv(asn1::BIT_STRING, &[&[0u8][..], &signature].concat())])
+}

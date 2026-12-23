@@ -95,11 +95,18 @@ pub fn messages(app: &Shared, user: &User, query: &str) -> ApiResult {
     }))
 }
 
+/// A message as it is stored, and room for reading it: what is in its parts
+/// is in memory beside it.
+pub(super) fn stored(app: &Shared, item: &crate::store::Item) -> Result<(Vec<u8>, crate::http::Taken), (StatusCode, String)> {
+    let room = crate::http::Taken::of(item.size.saturating_mul(2)).ok_or_else(|| internal(crate::http::NoRoom.into()))?;
+    Ok((app.store.mime(item.id).map_err(internal)?.unwrap_or_default(), room))
+}
+
 /// GET /message/<id>
 pub fn message(app: &Shared, user: &User, id: &str, use_keys: bool) -> ApiResult {
     let id: i64 = id.parse().map_err(|_| not_found())?;
     let item = own_item(app, user, id)?;
-    let raw = app.store.mime(id).map_err(internal)?.unwrap_or_default();
+    let (raw, _room) = stored(app, &item)?;
     let (raw, smime) = readable(app, user, &item, raw, use_keys);
     let (text, html) = mime::bodies(&raw);
     let attachments: Vec<Value> = mime::attachments(&raw)
@@ -163,7 +170,7 @@ pub async fn answer_receipt(app: &Shared, user: &User, body: &Bytes) -> ApiResul
     let b: B = parse(body)?;
     let item = own_item(app, user, b.id)?;
     let mid = item.message_id.clone().ok_or_else(|| bad("This message has no id."))?;
-    let raw = app.store.mime(item.id).map_err(internal)?.unwrap_or_default();
+    let (raw, _room) = stored(app, &item)?;
     let to = crate::mdn::requested(&raw).ok_or_else(|| bad("No read receipt was asked for."))?;
     if app.store.mdn_answered(user.id, &mid).map_err(internal)? {
         return Ok(json!({ "ok": true }));
@@ -409,8 +416,7 @@ pub fn attachment(app: &Shared, user: &User, id: &str, idx: &str, use_keys: bool
     let mut r = data.into_response();
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_str(&info.content_type).unwrap_or(HeaderValue::from_static("application/octet-stream")));
-    let safe: String = info.name.chars().filter(|c| !c.is_control() && *c != '"').collect();
-    h.insert(header::CONTENT_DISPOSITION, HeaderValue::from_str(&format!("attachment; filename=\"{safe}\"")).unwrap_or(HeaderValue::from_static("attachment")));
+    h.insert(header::CONTENT_DISPOSITION, crate::filebody::attachment_name(&info.name));
     h.insert("Content-Security-Policy", HeaderValue::from_static("sandbox; default-src 'none'"));
     r
 }
@@ -418,7 +424,7 @@ pub fn attachment(app: &Shared, user: &User, id: &str, idx: &str, use_keys: bool
 /// An attachment of one's own message, as its reader sees it.
 fn find_attachment(app: &Shared, user: &User, id: i64, idx: usize, use_keys: bool) -> Result<(mime::AttachmentInfo, Vec<u8>), (StatusCode, String)> {
     let item = own_item(app, user, id)?;
-    let raw = app.store.mime(id).map_err(internal)?.ok_or_else(not_found)?;
+    let (raw, _room) = stored(app, &item)?;
     let (raw, _) = readable(app, user, &item, raw, use_keys);
     mime::attachment_data(&raw, idx).ok_or_else(not_found)
 }
@@ -455,8 +461,24 @@ struct Attachment {
     name: String,
     #[serde(default = "octet")]
     content_type: String,
-    /// Base64-encoded content.
-    data: String,
+    #[serde(deserialize_with = "from_base64")]
+    data: Vec<u8>,
+}
+
+/// The contents of a file from its base64 in the request, which isn't copied
+/// for that.
+fn from_base64<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
+    struct Text;
+    impl serde::de::Visitor<'_> for Text {
+        type Value = Vec<u8>;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("a file in base64")
+        }
+        fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Vec<u8>, E> {
+            B64.decode(text).map_err(|_| E::custom("invalid attachment encoding"))
+        }
+    }
+    d.deserialize_str(Text)
 }
 
 fn octet() -> String {
@@ -511,16 +533,13 @@ struct Compose {
     label: Option<i64>,
 }
 
-/// The files attached to a composed message.
-fn files_of(attachments: &[Attachment]) -> Result<Vec<File>, (StatusCode, String)> {
-    let read = |a: &Attachment| {
-        let data = B64.decode(a.data.as_bytes()).map_err(|_| bad("invalid attachment encoding"))?;
-        Ok(File { name: a.name.clone(), content_type: a.content_type.clone(), data, content_id: None, inline: false })
-    };
-    attachments.iter().map(read).collect()
+/// The files attached to a composed message, which are taken out of it.
+fn files_of(c: &mut Compose) -> impl Iterator<Item = File> + use<> {
+    std::mem::take(&mut c.attachments).into_iter().map(|a| File { name: a.name, content_type: a.content_type, data: a.data, content_id: None, inline: false })
 }
 
-fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (StatusCode, String)> {
+/// The message as it goes out. Its files are taken out of `c`.
+fn build_outgoing(app: &Shared, user: &User, c: &mut Compose) -> Result<Outgoing, (StatusCode, String)> {
     let to = parse_addresses(&c.to);
     let cc = parse_addresses(&c.cc);
     let bcc = parse_addresses(&c.bcc);
@@ -542,8 +561,8 @@ fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (S
         _ => user.email.clone(),
     };
     let mut files = Vec::new();
-    let html = c.html.as_ref().map(|h| inline_pictures(app, h, &mut files));
-    files.extend(files_of(&c.attachments)?);
+    let html = c.html.as_ref().map(|h| inline_pictures(app, h, &mut files)).transpose()?;
+    files.extend(files_of(c));
     // Bcc goes in a header; it is included in the envelope recipients and then
     // stripped before the message is transmitted, so it stays hidden.
     let mut headers = Vec::new();
@@ -586,8 +605,11 @@ fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (S
 /// Pictures from the picture store (`/mail/api/image/<token>`, e.g. in a
 /// signature) can't be loaded by recipients, so they go along as inline parts
 /// and the message refers to them by Content-ID.
-fn inline_pictures(app: &Shared, html: &str, files: &mut Vec<File>) -> String {
+fn inline_pictures(app: &Shared, html: &str, files: &mut Vec<File>) -> Result<String, (StatusCode, String)> {
     const PREFIX: &str = "/mail/api/image/";
+    // A text can name a thousand of them. What doesn't fit in a message isn't
+    // read first.
+    let mut left = app.cfg.smtp.max_message_size;
     let mut out = String::with_capacity(html.len());
     let mut rest = html;
     let mut done: Vec<(String, String)> = Vec::new();
@@ -600,7 +622,8 @@ fn inline_pictures(app: &Shared, html: &str, files: &mut Vec<File>) -> String {
             None
         } else if let Some((_, cid)) = done.iter().find(|(t, _)| *t == token) {
             Some(cid.clone())
-        } else if let Ok(Some((ct, data))) = app.store.image(&token) {
+        } else if let Some((ct, data)) = app.store.image(&token).map_err(internal)? {
+            left = left.checked_sub(data.len()).ok_or_else(|| bad(submit::too_large(app)))?;
             let cid = format!("img{}.{}@ondura", done.len() + 1, &token[..8.min(token.len())]);
             let ext = ct.rsplit('/').next().unwrap_or("png").replace("jpeg", "jpg");
             files.push(File { name: format!("image{}.{ext}", done.len() + 1), content_type: ct, data, content_id: Some(cid.clone()), inline: true });
@@ -623,7 +646,7 @@ fn inline_pictures(app: &Shared, html: &str, files: &mut Vec<File>) -> String {
         }
     }
     out.push_str(rest);
-    out
+    Ok(out)
 }
 
 /// Whether `by`, working in the mailbox `owner`, may write from `address`:
@@ -664,15 +687,16 @@ fn kept_request(body: &Bytes) -> Result<Value, (StatusCode, String)> {
 
 /// POST /send
 pub async fn send(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
-    let c: Compose = parse(body)?;
-    let out = build_outgoing(app, user, &c)?;
+    let mut c: Compose = parse(body)?;
+    let out = build_outgoing(app, user, &mut c)?;
+    let everybody = |out: Outgoing| out.to.iter().chain(&out.cc).map(|p| p.email.clone()).collect::<Vec<_>>().join(", ");
     // Undo send: keep the message for a few seconds (cancel works like for
     // any scheduled message), then send it. A restart in between leaves it to
     // the regular scheduled-mail run.
     if let Some(hold) = c.hold.filter(|h| *h > 0 && c.send_at.is_none()) {
         let hold = hold.min(super::settings_api::MAX_UNDO_SEND);
+        let recipients = everybody(out);
         let v = kept_request(body)?;
-        let recipients = out.to.iter().chain(&out.cc).map(|p| p.email.clone()).collect::<Vec<_>>().join(", ");
         let id = app.store.schedule_mail(user.id, crate::store::now() + hold as i64, &c.subject, &recipients, &v.to_string()).map_err(internal)?;
         if let Some(did) = c.draft_id
             && let Ok(item) = own_item(app, user, did)
@@ -693,8 +717,8 @@ pub async fn send(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         if at > crate::store::now() + 366 * 86_400 {
             return Err(bad("That is too far ahead."));
         }
+        let recipients = everybody(out);
         let v = kept_request(body)?;
-        let recipients = out.to.iter().chain(&out.cc).map(|p| p.email.clone()).collect::<Vec<_>>().join(", ");
         let id = app.store.schedule_mail(user.id, at, &c.subject, &recipients, &v.to_string()).map_err(internal)?;
         if let Some(did) = c.draft_id
             && let Ok(item) = own_item(app, user, did)
@@ -845,7 +869,7 @@ fn readable(app: &Shared, user: &User, item: &crate::store::Item, raw: Vec<u8>, 
             .collect()
     };
     let roots = app.store.smime_root_certs();
-    let crl = |url: &str| app.store.smime_crl(url);
+    let crl = |url: &str, c: &crate::smime::Cert, issuer: &crate::smime::Cert| app.store.smime_crl_says(url, c, issuer);
     let ocsp = |url: &str| app.store.smime_ocsp(url);
     let u = crate::smime::unwrap(&raw, &keys, &crate::smime::Trust { roots: &roots, crl: &crl, ocsp: &ocsp, now: crate::store::now() });
     crate::smime::fetch_wanted(app, &u.wanted);
@@ -885,7 +909,7 @@ pub fn draft(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         #[serde(default)]
         id: Option<i64>,
     }
-    let d: DraftBody = parse(body)?;
+    let mut d: DraftBody = parse(body)?;
     let out = {
         // Drafts may have no recipient yet, so build directly.
         let to = parse_addresses(&d.compose.to);
@@ -909,7 +933,7 @@ pub fn draft(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             headers,
             in_reply_to: d.compose.in_reply_to.clone(),
             multipart_report: None,
-            files: files_of(&d.compose.attachments)?,
+            files: files_of(&mut d.compose).collect(),
         }
     };
     let raw = out.build(app.hostname());
@@ -1080,7 +1104,7 @@ pub fn sweep(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     for id in ids.into_iter().skip(usize::from(b.action == "keepLatest")) {
         let r = match target {
             Some(t) => app.store.move_item(id, t, WRITER),
-            None => app.store.delete_item(id, WRITER),
+            None => app.store.delete_item_in(id, folder.id, WRITER).map(|_| ()),
         };
         if r.is_ok() {
             done += 1;
@@ -1238,8 +1262,8 @@ async fn send_kept(app: &Shared, user: &User, body: &str) -> Result<(), String> 
         return submit::send(app, user, n.mime, options).await.map(|_| ()).map_err(|e| internal(e).1);
     }
     let result = async {
-        let c: Compose = serde_json::from_str(body).map_err(|e| bad(e.to_string()))?;
-        let out = build_outgoing(app, user, &c)?;
+        let mut c: Compose = serde_json::from_str(body).map_err(|e| bad(e.to_string()))?;
+        let out = build_outgoing(app, user, &mut c)?;
         send_now(app, user, &c, out).await
     };
     result.await.map(|_| ()).map_err(|(_, msg)| msg)
@@ -1321,6 +1345,7 @@ impl crate::store::Store {
     }
 
     fn keep_mail(&self, user_id: i64, send_at: i64, subject: &str, recipients: &str, body: &str, started: i64) -> anyhow::Result<i64> {
+        self.room_for(body.len())?;
         self.db().query_row(
             "INSERT INTO scheduled_mail (user_id, send_at, subject, recipients, body, created, started) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
             crate::db::params![user_id, send_at, subject, recipients, body, crate::store::now(), started],
@@ -1606,15 +1631,13 @@ pub(crate) struct MergeFields {
 fn merge_contacts(app: &Shared, user: &User, recipients: &[Person]) -> anyhow::Result<HashMap<String, MergeFields>> {
     let wanted: HashSet<String> = recipients.iter().map(|p| p.email.to_lowercase()).collect();
     let mut found = HashMap::new();
-    for f in app.store.folders(user.id)?.iter().filter(|f| matches!(f.class, crate::model::FolderClass::Contacts)) {
-        for item in app.store.items_of_kind(f.id, crate::model::ItemKind::Contact, 5000)? {
-            let Some(c) = item?.contact() else { continue };
-            for email in c.emails.iter().map(|e| e.to_lowercase()).filter(|e| wanted.contains(e)) {
-                found.entry(email).or_insert_with(|| {
-                    let name = if !c.display_name.is_empty() { c.display_name.clone() } else { format!("{} {}", c.first_name, c.last_name).trim().to_string() };
-                    MergeFields { first_name: c.first_name.clone(), last_name: c.last_name.clone(), name, company: c.company.clone(), job_title: c.job_title.clone(), email: String::new() }
-                });
-            }
+    for item in app.store.items_of_kind(&app.store.contact_folders(user.id)?, crate::model::ItemKind::Contact, 20_000)? {
+        let Some(c) = item?.contact() else { continue };
+        for email in c.emails.iter().map(|e| e.to_lowercase()).filter(|e| wanted.contains(e)) {
+            found.entry(email).or_insert_with(|| {
+                let name = if !c.display_name.is_empty() { c.display_name.clone() } else { format!("{} {}", c.first_name, c.last_name).trim().to_string() };
+                MergeFields { first_name: c.first_name.clone(), last_name: c.last_name.clone(), name, company: c.company.clone(), job_title: c.job_title.clone(), email: String::new() }
+            });
         }
     }
     Ok(found)
@@ -1714,19 +1737,23 @@ pub fn merge(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let mut m: Merge = parse(body)?;
     // The files go into the queue as they came.
     let mut rest: serde_json::Map<String, Value> = if m.preview.is_some() { Default::default() } else { parse(body)? };
-    let files = std::mem::take(&mut m.compose.attachments);
-    let c = &m.compose;
-    if !c.cc.trim().is_empty() || !c.bcc.trim().is_empty() {
+    m.compose.attachments.clear();
+    if !m.compose.cc.trim().is_empty() || !m.compose.bcc.trim().is_empty() {
         return Err(bad("A mail merge has no Cc or Bcc."));
     }
     let mut seen = HashSet::new();
-    let recipients: Vec<Person> = parse_addresses(&c.to).into_iter().filter(|p| seen.insert(p.email.to_ascii_lowercase())).collect();
+    let recipients: Vec<Person> = parse_addresses(&m.compose.to).into_iter().filter(|p| seen.insert(p.email.to_ascii_lowercase())).collect();
     if recipients.is_empty() {
         return Err(bad("at least one recipient is required"));
     }
     if recipients.len() > MAX_MERGE {
         return Err(bad(format!("A mail merge goes to at most {MAX_MERGE} recipients.")));
     }
+    if m.preview.is_none() {
+        // Every message must be one the account may send (From address etc.).
+        build_outgoing(app, user, &mut m.compose)?;
+    }
+    let c = &m.compose;
     let contacts = merge_contacts(app, user, &recipients).map_err(internal)?;
     let render = |p: &Person| -> anyhow::Result<Personal> {
         let f = merge_fields(app, p, &contacts)?;
@@ -1743,11 +1770,6 @@ pub fn merge(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         v["count"] = json!(recipients.len());
         return Ok(v);
     }
-    // Every message must be one the account may send (From address etc.), with
-    // files that can be read.
-    files_of(&files)?;
-    drop(files);
-    build_outgoing(app, user, c)?;
     for k in ["to", "subject", "text", "html", "preview", "test", "draftId", "hold", "sendAt", "answering", "inReplyTo"] {
         rest.remove(k);
     }

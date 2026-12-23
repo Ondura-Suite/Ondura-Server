@@ -125,7 +125,7 @@ impl Store {
 
     pub fn room_request(&self, item: i64) -> Result<Option<RoomRequest>> {
         let found = self
-            .db()
+            .db_read()
             .query_row("SELECT item_id, room_id, organizer, created FROM room_requests WHERE item_id = ?1", [item], |r| {
                 Ok(RoomRequest { item: r.get(0)?, room: r.get(1)?, organizer: r.get(2)?, created: r.get(3)? })
             })

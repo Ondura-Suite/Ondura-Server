@@ -14,6 +14,7 @@ use std::fs::{self, File};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::time::{Duration, Instant};
 
 /// How the names of files begin that aren't in their place yet.
 const UNFINISHED: &str = ".new-";
@@ -111,12 +112,30 @@ pub fn append(place: &Path, data: &[u8]) -> io::Result<u64> {
 /// the same one, and without room for them the server stands still for
 /// everybody.
 fn room_for(dir: &Path, size: u64) -> io::Result<()> {
-    let Some((free, total)) = crate::health::disk_space(dir) else { return Ok(()) };
-    if free < size.saturating_add(kept_free(total)) {
-        tracing::warn!("no room for {size} more bytes in {}: {free} of {total} are free", dir.display());
-        return Err(io::ErrorKind::StorageFull.into());
+    room_beside(dir, size, 1)
+}
+
+/// The same for mail on its way into the database. Mail goes on for longer
+/// than files do.
+pub fn room_for_mail(dir: &Path, size: u64) -> io::Result<()> {
+    room_beside(dir, size, 4)
+}
+
+/// Whether `size` bytes fit, with one `part` of what stays free of others.
+fn room_beside(dir: &Path, size: u64, part: u64) -> io::Result<()> {
+    // (Not every file system says how large it is.)
+    let Some((free, total)) = crate::health::disk_space(dir).filter(|(_, total)| *total > 0) else { return Ok(()) };
+    if free >= size.saturating_add(kept_free(total) / part) {
+        return Ok(());
     }
-    Ok(())
+    // Strangers can be the reason as often as they like.
+    static SAID: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    if said.is_none_or(|at| at.elapsed() >= Duration::from_secs(60)) {
+        *said = Some(Instant::now());
+        tracing::error!("no room for {size} more bytes in {}: {free} of {total} are free", dir.display());
+    }
+    Err(io::ErrorKind::StorageFull.into())
 }
 
 /// What stays free of a disk of this size.
@@ -209,6 +228,8 @@ mod tests {
         assert!(is_full(&anyhow::Error::from(e).context("storing")));
         assert_eq!(names(&dir), ["1"]);
         assert_eq!((kept_free(10 << 30), kept_free(1 << 40)), (512 << 20, 1 << 30));
+        // A file system that doesn't say how large it is takes everything.
+        assert!(room_for(Path::new("/proc"), 1 << 60).is_ok());
     }
 
     #[test]

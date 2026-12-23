@@ -75,6 +75,10 @@ pub mod oids {
     pub const NAME_CONSTRAINTS: &str = "2.5.29.30";
     pub const EXT_KEY_USAGE: &str = "2.5.29.37";
     pub const CRL_DISTRIBUTION_POINTS: &str = "2.5.29.31";
+    pub const AUTHORITY_KEY_ID: &str = "2.5.29.35";
+    pub const CRL_NUMBER: &str = "2.5.29.20";
+    pub const DELTA_CRL_INDICATOR: &str = "2.5.29.27";
+    pub const ISSUING_DISTRIBUTION_POINT: &str = "2.5.29.28";
     pub const AUTHORITY_INFO_ACCESS: &str = "1.3.6.1.5.5.7.1.1";
     pub const AD_OCSP: &str = "1.3.6.1.5.5.7.48.1";
     pub const ECDH_SHA1_KDF: &str = "1.3.133.16.840.63.0.2";
@@ -448,7 +452,8 @@ impl Store {
 pub struct CrlInfo {
     pub url: String,
     pub issuer: String,
-    pub entries: usize,
+    /// None for one fetched before they were counted (at most a day ago).
+    pub entries: Option<usize>,
     pub this_update: i64,
     pub next_update: i64,
     pub fetched: i64,
@@ -464,14 +469,45 @@ const CRL_UNUSED: i64 = 60 * 86_400;
 const CRL_MAX_AGE: i64 = 86_400;
 const CRL_RETRY: i64 = 900;
 
+/// What the lists said about certificates, by the list's address, the
+/// issuer's certificate and the serial number, with the time the list was
+/// fetched. Lists have up to 20 MB, and a signed message asks for them
+/// whenever somebody opens it.
+pub(crate) type Looked = std::collections::HashMap<(String, String, Vec<u8>), (i64, Option<crl::Answer>)>;
+/// As many are kept.
+const MOST_LOOKED: usize = 10_000;
+
 impl Store {
     /// The stored list for an address (DER).
     pub fn smime_crl(&self, url: &str) -> Option<Vec<u8>> {
-        let (data, used): (String, i64) = self.db_read().query_row("SELECT data, used FROM smime_crls WHERE url = ?1", [url], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok()??;
+        let data: String = self.db_read().query_row("SELECT data FROM smime_crls WHERE url = ?1", [url], |r| r.get(0)).optional().ok()??;
+        if data.is_empty() { None } else { STANDARD.decode(data).ok() }
+    }
+
+    /// What the stored list for an address says about a certificate made by
+    /// `issuer`; nothing without a list that can be read. A list is read once
+    /// for each certificate, and only one at a time.
+    pub fn smime_crl_says(&self, url: &str, c: &Cert, issuer: &Cert) -> Option<crl::Answer> {
+        let (fetched, used): (i64, i64) = self.db_read().query_row("SELECT fetched, used FROM smime_crls WHERE url = ?1", [url], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok()??;
         if used < now() - 86_400 {
             let _ = self.db().execute("UPDATE smime_crls SET used = ?2 WHERE url = ?1", params![url, now()]);
         }
-        if data.is_empty() { None } else { STANDARD.decode(data).ok() }
+        if fetched == 0 {
+            return None;
+        }
+        let key = (url.to_string(), issuer.fingerprint(), c.serial.clone());
+        crate::blocking(|| {
+            let mut looked = self.looked.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some((_, answer)) = looked.get(&key).filter(|(at, _)| *at == fetched) {
+                return *answer;
+            }
+            let answer = self.smime_crl(url).and_then(|d| crl::Crl::parse(&d).ok()).map(|l| l.answer(c, issuer));
+            if looked.len() >= MOST_LOOKED {
+                looked.clear();
+            }
+            looked.insert(key, (fetched, answer));
+            answer
+        })
     }
 
     /// Note addresses whose list is needed (fetched by [`refresh_crls`]).
@@ -499,9 +535,10 @@ impl Store {
         let issuer = asn1::parse(&list.issuer_raw).map(|n| cert::display_name(&n)).unwrap_or_default();
         let t = now();
         self.db().execute(
-            "UPDATE smime_crls SET data = ?2, issuer = ?3, this_update = ?4, next_update = ?5, fetched = ?6, tried = ?6, error = '' WHERE url = ?1",
-            params![url, STANDARD.encode(der), issuer, list.this_update, list.next_update.unwrap_or(t + 7 * 86_400), t],
+            "UPDATE smime_crls SET data = ?2, issuer = ?3, this_update = ?4, next_update = ?5, fetched = ?6, tried = ?6, error = '', entries = ?7 WHERE url = ?1",
+            params![url, STANDARD.encode(der), issuer, list.this_update, list.next_update.unwrap_or(t + 7 * 86_400), t, list.entries as i64],
         )?;
+        self.looked.lock().unwrap_or_else(|e| e.into_inner()).retain(|(of, ..), _| of != url);
         Ok(())
     }
 
@@ -514,15 +551,11 @@ impl Store {
 
     pub fn smime_crl_list(&self) -> Result<Vec<CrlInfo>> {
         let db = self.db_read();
-        let st = db.prepare("SELECT url, issuer, data, this_update, next_update, fetched, error FROM smime_crls ORDER BY LOWER(issuer), url")?;
-        let rows: Vec<(String, String, String, i64, i64, i64, String)> = st.query_map(params![], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?)))?;
-        Ok(rows
-            .into_iter()
-            .map(|(url, issuer, data, this_update, next_update, fetched, error)| {
-                let entries = STANDARD.decode(data).ok().and_then(|d| crl::Crl::parse(&d).ok()).map_or(0, |c| c.revoked.len());
-                CrlInfo { url, issuer, entries, this_update, next_update, fetched, error }
-            })
-            .collect())
+        let st = db.prepare("SELECT url, issuer, entries, this_update, next_update, fetched, error FROM smime_crls ORDER BY LOWER(issuer), url")?;
+        st.query_map(params![], |r| {
+            let entries: i64 = r.get(2)?;
+            Ok(CrlInfo { url: r.get(0)?, issuer: r.get(1)?, entries: usize::try_from(entries).ok(), this_update: r.get(3)?, next_update: r.get(4)?, fetched: r.get(5)?, error: r.get(6)? })
+        })
     }
 }
 
@@ -852,11 +885,16 @@ pub enum Revocation {
 pub struct Trust<'a> {
     /// Root certificates the administrator trusts.
     pub roots: &'a [Cert],
-    /// The stored revocation list (DER) for an address, if there is one.
-    pub crl: &'a dyn Fn(&str) -> Option<Vec<u8>>,
+    /// What the stored revocation list for an address says about a
+    /// certificate and its issuer, if there is one.
+    pub crl: &'a dyn Fn(&str, &Cert, &Cert) -> Option<crl::Answer>,
     /// The stored OCSP response (DER) for a request address, if there is one.
     pub ocsp: &'a dyn Fn(&str) -> Option<Vec<u8>>,
     pub now: i64,
+}
+
+fn no_list(_: &str, _: &Cert, _: &Cert) -> Option<crl::Answer> {
+    None
 }
 
 fn nothing(_: &str) -> Option<Vec<u8>> {
@@ -866,7 +904,7 @@ fn nothing(_: &str) -> Option<Vec<u8>> {
 impl<'a> Trust<'a> {
     /// Roots only, without revocation lists or OCSP.
     pub fn roots(roots: &'a [Cert]) -> Self {
-        Self { roots, crl: &nothing, ocsp: &nothing, now: now() }
+        Self { roots, crl: &no_list, ocsp: &nothing, now: now() }
     }
 }
 
@@ -912,21 +950,11 @@ pub fn check_revocation(path: &[Cert], trust: &Trust, wanted: &mut Wanted) -> (R
 /// the certificate is revoked.
 fn crl_state(c: &Cert, issuer: &Cert, trust: &Trust, wanted: &mut Vec<String>) -> Result<Revocation, i64> {
     for url in &c.crl_urls {
-        let Some(list) = (trust.crl)(url).and_then(|d| crl::Crl::parse(&d).ok()) else {
-            wanted.push(url.clone());
-            continue;
-        };
-        if list.issuer_raw != c.issuer_raw || !list.signed_by(issuer) {
-            continue;
+        match (trust.crl)(url, c, issuer) {
+            Some(crl::Answer::Listed { this_update, next_update, revoked }) if crl::is_current(this_update, next_update, trust.now) => return revoked.map_or(Ok(Revocation::Good), Err),
+            Some(crl::Answer::Nothing) => {}
+            _ => wanted.push(url.clone()),
         }
-        if !list.current_at(trust.now) {
-            wanted.push(url.clone());
-            continue;
-        }
-        if let Some(at) = list.revoked_at(&c.serial) {
-            return Err(at);
-        }
-        return Ok(Revocation::Good);
     }
     Ok(Revocation::Pending)
 }
@@ -1273,8 +1301,8 @@ mod tests {
         // Long content in pieces is fine, and a long revocation list.
         let pieces = asn1::tlv(0x24, &asn1::octets(&[7u8; 1000]).repeat(20_000));
         assert_eq!(asn1::parse(&pieces).unwrap().bytes().len(), 20_000_000);
-        let entry = asn1::seq(&[asn1::uint(&[7u8; 16]), asn1::utc_time(0)]);
-        assert_eq!(asn1::parse_list(&asn1::tlv(asn1::SEQUENCE, &entry.repeat(500_000))).unwrap().children.len(), 500_000);
+        let list = testdata::crl("Anna", 1000..501_000, &[]);
+        assert_eq!(crl::Crl::parse(&list).unwrap().entries, 500_000);
         assert!(from.elapsed() < std::time::Duration::from_secs(20), "{:?}", from.elapsed());
     }
 
@@ -1326,7 +1354,7 @@ mod tests {
         s.save_smime_crl(&url, &der, &list).unwrap();
         assert_eq!(s.smime_crl(&url), Some(der));
         let info = &s.smime_crl_list().unwrap()[0];
-        assert_eq!((info.issuer.as_str(), info.entries, info.error.as_str()), ("Ondura Test Mail CA (Ondura Test)", 2, ""));
+        assert_eq!((info.issuer.as_str(), info.entries, info.error.as_str()), ("Ondura Test Mail CA (Ondura Test)", Some(2), ""));
         // Due again after a day, or when the list runs out.
         assert!(s.smime_crls_due(t + CRL_RETRY + 1).unwrap().is_empty());
         assert_eq!(s.smime_crls_due(t + CRL_MAX_AGE + 60).unwrap().len(), 1);
@@ -1336,13 +1364,41 @@ mod tests {
     }
 
     #[test]
+    fn a_list_is_read_once_for_a_certificate() {
+        let (s, _) = crate::store::test_store();
+        let url = "http://crl.example.com/anna.crl";
+        let (issuer, c) = (testdata::draft("Aussteller", "Aussteller").ca(None).sign(), testdata::draft("Anna", "Aussteller").sign());
+        assert_eq!(s.smime_crl_says(url, &c, &issuer), None);
+        s.want_smime_crls(&[url.to_string()]).unwrap();
+        assert_eq!(s.smime_crl_says(url, &c, &issuer), None);
+        let revoked = || match s.smime_crl_says(url, &c, &issuer) {
+            Some(crl::Answer::Listed { revoked, .. }) => Some(revoked.is_some()),
+            _ => None,
+        };
+        let save = |serials| {
+            let der = testdata::crl("Aussteller", serials, &[]);
+            s.save_smime_crl(url, &der, &crl::Crl::parse(&der).unwrap()).unwrap();
+        };
+        save(8..20);
+        assert_eq!(revoked(), Some(false));
+        // Not from the database again, until the next list is there.
+        s.db().execute("UPDATE smime_crls SET data = ''", params![]).unwrap();
+        assert_eq!(revoked(), Some(false));
+        save(5..20);
+        assert_eq!(revoked(), Some(true));
+        // A list that is gone says nothing any more.
+        s.db().execute("DELETE FROM smime_crls", params![]).unwrap();
+        assert_eq!(revoked(), None);
+    }
+
+    #[test]
     fn revocation_lists_are_checked() {
         let crlf = |s: &str| s.replace('\n', "\r\n").into_bytes();
         let msg = crlf(testdata::REVOKABLE_SIGNED);
         let roots = [Cert::parse(&testdata::root_der()).unwrap()];
         const URL: &str = "http://crl.example.com/int.crl";
         let run = |list: Option<Vec<u8>>, now: i64| {
-            let lookup = move |u: &str| if u == URL { list.clone() } else { None };
+            let lookup = move |u: &str, c: &Cert, issuer: &Cert| list.as_ref().filter(|_| u == URL).map(|d| crl::Crl::parse(d).unwrap().answer(c, issuer));
             let u = unwrap(&msg, &Vec::new, &Trust { roots: &roots, crl: &lookup, ocsp: &nothing, now });
             let s = u.status.signer.unwrap();
             (s.trusted, s.revocation, s.revoked_at, u.wanted.crls)
@@ -1378,7 +1434,7 @@ mod tests {
         let run = |answer: Option<Vec<u8>>, now: i64| {
             let u0 = url.clone();
             let lookup = move |u: &str| if u == u0 { answer.clone() } else { None };
-            let u = unwrap(&msg, &Vec::new, &Trust { roots: &roots, crl: &nothing, ocsp: &lookup, now });
+            let u = unwrap(&msg, &Vec::new, &Trust { roots: &roots, crl: &no_list, ocsp: &lookup, now });
             let s = u.status.signer.unwrap();
             (s.trusted, s.revocation, s.revoked_at, u.wanted)
         };

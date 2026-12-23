@@ -3,14 +3,15 @@
 //! formatted text in Ondura's small Markdown dialect (see [`plain`]);
 //! people see a conversation's messages from when they joined it.
 
-use std::sync::atomic::{AtomicI64, Ordering};
-use std::time::Duration;
+use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Result, bail};
 use serde::Serialize;
 
-use crate::db::{OptionalExtension, params};
-use crate::store::{Store, now};
+use crate::db::{OptionalExtension, Tx, params};
+use crate::store::{Store, now, sql_list};
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -86,6 +87,8 @@ pub struct SendOpts {
     pub forward: Option<serde_json::Value>,
     /// The message waited to be sent later (its id in the queue).
     pub waiting: Option<i64>,
+    /// A poll asked with the message (see `polls`).
+    pub poll: Option<serde_json::Value>,
 }
 
 /// The start of an answered message.
@@ -423,6 +426,8 @@ pub const MAX_MEMBERS: usize = 250;
 /// Pinned messages a conversation keeps.
 pub const MAX_PINS: usize = 3;
 pub const MAX_CHATS: i64 = 2000;
+/// Bytes of group pictures in a list of conversations.
+const MAX_PICTURES: i64 = 4 << 20;
 
 /// Whether a message mentions someone: `@` and their first name, the part
 /// of their address before the `@`, or the whole address.
@@ -447,48 +452,151 @@ pub fn mentions(text: &str, name: &str, email: &str) -> bool {
 
 // --------------------------------------------------------- waking pollers
 
-static SEQ: AtomicI64 = AtomicI64::new(0);
-
-fn bell() -> &'static tokio::sync::Notify {
-    static N: std::sync::OnceLock<tokio::sync::Notify> = std::sync::OnceLock::new();
-    N.get_or_init(tokio::sync::Notify::new)
+/// Who has news in their conversations. Everybody's apps wait for a change and
+/// load their list again after it, so a change wakes only the people it
+/// concerns: one busy conversation would otherwise keep the apps of the whole
+/// server loading.
+pub(crate) struct News {
+    bell: tokio::sync::Notify,
+    marks: Mutex<Marks>,
 }
 
-impl Store {
-    /// Wake those waiting for changes in conversations.
-    pub(crate) fn chat_changed(&self) {
-        ring();
+struct Marks {
+    /// The change counter. It starts with the time in milliseconds, so that it
+    /// is ahead of whatever the apps know from before a restart.
+    seq: i64,
+    /// The start, or a change that may concern anybody.
+    all: i64,
+    /// Everyone's last change.
+    of: HashMap<i64, i64>,
+}
+
+impl Default for News {
+    fn default() -> Self {
+        let start = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |d| d.as_millis() as i64);
+        News { bell: tokio::sync::Notify::new(), marks: Mutex::new(Marks { seq: start, all: start, of: HashMap::new() }) }
     }
 }
 
-/// Something changed in some conversation.
-pub(crate) fn ring() {
-    SEQ.fetch_add(1, Ordering::SeqCst);
-    bell().notify_waiters();
-}
+impl News {
+    fn marks(&self) -> MutexGuard<'_, Marks> {
+        self.marks.lock().unwrap_or_else(PoisonError::into_inner)
+    }
 
-/// The current change counter.
-pub fn seq() -> i64 {
-    SEQ.load(Ordering::SeqCst)
-}
-
-/// Wait until the change counter moves past `seen`, at most `timeout`.
-pub async fn wait(seen: i64, timeout: Duration) -> i64 {
-    let deadline = tokio::time::Instant::now() + timeout;
-    loop {
-        let n = bell().notified();
-        let s = seq();
-        if s != seen {
-            return s;
+    /// There is something new for these people (`None`: maybe for anybody).
+    fn ring(&self, people: Option<&[i64]>) {
+        let mut marks = self.marks();
+        marks.seq += 1;
+        let seq = marks.seq;
+        match people {
+            // People from other servers have negative ids; nobody waits for them here.
+            Some(people) => marks.of.extend(people.iter().filter(|p| **p > 0).map(|p| (*p, seq))),
+            None => {
+                marks.all = seq;
+                marks.of.clear();
+            }
         }
-        if tokio::time::timeout_at(deadline, n).await.is_err() {
-            return seq();
+        drop(marks);
+        self.bell.notify_waiters();
+    }
+
+    /// The change counter once there is something new for `user` since `seen`.
+    fn since(&self, user: i64, seen: i64) -> Option<i64> {
+        let marks = self.marks();
+        let last = marks.of.get(&user).map_or(marks.all, |s| (*s).max(marks.all));
+        (last > seen || seen > marks.seq).then_some(marks.seq)
+    }
+}
+
+/// Starts a conversation of these people.
+fn new_chat(tx: &Tx<'_>, kind: &str, name: &str, by: i64, members: &[i64]) -> Result<i64> {
+    let n: i64 = tx.query_row("SELECT COUNT(*) FROM chat_members WHERE user_id = ?1", [by], |r| r.get(0))?;
+    if n >= MAX_CHATS {
+        bail!("You have too many conversations.");
+    }
+    let t = now();
+    let id: i64 = tx.query_row("INSERT INTO chats (kind, name, created_by, created) VALUES (?1, ?2, ?3, ?4) RETURNING id", params![kind, name, by, t], |r| r.get(0))?;
+    for m in members {
+        tx.execute("INSERT INTO chat_members (chat_id, user_id, last_read, joined) VALUES (?1, ?2, 0, ?3)", params![id, *m, t])?;
+    }
+    Ok(id)
+}
+
+/// Someone joins a conversation; whoever is in it already stays as they are.
+fn join_chat(tx: &Tx<'_>, chat_id: i64, user_id: i64, joined: i64, most: usize) -> Result<()> {
+    let n: i64 = tx.query_row("SELECT COUNT(*) FROM chat_members WHERE chat_id = ?1 AND user_id <> ?2", [chat_id, user_id], |r| r.get(0))?;
+    if n as usize >= most {
+        bail!("A conversation can have at most {most} people.");
+    }
+    tx.execute("INSERT INTO chat_members (chat_id, user_id, last_read, joined) VALUES (?1, ?2, 0, ?3) ON CONFLICT (chat_id, user_id) DO NOTHING", params![chat_id, user_id, joined])?;
+    Ok(())
+}
+
+/// Takes a conversation away with everything in it.
+fn forget_chat(tx: &Tx<'_>, chat_id: i64) -> Result<()> {
+    for table in ["chat_members", "chat_files", "chat_reactions", "chat_replies", "chat_poll_votes", "chat_polls", "chat_saved", "chat_pins", "chat_scheduled", "chat_messages", "chat_notes", "site_channels"] {
+        tx.execute(&format!("DELETE FROM {table} WHERE chat_id = ?1"), [chat_id])?;
+    }
+    tx.execute("UPDATE meeting_rooms SET chat_id = 0 WHERE chat_id = ?1", [chat_id])?;
+    tx.execute("DELETE FROM chats WHERE id = ?1", [chat_id])?;
+    Ok(())
+}
+
+/// The people of this server in a conversation.
+fn people_in(tx: &Tx<'_>, chat_id: i64) -> Result<Vec<i64>> {
+    tx.query_all("SELECT user_id FROM chat_members WHERE chat_id = ?1 AND user_id > 0", [chat_id], |r| r.get(0))
+}
+
+impl Store {
+    /// Something changed in a conversation: the apps of its people look again.
+    pub(crate) fn chat_changed(&self, chat_id: i64) {
+        match self.db_read().query_all("SELECT user_id FROM chat_members WHERE chat_id = ?1 AND user_id > 0", [chat_id], |r| r.get(0)) {
+            Ok(people) => self.news.ring(Some(&people)),
+            // Rather everybody once too often than a change nobody hears of.
+            Err(e) => {
+                tracing::warn!("who is in conversation {chat_id}: {e:#}");
+                self.news.ring(None);
+            }
+        }
+    }
+
+    /// Something changed in someone's own view of their conversations.
+    pub(crate) fn chats_changed_for(&self, user_id: i64) {
+        self.news.ring(Some(&[user_id]));
+    }
+
+    /// The current change counter.
+    pub fn chat_seq(&self) -> i64 {
+        self.news.marks().seq
+    }
+
+    /// Wait until something in `user_id`'s conversations changes after
+    /// `seen`, at most `timeout`: the new counter, or `seen` again.
+    pub async fn chat_wait(&self, user_id: i64, seen: i64, timeout: Duration) -> i64 {
+        let deadline = tokio::time::Instant::now() + timeout;
+        loop {
+            let rung = self.news.bell.notified();
+            if let Some(seq) = self.news.since(user_id, seen) {
+                return seq;
+            }
+            if tokio::time::timeout_at(deadline, rung).await.is_err() {
+                return seen;
+            }
         }
     }
 }
 
 pub(crate) const MSG_COLS: &str = "m.id, m.chat_id, m.user_id, COALESCE(NULLIF(u.name, ''), u.email, NULLIF(fc.name, ''), fc.address, ''), m.body, m.created, m.edited, m.deleted, f.id, f.name, f.content_type, f.size, m.fmt, m.importance, m.fwd";
 pub(crate) const MSG_FROM: &str = "chat_messages m LEFT JOIN users u ON u.id = m.user_id LEFT JOIN fed_contacts fc ON fc.id = -m.user_id LEFT JOIN chat_files f ON f.message_id = m.id";
+
+const MEMBER_COLS: &str = "m.user_id, COALESCE(u.email, fc.address), COALESCE(u.name, fc.name), m.last_read";
+const MEMBER_FROM: &str = "chat_members m LEFT JOIN users u ON u.id = m.user_id LEFT JOIN fed_contacts fc ON fc.id = -m.user_id WHERE (u.id IS NOT NULL OR fc.id IS NOT NULL)";
+const MEMBER_ORDER: &str = "LOWER(COALESCE(NULLIF(u.name, ''), u.email, NULLIF(fc.name, ''), fc.address))";
+
+fn member_row(r: &crate::db::Row) -> Result<ChatMember> {
+    let user_id: i64 = r.get(0)?;
+    Ok(ChatMember { user_id, email: r.get(1)?, name: r.get(2)?, last_read: r.get(3)?, external: user_id < 0 })
+}
 
 pub(crate) fn msg_row(r: &crate::db::Row) -> Result<ChatMessage> {
     let deleted: i64 = r.get(7)?;
@@ -526,18 +634,9 @@ impl Store {
     }
 
     pub fn chat_members(&self, chat_id: i64) -> Result<Vec<ChatMember>> {
-        let db = self.db_read();
-        let st = db.prepare(
-            "SELECT m.user_id, COALESCE(u.email, fc.address), COALESCE(u.name, fc.name), m.last_read FROM chat_members m LEFT JOIN users u ON u.id = m.user_id LEFT JOIN fed_contacts fc ON fc.id = -m.user_id \
-             WHERE m.chat_id = ?1 AND (u.id IS NOT NULL OR fc.id IS NOT NULL) ORDER BY LOWER(COALESCE(NULLIF(u.name, ''), u.email, NULLIF(fc.name, ''), fc.address))",
-        )?;
-        st.query_map([chat_id], |r| {
-            let user_id: i64 = r.get(0)?;
-            Ok(ChatMember { user_id, email: r.get(1)?, name: r.get(2)?, last_read: r.get(3)?, external: user_id < 0 })
-        })
+        self.db_read().query_all(&format!("SELECT {MEMBER_COLS} FROM {MEMBER_FROM} AND m.chat_id = ?1 ORDER BY {MEMBER_ORDER}"), [chat_id], member_row)
     }
 
-    /// When `user` joined the conversation, if they are in it.
     /// A meeting chat's shared notes: text, when and by whom last changed.
     pub fn chat_notes(&self, chat_id: i64) -> Result<(String, i64, String)> {
         Ok(self
@@ -547,16 +646,29 @@ impl Store {
             .unwrap_or_default())
     }
 
-    pub fn set_chat_notes(&self, chat_id: i64, body: &str, by: &str) -> Result<i64> {
-        let at = crate::store::now();
-        self.db().execute(
+    /// Saves notes that were read as they stood at `base`. `None`: someone
+    /// else has changed them since.
+    pub fn save_chat_notes(&self, chat_id: i64, body: &str, by: &str, base: Option<i64>) -> Result<Option<i64>> {
+        self.room_for(body.len())?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let (text, updated): (String, i64) = tx.query_row("SELECT body, updated FROM chat_notes WHERE chat_id = ?1", [chat_id], |r| Ok((r.get(0)?, r.get(1)?))).optional()?.unwrap_or_default();
+        if base.is_some_and(|b| b != updated) && text != body {
+            return Ok(None);
+        }
+        // Later than before, also within the same second: who has read the
+        // ones before hasn't seen these.
+        let at = now().max(updated + 1);
+        tx.execute(
             "INSERT INTO chat_notes (chat_id, body, updated, updated_by) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (chat_id) DO UPDATE SET body = excluded.body, updated = excluded.updated, updated_by = excluded.updated_by",
             params![chat_id, body, at, by],
         )?;
-        Ok(at)
+        tx.commit()?;
+        Ok(Some(at))
     }
 
+    /// When `user` joined the conversation, if they are in it.
     pub fn chat_joined(&self, chat_id: i64, user_id: i64) -> Result<Option<i64>> {
         self.db_read().query_row("SELECT joined FROM chat_members WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id], |r| r.get(0)).optional()
     }
@@ -566,18 +678,21 @@ impl Store {
         if a == b {
             bail!("A conversation needs someone else.");
         }
-        let found: Option<i64> = self
-            .db()
-            .query_row(
-                "SELECT c.id FROM chats c WHERE c.kind = 'direct' AND EXISTS (SELECT 1 FROM chat_members m WHERE m.chat_id = c.id AND m.user_id = ?1) AND EXISTS (SELECT 1 FROM chat_members m WHERE m.chat_id = c.id AND m.user_id = ?2)",
-                params![a, b],
-                |r| r.get(0),
-            )
-            .optional()?;
-        if let Some(id) = found {
+        const FIND: &str = "SELECT c.id FROM chat_members x JOIN chat_members y ON y.chat_id = x.chat_id AND y.user_id = ?2 JOIN chats c ON c.id = x.chat_id WHERE x.user_id = ?1 AND c.kind = 'direct' ORDER BY c.id LIMIT 1";
+        if let Some(id) = self.db_read().query_opt(FIND, [a, b], |r| r.get(0))? {
             return Ok(id);
         }
-        self.new_chat("direct", "", a, &[a, b])
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        // Both may write to each other for the first time at the same moment.
+        if let Some(id) = tx.query_opt(FIND, [a, b], |r| r.get(0))? {
+            return Ok(id);
+        }
+        let id = new_chat(&tx, "direct", "", a, &[a, b])?;
+        tx.commit()?;
+        drop(db);
+        self.news.ring(Some(&[a, b]));
+        Ok(id)
     }
 
     /// A group conversation (the creator is in it).
@@ -595,73 +710,64 @@ impl Store {
         if all.len() > MAX_MEMBERS {
             bail!("A conversation can have at most {MAX_MEMBERS} people.");
         }
-        self.new_chat("group", &name, by, &all)
-    }
-
-    fn new_chat(&self, kind: &str, name: &str, by: i64, members: &[i64]) -> Result<i64> {
-        let db = self.db();
-        let n: i64 = db.query_row("SELECT COUNT(*) FROM chat_members WHERE user_id = ?1", [by], |r| r.get(0))?;
-        if n >= MAX_CHATS {
-            bail!("You have too many conversations.");
-        }
-        let t = now();
-        let id: i64 = db.query_row("INSERT INTO chats (kind, name, created_by, created) VALUES (?1, ?2, ?3, ?4) RETURNING id", params![kind, name, by, t], |r| r.get(0))?;
-        for m in members {
-            db.execute("INSERT INTO chat_members (chat_id, user_id, last_read, joined) VALUES (?1, ?2, 0, ?3)", params![id, *m, t])?;
-        }
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let id = new_chat(&tx, "group", &name, by, &all)?;
+        tx.commit()?;
         drop(db);
-        ring();
+        self.news.ring(Some(&all));
         Ok(id)
     }
 
     pub fn add_chat_member(&self, chat_id: i64, user_id: i64) -> Result<()> {
-        let db = self.db();
-        let n: i64 = db.query_row("SELECT COUNT(*) FROM chat_members WHERE chat_id = ?1", [chat_id], |r| r.get(0))?;
-        if n as usize >= MAX_MEMBERS {
-            bail!("A conversation can have at most {MAX_MEMBERS} people.");
-        }
-        db.execute(
-            "INSERT INTO chat_members (chat_id, user_id, last_read, joined) VALUES (?1, ?2, 0, ?3) ON CONFLICT (chat_id, user_id) DO NOTHING",
-            params![chat_id, user_id, now()],
-        )?;
+        self.add_chat_member_from(chat_id, user_id, now(), MAX_MEMBERS)
+    }
+
+    /// Someone joins and sees what was written from `joined` on; `most`
+    /// people can be in the conversation.
+    pub fn add_chat_member_from(&self, chat_id: i64, user_id: i64, joined: i64, most: usize) -> Result<()> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        join_chat(&tx, chat_id, user_id, joined, most)?;
+        tx.commit()?;
         drop(db);
-        ring();
+        self.chat_changed(chat_id);
         Ok(())
     }
 
     /// Someone leaves; a conversation nobody is in goes away.
     pub fn leave_chat(&self, chat_id: i64, user_id: i64) -> Result<()> {
-        let left: i64 = {
-            let db = self.db();
-            db.execute("DELETE FROM chat_members WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id])?;
-            // People from other servers don't keep a conversation.
-            db.query_row("SELECT COUNT(*) FROM chat_members WHERE chat_id = ?1 AND user_id > 0", [chat_id], |r| r.get(0))?
-        };
-        if left == 0 {
-            self.delete_chat(chat_id)?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let people = people_in(&tx, chat_id)?;
+        tx.execute("DELETE FROM chat_members WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id])?;
+        // People from other servers don't keep a conversation.
+        if people_in(&tx, chat_id)?.is_empty() {
+            forget_chat(&tx, chat_id)?;
         }
-        ring();
+        tx.commit()?;
+        drop(db);
+        self.news.ring(Some(&people));
         Ok(())
     }
 
     /// Remove a conversation with everything in it (the caller removes its
     /// files from disk).
     pub fn delete_chat(&self, chat_id: i64) -> Result<()> {
-        let db = self.db();
-        for table in ["chat_members", "chat_files", "chat_reactions", "chat_replies", "chat_poll_votes", "chat_polls", "chat_saved", "chat_pins", "chat_scheduled", "chat_messages", "chat_notes", "site_channels"] {
-            db.execute(&format!("DELETE FROM {table} WHERE chat_id = ?1"), [chat_id])?;
-        }
-        db.execute("UPDATE meeting_rooms SET chat_id = 0 WHERE chat_id = ?1", [chat_id])?;
-        db.execute("DELETE FROM chats WHERE id = ?1", [chat_id])?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let people = people_in(&tx, chat_id)?;
+        forget_chat(&tx, chat_id)?;
+        tx.commit()?;
         drop(db);
-        ring();
+        self.news.ring(Some(&people));
         Ok(())
     }
 
     pub fn rename_chat(&self, chat_id: i64, name: &str) -> Result<()> {
         let name: String = name.trim().chars().take(100).collect();
         self.db().execute("UPDATE chats SET name = ?2 WHERE id = ?1 AND kind IN ('group', 'channel', 'meeting')", params![chat_id, &name])?;
-        ring();
+        self.chat_changed(chat_id);
         Ok(())
     }
 
@@ -689,6 +795,7 @@ impl Store {
         if body.len() > MAX_BODY {
             bail!("The message is too long.");
         }
+        self.room_for(body.len())?;
         let body = &if o.fmt { flat_quotes(body) } else { body.to_string() };
         let t = now();
         let id: i64 = {
@@ -712,12 +819,15 @@ impl Store {
             if let Some(r) = reply_to {
                 tx.execute("INSERT INTO chat_replies (message_id, chat_id, reply_to) VALUES (?1, ?2, ?3)", params![id, chat_id, r])?;
             }
+            if let Some(spec) = &o.poll {
+                tx.execute("INSERT INTO chat_polls (message_id, chat_id, spec, closed) VALUES (?1, ?2, ?3, 0)", params![id, chat_id, spec.to_string()])?;
+            }
             tx.commit()?;
             id
         };
-        ring();
+        self.chat_changed(chat_id);
         let mut v = vec![self.chat_message(id)?.ok_or_else(|| anyhow::anyhow!("message vanished"))?];
-        self.add_extras(chat_id, &mut v)?;
+        self.add_extras(&mut v)?;
         Ok(v.remove(0))
     }
 
@@ -737,22 +847,25 @@ impl Store {
         if text.len() > MAX_BODY {
             bail!("The message is too long.");
         }
+        self.room_for(text.len())?;
         let text = &if o.fmt { flat_quotes(text) } else { text.to_string() };
         let t = now();
         let (id, fid): (i64, i64) = {
-            let db = self.db();
+            let mut db = self.db();
+            let tx = db.transaction()?;
             let fwd = o.forward.as_ref().map(|f| f.to_string()).unwrap_or_default();
-            let id: i64 = db.query_row(
+            let id: i64 = tx.query_row(
                 "INSERT INTO chat_messages (chat_id, user_id, body, created, edited, deleted, fmt, importance, fwd) VALUES (?1, ?2, ?3, ?4, 0, 0, ?5, ?6, ?7) RETURNING id",
                 params![chat_id, user_id, text.trim_end(), t, o.fmt as i64, o.importance.clamp(0, 2), &fwd],
                 |r| r.get(0),
             )?;
             let ct: String = content_type.chars().take(100).collect();
-            let fid: i64 = db.query_row("INSERT INTO chat_files (chat_id, message_id, name, content_type, size) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id", params![chat_id, id, &name, &ct, size], |r| r.get(0))?;
-            db.execute("UPDATE chat_members SET last_read = ?3 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id, id])?;
+            let fid: i64 = tx.query_row("INSERT INTO chat_files (chat_id, message_id, name, content_type, size) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id", params![chat_id, id, &name, &ct, size], |r| r.get(0))?;
+            tx.execute("UPDATE chat_members SET last_read = ?3 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id, id])?;
+            tx.commit()?;
             (id, fid)
         };
-        ring();
+        self.chat_changed(chat_id);
         Ok((self.chat_message(id)?.ok_or_else(|| anyhow::anyhow!("message vanished"))?, fid))
     }
 
@@ -797,44 +910,52 @@ impl Store {
                     None => self.chat_message(id)?.is_some_and(|m| m.fmt),
                 };
                 let b = &if formatted { flat_quotes(b) } else { b.to_string() };
-                let db = self.db();
-                db.execute("UPDATE chat_messages SET body = ?2, edited = ?3 WHERE id = ?1 AND deleted = 0", params![id, b, now()])?;
-                if let Some(f) = fmt {
-                    db.execute("UPDATE chat_messages SET fmt = ?2 WHERE id = ?1", params![id, f as i64])?;
-                }
+                self.db().execute("UPDATE chat_messages SET body = ?2, edited = ?3, fmt = ?4 WHERE id = ?1 AND deleted = 0", params![id, b, now(), formatted as i64])?;
             }
             None => {
-                let db = self.db();
-                db.execute("UPDATE chat_messages SET deleted = 1, edited = ?2 WHERE id = ?1", params![id, now()])?;
-                db.execute("DELETE FROM chat_pins WHERE message_id = ?1", [id])?;
+                let mut db = self.db();
+                let tx = db.transaction()?;
+                tx.execute("UPDATE chat_messages SET deleted = 1, edited = ?2 WHERE id = ?1 AND deleted = 0", params![id, now()])?;
+                tx.execute("DELETE FROM chat_pins WHERE message_id = ?1", [id])?;
+                tx.commit()?;
             }
         }
-        ring();
+        self.chat_message_changed(id)
+    }
+
+    /// The apps of the people who see this message look again.
+    fn chat_message_changed(&self, id: i64) -> Result<()> {
+        let chat: Option<i64> = self.db_read().query_opt("SELECT chat_id FROM chat_messages WHERE id = ?1", [id], |r| r.get(0))?;
+        chat.into_iter().for_each(|c| self.chat_changed(c));
         Ok(())
     }
 
     /// Bring back a message deleted less than [`UNDO_DELETE_SECS`] ago.
     pub fn restore_chat_message(&self, id: i64) -> Result<bool> {
         let n = self.db().execute("UPDATE chat_messages SET deleted = 0 WHERE id = ?1 AND deleted = 1 AND edited >= ?2", params![id, now() - UNDO_DELETE_SECS])?;
-        ring();
+        self.chat_message_changed(id)?;
         Ok(n > 0)
     }
 
-    /// Wipe what deleted messages kept for undoing; returns (chat, file id)
-    /// of the files to remove from disk.
-    pub fn purge_deleted_chat_messages(&self) -> Result<Vec<(i64, i64)>> {
-        let cut = now() - UNDO_DELETE_SECS;
-        let db = self.db();
-        let files: Vec<(i64, i64)> = db.query_all(
-            "SELECT f.chat_id, f.id FROM chat_files f JOIN chat_messages m ON m.id = f.message_id WHERE m.deleted = 1 AND m.edited < ?1",
-            [cut],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
-        db.execute("DELETE FROM chat_files WHERE message_id IN (SELECT id FROM chat_messages WHERE deleted = 1 AND edited < ?1)", [cut])?;
-        db.execute("DELETE FROM chat_reactions WHERE message_id IN (SELECT id FROM chat_messages WHERE deleted = 1 AND edited < ?1)", [cut])?;
-        db.execute("DELETE FROM chat_saved WHERE message_id IN (SELECT id FROM chat_messages WHERE deleted = 1 AND edited < ?1)", [cut])?;
-        db.execute("UPDATE chat_messages SET body = '', fwd = '' WHERE deleted = 1 AND edited < ?1 AND (body <> '' OR fwd <> '')", [cut])?;
-        Ok(files)
+    /// Wipe what deleted messages kept for undoing, a portion of them; returns
+    /// (chat, file id) of the files to remove from disk, and whether there may
+    /// be more. A wiped message is marked with 2, so it isn't looked at again.
+    pub fn purge_deleted_chat_messages(&self) -> Result<(Vec<(i64, i64)>, bool)> {
+        const PORTION: usize = 500;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let gone: Vec<i64> = tx.query_all("SELECT id FROM chat_messages WHERE deleted = 1 AND edited < ?1 ORDER BY edited LIMIT ?2", [now() - UNDO_DELETE_SECS, PORTION as i64], |r| r.get(0))?;
+        if gone.is_empty() {
+            return Ok(Default::default());
+        }
+        let list = sql_list(&gone);
+        let files = tx.query_all(&format!("SELECT chat_id, id FROM chat_files WHERE message_id IN ({list})"), params![], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        for table in ["chat_files", "chat_reactions", "chat_saved", "chat_poll_votes"] {
+            tx.execute(&format!("DELETE FROM {table} WHERE message_id IN ({list})"), params![])?;
+        }
+        tx.execute(&format!("UPDATE chat_messages SET body = '', fwd = '', deleted = 2 WHERE id IN ({list})"), params![])?;
+        tx.commit()?;
+        Ok((files, gone.len() == PORTION))
     }
 
     /// The text of a message, deleted or not (for undoing a deletion).
@@ -851,13 +972,18 @@ impl Store {
             db.execute("INSERT INTO chat_saved (user_id, message_id, chat_id, created) VALUES (?1, ?2, ?3, ?4)", params![user_id, message_id, chat_id, now()])?;
         }
         drop(db);
-        ring();
+        self.chats_changed_for(user_id);
         Ok(())
     }
 
-    /// The ids of the messages someone saved.
-    pub fn saved_chat_ids(&self, user_id: i64) -> Result<Vec<i64>> {
-        self.db_read().query_all("SELECT message_id FROM chat_saved WHERE user_id = ?1", [user_id], |r| r.get(0))
+    /// Marks those of these messages of one conversation that someone saved.
+    pub fn fill_saved(&self, user_id: i64, v: &mut [ChatMessage]) -> Result<()> {
+        let ids: Vec<i64> = v.iter().map(|m| m.id).collect();
+        for part in ids.chunks(500) {
+            let saved: HashSet<i64> = self.db_read().query_all(&format!("SELECT message_id FROM chat_saved WHERE user_id = ?1 AND message_id IN ({})", sql_list(part)), [user_id], |r| r.get(0))?.into_iter().collect();
+            v.iter_mut().filter(|m| saved.contains(&m.id)).for_each(|m| m.saved = true);
+        }
+        Ok(())
     }
 
     /// Someone's saved messages, the latest saved first, in conversations
@@ -874,17 +1000,19 @@ impl Store {
     /// Pin a message at the top of its conversation for everyone, or unpin
     /// it. At most [`MAX_PINS`] stay pinned; the oldest pin goes.
     pub fn pin_chat_message(&self, message_id: i64, chat_id: i64, user_id: i64, on: bool) -> Result<()> {
-        let db = self.db();
-        db.execute("DELETE FROM chat_pins WHERE chat_id = ?1 AND message_id = ?2", params![chat_id, message_id])?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM chat_pins WHERE chat_id = ?1 AND message_id = ?2", params![chat_id, message_id])?;
         if on {
-            db.execute("INSERT INTO chat_pins (chat_id, message_id, user_id, created) VALUES (?1, ?2, ?3, ?4)", params![chat_id, message_id, user_id, now()])?;
-            let old: Vec<i64> = db.query_all("SELECT message_id FROM chat_pins WHERE chat_id = ?1 ORDER BY created DESC, message_id DESC", [chat_id], |r| r.get(0))?;
+            tx.execute("INSERT INTO chat_pins (chat_id, message_id, user_id, created) VALUES (?1, ?2, ?3, ?4)", params![chat_id, message_id, user_id, now()])?;
+            let old: Vec<i64> = tx.query_all("SELECT message_id FROM chat_pins WHERE chat_id = ?1 ORDER BY created DESC, message_id DESC", [chat_id], |r| r.get(0))?;
             for m in old.iter().skip(MAX_PINS) {
-                db.execute("DELETE FROM chat_pins WHERE chat_id = ?1 AND message_id = ?2", params![chat_id, m])?;
+                tx.execute("DELETE FROM chat_pins WHERE chat_id = ?1 AND message_id = ?2", params![chat_id, m])?;
             }
         }
+        tx.commit()?;
         drop(db);
-        ring();
+        self.chat_changed(chat_id);
         Ok(())
     }
 
@@ -906,7 +1034,7 @@ impl Store {
         let before: i64 = db.query_row("SELECT COALESCE(MAX(id), 0) FROM chat_messages WHERE chat_id = ?1 AND id < ?2", params![chat_id, message_id], |r| r.get(0))?;
         db.execute("UPDATE chat_members SET last_read = ?3 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id, before])?;
         drop(db);
-        ring();
+        self.chats_changed_for(user_id);
         Ok(())
     }
 
@@ -933,8 +1061,9 @@ impl Store {
     pub fn chat_files_of(&self, chat_id: i64, joined: i64, pictures: bool, before: i64, limit: i64) -> Result<Vec<ChatMessage>> {
         let db = self.db_read();
         let st = db.prepare(&format!(
-            "SELECT {MSG_COLS} FROM {MSG_FROM} WHERE m.chat_id = ?1 AND m.created >= ?2 AND m.deleted = 0 AND f.id IS NOT NULL AND (?3 = 0 OR m.id < ?3) \
-             AND (CASE WHEN f.content_type IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp') THEN 1 ELSE 0 END) = ?4 ORDER BY m.id DESC LIMIT ?5"
+            "SELECT {MSG_COLS} FROM chat_files f JOIN chat_messages m ON m.id = f.message_id LEFT JOIN users u ON u.id = m.user_id LEFT JOIN fed_contacts fc ON fc.id = -m.user_id \
+             WHERE f.chat_id = ?1 AND m.created >= ?2 AND m.deleted = 0 AND (?3 = 0 OR f.message_id < ?3) \
+             AND (CASE WHEN f.content_type IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp') THEN 1 ELSE 0 END) = ?4 ORDER BY f.message_id DESC LIMIT ?5"
         ))?;
         st.query_map(params![chat_id, joined, before, i64::from(pictures), limit], msg_row)
     }
@@ -942,28 +1071,37 @@ impl Store {
     /// The conversation of a meeting room, made when the first person with
     /// an account joins; everyone with an account who joins is added.
     pub fn join_meeting_chat(&self, room: &crate::meetings::MeetingRoom, user_id: i64) -> Result<i64> {
-        let have: i64 = self.db_read().query_row("SELECT chat_id FROM meeting_rooms WHERE id = ?1", [room.id], |r| r.get(0))?;
-        if have > 0 && self.chat(have)?.is_some_and(|c| c.kind == "meeting") {
-            if self.chat_joined(have, user_id)?.is_none() {
-                self.add_chat_member(have, user_id)?;
-            } else {
-                self.unhide_chat(have, user_id)?;
-            }
-            return Ok(have);
+        const FIND: &str = "SELECT c.id FROM meeting_rooms r JOIN chats c ON c.id = r.chat_id AND c.kind = 'meeting' WHERE r.id = ?1";
+        if let Some(id) = self.db_read().query_opt(FIND, [room.id], |r| r.get(0))?
+            && self.chat_joined(id, user_id)?.is_some()
+        {
+            self.unhide_chat(id, user_id)?;
+            return Ok(id);
         }
-        let name = if room.title.trim().is_empty() { "Meeting".to_string() } else { room.title.clone() };
-        let id = self.new_chat("meeting", &name, user_id, &[user_id])?;
-        self.db().execute("UPDATE meeting_rooms SET chat_id = ?2 WHERE id = ?1", params![room.id, id])?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        // The first two may come at the same moment.
+        let id = match tx.query_opt(FIND, [room.id], |r| r.get(0))? {
+            Some(id) => {
+                join_chat(&tx, id, user_id, now(), MAX_MEMBERS)?;
+                id
+            }
+            None => {
+                let name = if room.title.trim().is_empty() { "Meeting" } else { &room.title };
+                let id = new_chat(&tx, "meeting", name, user_id, &[user_id])?;
+                tx.execute("UPDATE meeting_rooms SET chat_id = ?2 WHERE id = ?1", params![room.id, id])?;
+                id
+            }
+        };
+        tx.commit()?;
+        drop(db);
+        self.chat_changed(id);
         Ok(id)
     }
 
     /// The meeting room a meeting conversation belongs to.
     pub fn meeting_room_of_chat(&self, chat_id: i64) -> Result<Option<crate::meetings::MeetingRoom>> {
-        let id: Option<i64> = self.db_read().query_row("SELECT id FROM meeting_rooms WHERE chat_id = ?1", [chat_id], |r| r.get(0)).optional()?;
-        match id {
-            Some(id) => self.meeting_room_by_id(id),
-            None => Ok(None),
-        }
+        Ok(self.meeting_rooms_of_chats(&[chat_id])?.remove(&chat_id))
     }
 
     /// Messages of a conversation since `joined`, older than `before` (0 =
@@ -977,40 +1115,42 @@ impl Store {
         drop(st);
         drop(db);
         v.reverse();
-        self.add_extras(chat_id, &mut v)?;
+        self.add_extras(&mut v)?;
         Ok(v)
     }
 
-    /// Fill in replies and reactions of messages of one conversation.
-    pub(crate) fn add_extras(&self, chat_id: i64, v: &mut [ChatMessage]) -> Result<()> {
-        let (Some(lo), Some(hi)) = (v.iter().map(|m| m.id).min(), v.iter().map(|m| m.id).max()) else { return Ok(()) };
-        let quotes: Vec<(i64, ChatQuote)> = {
-            let db = self.db_read();
-            let st = db.prepare(&format!(
-                "SELECT r.message_id, {MSG_COLS} FROM chat_replies r JOIN chat_messages m ON m.id = r.reply_to LEFT JOIN users u ON u.id = m.user_id LEFT JOIN fed_contacts fc ON fc.id = -m.user_id LEFT JOIN chat_files f ON f.message_id = m.id WHERE r.chat_id = ?1 AND r.message_id BETWEEN ?2 AND ?3"
-            ))?;
-            st.query_map(params![chat_id, lo, hi], |r| {
-                let id: i64 = r.get(0)?;
-                let deleted: i64 = r.get(8)?;
-                let text: String = if deleted != 0 { String::new() } else { plain(&r.get::<_, String>(5)?, r.get::<_, i64>(13)? != 0).chars().take(200).collect() };
-                Ok((id, ChatQuote { id: r.get(1)?, author: r.get(4)?, text, deleted: deleted != 0, file: deleted == 0 && r.get::<_, Option<i64>>(9)?.is_some() }))
-            })?
+    /// Fill in what messages answer and their reactions.
+    pub(crate) fn add_extras(&self, v: &mut [ChatMessage]) -> Result<()> {
+        let ids: Vec<i64> = v.iter().map(|m| m.id).collect();
+        let quote = |r: &crate::db::Row| {
+            let id: i64 = r.get(0)?;
+            let deleted: i64 = r.get(8)?;
+            let text: String = if deleted != 0 { String::new() } else { plain(&r.get::<_, String>(5)?, r.get::<_, i64>(13)? != 0).chars().take(200).collect() };
+            Ok((id, ChatQuote { id: r.get(1)?, author: r.get(4)?, text, deleted: deleted != 0, file: deleted == 0 && r.get::<_, Option<i64>>(9)?.is_some() }))
         };
-        let reactions: Vec<(i64, String, i64)> = {
+        let mut quotes: HashMap<i64, ChatQuote> = HashMap::new();
+        let mut reactions: HashMap<i64, Vec<ChatReaction>> = HashMap::new();
+        for part in ids.chunks(500) {
+            let list = sql_list(part);
             let db = self.db_read();
-            let st = db.prepare("SELECT message_id, emoji, user_id FROM chat_reactions WHERE chat_id = ?1 AND message_id BETWEEN ?2 AND ?3 ORDER BY created, user_id")?;
-            st.query_map(params![chat_id, lo, hi], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-        };
-        for m in v.iter_mut() {
-            m.reply = quotes.iter().find(|(id, _)| *id == m.id).map(|(_, q)| q.clone());
-            if m.deleted {
-                continue;
-            }
-            for (_, emoji, user) in reactions.iter().filter(|(id, ..)| *id == m.id) {
-                match m.reactions.iter_mut().find(|r| &r.emoji == emoji) {
-                    Some(r) => r.users.push(*user),
-                    None => m.reactions.push(ChatReaction { emoji: emoji.clone(), users: vec![*user] }),
+            quotes.extend(db.query_all(
+                &format!("SELECT r.message_id, {MSG_COLS} FROM chat_replies r JOIN chat_messages m ON m.id = r.reply_to LEFT JOIN users u ON u.id = m.user_id LEFT JOIN fed_contacts fc ON fc.id = -m.user_id LEFT JOIN chat_files f ON f.message_id = m.id WHERE r.message_id IN ({list})"),
+                params![],
+                quote,
+            )?);
+            let given: Vec<(i64, String, i64)> = db.query_all(&format!("SELECT message_id, emoji, user_id FROM chat_reactions WHERE message_id IN ({list}) ORDER BY created, user_id"), params![], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            for (message, emoji, user) in given {
+                let all = reactions.entry(message).or_default();
+                match all.iter_mut().find(|r| r.emoji == emoji) {
+                    Some(r) => r.users.push(user),
+                    None => all.push(ChatReaction { emoji, users: vec![user] }),
                 }
+            }
+        }
+        for m in v.iter_mut() {
+            m.reply = quotes.remove(&m.id);
+            if !m.deleted {
+                m.reactions = reactions.remove(&m.id).unwrap_or_default();
             }
         }
         Ok(())
@@ -1032,7 +1172,7 @@ impl Store {
             db.execute("INSERT INTO chat_reactions (message_id, chat_id, user_id, emoji, created) VALUES (?1, ?2, ?3, ?4, ?5)", params![message_id, m.chat_id, user_id, emoji, now()])?;
         }
         drop(db);
-        ring();
+        self.chat_changed(m.chat_id);
         Ok(gone == 0)
     }
 
@@ -1044,7 +1184,7 @@ impl Store {
         let read = db.execute("UPDATE chat_members SET last_read = ?3 WHERE chat_id = ?1 AND user_id = ?2 AND last_read < ?3", params![chat_id, user_id, last])? > 0;
         drop(db);
         if marked {
-            ring();
+            self.chats_changed_for(user_id);
         }
         Ok(read)
     }
@@ -1074,7 +1214,7 @@ impl Store {
             db.execute("UPDATE chat_members SET hidden = ?3 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id, mark])?;
         }
         drop(db);
-        ring();
+        self.chats_changed_for(user_id);
         Ok(())
     }
 
@@ -1091,36 +1231,111 @@ impl Store {
             params![chat_id, user_id, (now().max(from)) + 1, last, last.max(1)],
         )?;
         drop(db);
-        ring();
+        self.chats_changed_for(user_id);
         Ok(())
     }
 
-    /// Someone's conversations, the latest first.
+    /// Someone's conversations, the latest first. Every app of everybody in a
+    /// conversation asks for them after each message there, so a few questions
+    /// answer for all of them together. The last messages come without what
+    /// they answer and without reactions.
     pub fn chats_for(&self, user_id: i64) -> Result<Vec<ChatSummary>> {
-        type Row = (i64, i64, i64, (i64, i64, i64, i64), i64, (i64, String));
-        let rows: Vec<Row> = {
-            let db = self.db_read();
-            let st = db.prepare(
-                "SELECT c.id, m.joined, m.last_read, m.pinned, m.muted, m.hidden, m.marked_unread, COALESCE((SELECT MAX(x.id) FROM chat_messages x WHERE x.chat_id = c.id), 0) AS newest, m.notify, c.picture FROM chats c JOIN chat_members m ON m.chat_id = c.id AND m.user_id = ?1 ORDER BY newest DESC, c.id DESC",
-            )?;
-            st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, (r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?), r.get(7)?, (r.get(8)?, r.get(9)?))))?
-        };
-        let mut out = Vec::new();
-        for (id, joined, last_read, (pinned, muted, hidden, marked), newest, (notify, picture)) in rows {
-            // Hidden (or deleted for this person) until someone writes again.
-            if hidden > 0 && newest <= hidden {
-                continue;
-            }
-            let Some(chat) = self.chat(id)? else { continue };
-            let last = self.chat_messages(id, joined, 0, 1)?.into_iter().next();
-            let unread: i64 = self.db_read().query_row(
-                "SELECT COUNT(*) FROM chat_messages WHERE chat_id = ?1 AND id > ?2 AND user_id <> ?3 AND created >= ?4 AND deleted = 0",
-                params![id, last_read, user_id, joined],
-                |r| r.get(0),
-            )?;
-            out.push(ChatSummary { chat, members: self.chat_members(id)?, last, unread, pinned: pinned != 0, muted: muted != 0, marked_unread: marked != 0 && unread == 0, notify, picture });
+        struct Row {
+            of: ChatSummary,
+            joined: i64,
+            hidden: i64,
+            newest: i64,
+            picture: i64,
         }
-        Ok(out)
+        let db = self.db_read();
+        let mut rows = db.query_all(
+            "SELECT c.id, c.kind, c.name, c.created_by, c.created, m.joined, m.pinned, m.muted, m.hidden, m.marked_unread, m.notify, LENGTH(c.picture), \
+             COALESCE((SELECT MAX(x.id) FROM chat_messages x WHERE x.chat_id = c.id), 0) AS newest \
+             FROM chat_members m JOIN chats c ON c.id = m.chat_id WHERE m.user_id = ?1 ORDER BY newest DESC, c.id DESC",
+            [user_id],
+            |r| {
+                let chat = Chat { id: r.get(0)?, kind: r.get(1)?, name: r.get(2)?, created_by: r.get(3)?, created: r.get(4)? };
+                let of = ChatSummary { chat, members: Vec::new(), last: None, unread: 0, pinned: r.get(6)?, muted: r.get(7)?, marked_unread: r.get(9)?, notify: r.get(10)?, picture: String::new() };
+                Ok(Row { of, joined: r.get(5)?, hidden: r.get(8)?, picture: r.get(11)?, newest: r.get(12)? })
+            },
+        )?;
+        // Hidden (or deleted for this person) until someone writes again.
+        rows.retain(|r| r.hidden == 0 || r.newest > r.hidden);
+        // Others can add one to any number of conversations.
+        let mut n = 0;
+        rows.retain(|r| {
+            n += 1;
+            n <= MAX_CHATS || r.of.pinned
+        });
+        let ids: Vec<i64> = rows.iter().map(|r| r.of.chat.id).collect();
+        // Their pictures come along as long as they are small together.
+        let mut pictures = 0;
+        let with_picture: Vec<i64> = rows
+            .iter()
+            .filter(|r| {
+                pictures += r.picture;
+                r.picture > 0 && pictures <= MAX_PICTURES
+            })
+            .map(|r| r.of.chat.id)
+            .collect();
+        let mut picture: HashMap<i64, String> = HashMap::new();
+        for part in with_picture.chunks(500) {
+            picture.extend(db.query_all(&format!("SELECT id, picture FROM chats WHERE id IN ({})", sql_list(part)), params![], |r| Ok((r.get(0)?, r.get(1)?)))?);
+        }
+        let mut last: HashMap<i64, ChatMessage> = HashMap::new();
+        let newest: Vec<i64> = rows.iter().map(|r| r.newest).filter(|m| *m > 0).collect();
+        for part in newest.chunks(500) {
+            last.extend(db.query_all(&format!("SELECT {MSG_COLS} FROM {MSG_FROM} WHERE m.id IN ({})", sql_list(part)), params![], msg_row)?.into_iter().map(|m| (m.chat_id, m)));
+        }
+        let unread: HashMap<i64, i64> = db
+            .query_all(
+                "SELECT x.chat_id, COUNT(*) FROM chat_members m JOIN chat_messages x ON x.chat_id = m.chat_id AND x.id > m.last_read \
+                 WHERE m.user_id = ?1 AND x.user_id <> ?1 AND x.created >= m.joined AND x.deleted = 0 GROUP BY x.chat_id",
+                [user_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?
+            .into_iter()
+            .collect();
+        let mut members: HashMap<i64, Vec<ChatMember>> = HashMap::new();
+        for part in ids.chunks(500) {
+            let of = |r: &crate::db::Row| Ok((r.get(4)?, member_row(r)?));
+            for (chat, m) in db.query_all(&format!("SELECT {MEMBER_COLS}, m.chat_id FROM {MEMBER_FROM} AND m.chat_id IN ({}) ORDER BY m.chat_id, {MEMBER_ORDER}", sql_list(part)), params![], of)? {
+                members.entry(chat).or_default().push(m);
+            }
+        }
+        drop(db);
+        let whole = |r: Row| {
+            let id = r.of.chat.id;
+            let unread = unread.get(&id).copied().unwrap_or(0);
+            let last = last.remove(&id).filter(|m| m.created >= r.joined);
+            ChatSummary { members: members.remove(&id).unwrap_or_default(), last, unread, marked_unread: r.of.marked_unread && unread == 0, picture: picture.remove(&id).unwrap_or_default(), ..r.of }
+        };
+        Ok(rows.into_iter().map(whole).collect())
+    }
+
+    /// The meeting rooms these conversations belong to.
+    pub fn meeting_rooms_of_chats(&self, chats: &[i64]) -> Result<HashMap<i64, crate::meetings::MeetingRoom>> {
+        let mut rooms = HashMap::new();
+        for part in chats.chunks(500) {
+            let of = |r: &crate::db::Row| Ok((r.get(5)?, crate::meetings::room_row(r)?));
+            rooms.extend(self.db_read().query_all(&format!("SELECT id, token, owner_id, title, created, chat_id FROM meeting_rooms WHERE chat_id IN ({})", sql_list(part)), params![], of)?);
+        }
+        Ok(rooms)
+    }
+
+    /// Of these people, those who switched their read receipts off.
+    pub fn without_receipts(&self, people: &[i64]) -> Result<HashSet<i64>> {
+        let mut off = HashSet::new();
+        for part in people.chunks(500) {
+            // Few did: only their settings are read.
+            let rows: Vec<(i64, String)> = self.db_read().query_all(&format!("SELECT id, settings FROM users WHERE id IN ({}) AND settings LIKE '%\"readReceipts\":false%'", sql_list(part)), params![], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            for (id, settings) in rows {
+                if !crate::store::lenient::<crate::store::UserSettings>(&settings, "settings of an account")?.meet.read_receipts {
+                    off.insert(id);
+                }
+            }
+        }
+        Ok(off)
     }
 
     /// Unread messages newer than `after` from others, for notifications.
@@ -1147,20 +1362,12 @@ impl Store {
             bail!("The picture is too large.");
         }
         self.db().execute("UPDATE chats SET picture = ?2 WHERE id = ?1", params![chat_id, data])?;
-        ring();
+        self.chat_changed(chat_id);
         Ok(())
     }
 
     pub fn chat_picture(&self, chat_id: i64) -> Result<String> {
         Ok(self.db_read().query_row("SELECT picture FROM chats WHERE id = ?1", [chat_id], |r| r.get(0)).optional()?.unwrap_or_default())
-    }
-
-    /// Someone joins with the history from `joined` on (0: all of it).
-    pub fn add_chat_member_from(&self, chat_id: i64, user_id: i64, joined: i64) -> Result<()> {
-        self.add_chat_member(chat_id, user_id)?;
-        self.db().execute("UPDATE chat_members SET joined = ?3 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id, joined])?;
-        ring();
-        Ok(())
     }
 
     /// A message to send later.
@@ -1170,11 +1377,14 @@ impl Store {
         if n >= MAX_SCHEDULED {
             bail!("You have too many scheduled messages.");
         }
-        db.query_row(
+        let id = db.query_row(
             "INSERT INTO chat_scheduled (chat_id, user_id, body, fmt, importance, reply_to, at, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) RETURNING id",
             params![s.chat_id, s.user_id, &s.body, s.fmt as i64, s.importance, s.reply_to, s.at, now()],
             |r| r.get(0),
-        )
+        )?;
+        drop(db);
+        self.chats_changed_for(s.user_id);
+        Ok(id)
     }
 
     /// Someone's waiting messages (in one conversation, or all with 0).
@@ -1191,6 +1401,7 @@ impl Store {
         } else {
             self.db().execute("UPDATE chat_scheduled SET at = ?3 WHERE id = ?1 AND user_id = ?2", params![id, user_id, at])?
         };
+        self.chats_changed_for(user_id);
         Ok(n > 0)
     }
 
@@ -1250,7 +1461,7 @@ impl Store {
     /// Show a conversation hidden from someone's list again (they opened it).
     pub fn unhide_chat(&self, chat_id: i64, user_id: i64) -> Result<()> {
         if self.db().execute("UPDATE chat_members SET hidden = 0 WHERE chat_id = ?1 AND user_id = ?2 AND hidden <> 0", params![chat_id, user_id])? > 0 {
-            ring();
+            self.chats_changed_for(user_id);
         }
         Ok(())
     }
@@ -1308,9 +1519,9 @@ mod tests {
         let d = s.direct_chat(u.id, anna.id).unwrap();
         // The same two people keep their conversation.
         assert_eq!(s.direct_chat(anna.id, u.id).unwrap(), d);
-        let seq0 = seq();
+        let seq = s.chat_seq();
         let m = s.post_chat_message(d, u.id, "Hallo Anna  ").unwrap();
-        assert!(seq() > seq0);
+        assert!(s.chat_seq() > seq);
         assert_eq!((m.body.as_str(), m.author.as_str()), ("Hallo Anna", "Niklas Linz"));
         assert!(s.post_chat_message(d, u.id, "   ").is_err());
         assert_eq!((s.chat_unread(anna.id).unwrap(), s.chat_unread(u.id).unwrap()), (1, 0));
@@ -1391,6 +1602,7 @@ mod tests {
         assert!(s.toggle_chat_reaction(q.id, anna.id, "👍").unwrap());
         assert!(s.toggle_chat_reaction(q.id, u.id, "👍").unwrap());
         assert!(s.toggle_chat_reaction(q.id, u.id, "❤️").unwrap());
+        s.db().execute("UPDATE chat_reactions SET created = created + 1 WHERE emoji = ?1", ["❤️"]).unwrap();
         let mut list = s.chat_messages(d, 0, 0, 50).unwrap();
         list[0].reactions[0].users.sort_unstable();
         assert_eq!(list[0].reactions, [ChatReaction { emoji: "👍".into(), users: vec![u.id, anna.id] }, ChatReaction { emoji: "❤️".into(), users: vec![u.id] }]);
@@ -1423,22 +1635,106 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn waiting_wakes_on_a_message() {
+    async fn a_change_wakes_those_it_concerns() {
+        let (s, u) = crate::store::test_store();
+        let anna = s.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let max = s.create_user("max@example.com", "Max", "pw", "user").unwrap();
+        let d = s.direct_chat(u.id, anna.id).unwrap();
+        let seen = s.chat_seq();
+        let (s2, s3) = (s.clone(), s.clone());
+        let waiting = tokio::spawn(async move { s2.chat_wait(u.id, seen, Duration::from_secs(20)).await });
+        let other = tokio::spawn(async move { s3.chat_wait(max.id, seen, Duration::from_millis(300)).await });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        s.post_chat_message(d, anna.id, "Ping").unwrap();
+        let seq = waiting.await.unwrap();
+        assert!(seq > seen);
+        // It isn't about Max: nothing to load again.
+        assert_eq!(other.await.unwrap(), seen);
+        let short = Duration::from_millis(20);
+        assert_eq!(s.chat_wait(u.id, seq, short).await, seq);
+        // What one does in one's own list is news for one's other apps only.
+        s.set_chat_prefs(d, anna.id, ChatPrefs { muted: Some(true), ..Default::default() }).unwrap();
+        assert_eq!(s.chat_wait(u.id, seq, short).await, seq);
+        assert!(s.chat_wait(anna.id, seq, short).await > seq);
+        // Who goes hears of it as well, and so does everybody when it can't be
+        // told who is concerned.
+        let seq = s.chat_seq();
+        s.leave_chat(d, u.id).unwrap();
+        assert!(s.chat_wait(u.id, seq, short).await > seq && s.chat_wait(anna.id, seq, short).await > seq);
+        let seq = s.chat_seq();
+        s.news.ring(None);
+        assert!(s.chat_wait(max.id, seq, short).await > seq);
+        // What an app knows from before a restart, or from nowhere, is old.
+        for before in [-1, 0, 4711, s.chat_seq() + 1000] {
+            assert_eq!(s.chat_wait(max.id, before, short).await, s.chat_seq());
+        }
+    }
+
+    #[test]
+    fn the_list_of_conversations() {
+        let (s, u) = crate::store::test_store();
+        let anna = s.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let max = s.create_user("max@example.com", "Max", "pw", "user").unwrap();
+        let d = s.direct_chat(anna.id, u.id).unwrap();
+        let g = s.group_chat("Messe", anna.id, &[u.id, max.id]).unwrap();
+        let empty = s.group_chat("Leer", anna.id, &[u.id]).unwrap();
+        s.set_chat_picture(g, "data:image/png;base64,AAAA").unwrap();
+        for t in ["eins", "zwei", "drei"] {
+            s.post_chat_message(g, anna.id, t).unwrap();
+        }
+        let gone = s.post_chat_message(g, max.id, "weg").unwrap();
+        s.edit_chat_message(gone.id, None).unwrap();
+        s.post_chat_message(d, u.id, "Hallo").unwrap();
+        let list = s.chats_for(u.id).unwrap();
+        assert_eq!(list.iter().map(|c| c.chat.id).collect::<Vec<_>>(), [d, g, empty]);
+        let names = |c: &ChatSummary| c.members.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
+        assert_eq!((names(&list[0]), names(&list[1])), (vec!["Anna".to_string(), "Niklas Linz".into()], vec!["Anna".into(), "Max".into(), "Niklas Linz".into()]));
+        assert_eq!((list[0].unread, list[1].unread, list[2].unread), (0, 3, 0));
+        assert_eq!((list[0].picture.as_str(), list[1].picture.as_str()), ("", "data:image/png;base64,AAAA"));
+        let last = |c: &ChatSummary| c.last.as_ref().map(|m| (m.author.clone(), m.body.clone(), m.deleted));
+        assert_eq!((last(&list[0]), last(&list[1]), last(&list[2])), (Some(("Niklas Linz".into(), "Hallo".into(), false)), Some(("Max".into(), String::new(), true)), None));
+        // Nothing from before someone came.
+        let late = s.create_user("late@example.com", "Late", "pw", "user").unwrap();
+        s.add_chat_member_from(g, late.id, now() + 10, 10).unwrap();
+        let list = s.chats_for(late.id).unwrap();
+        assert_eq!((list.len(), list[0].unread, list[0].last.is_none()), (1, 0, true));
+        assert!(s.add_chat_member_from(g, late.id, 0, 4).is_ok() && s.add_chat_member_from(empty, late.id, 0, 2).is_err());
+        // The first message to each other makes one conversation.
+        assert_eq!((s.direct_chat(u.id, anna.id).unwrap(), s.chats_for(u.id).unwrap().len()), (d, 3));
+    }
+
+    #[test]
+    fn deleted_messages_are_wiped_once() {
         let (s, u) = crate::store::test_store();
         let anna = s.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
         let d = s.direct_chat(u.id, anna.id).unwrap();
-        let seen = seq();
-        let s2 = s.clone();
-        let h = tokio::spawn(async move { wait(seen, Duration::from_secs(5)).await });
-        tokio::time::sleep(Duration::from_millis(50)).await;
-        s2.post_chat_message(d, anna.id, "Ping").unwrap();
-        assert!(h.await.unwrap() > seen);
-        // Nothing new: back after the timeout. Other tests may post meanwhile
-        // (the sequence is process-wide), which ends the wait early.
-        let now = seq();
-        let start = std::time::Instant::now();
-        let got = wait(now, Duration::from_millis(30)).await;
-        assert!(got > now || start.elapsed() >= Duration::from_millis(25));
+        let (m, file) = s.post_chat_file(d, u.id, "plan.pdf", "application/pdf", 3, "Der Plan").unwrap();
+        let fresh = s.post_chat_message(d, u.id, "eben").unwrap();
+        s.save_chat_message(m.id, d, anna.id, true).unwrap();
+        s.toggle_chat_reaction(m.id, anna.id, "👍").unwrap();
+        for id in [m.id, fresh.id] {
+            s.edit_chat_message(id, None).unwrap();
+        }
+        assert_eq!(s.purge_deleted_chat_messages().unwrap(), (vec![], false));
+        s.db().execute("UPDATE chat_messages SET edited = edited - ?2 WHERE id = ?1", params![m.id, UNDO_DELETE_SECS + 1]).unwrap();
+        assert_eq!(s.purge_deleted_chat_messages().unwrap(), (vec![(d, file)], false));
+        assert_eq!(s.purge_deleted_chat_messages().unwrap(), (vec![], false));
+        let left = |sql: &str| s.db_read().query_row::<i64>(sql, params![], |r| r.get(0)).unwrap();
+        assert_eq!((left("SELECT COUNT(*) FROM chat_files"), left("SELECT COUNT(*) FROM chat_saved"), left("SELECT COUNT(*) FROM chat_messages WHERE body = 'Der Plan'")), (0, 0, 0));
+        assert!(s.chat_message(m.id).unwrap().unwrap().deleted && !s.restore_chat_message(m.id).unwrap());
+        assert!(s.restore_chat_message(fresh.id).unwrap() && s.chat_message(fresh.id).unwrap().unwrap().body == "eben");
+    }
+
+    #[test]
+    fn notes_of_two_at_the_same_moment() {
+        let (s, u) = crate::store::test_store();
+        let c = s.join_meeting_chat(&s.create_meeting_room(u.id, "Planung").unwrap(), u.id).unwrap();
+        let first = s.save_chat_notes(c, "eins", "Anna", Some(0)).unwrap().unwrap();
+        // Read before those were there, also within the same second.
+        assert_eq!(s.save_chat_notes(c, "zwei", "Max", Some(0)).unwrap(), None);
+        let second = s.save_chat_notes(c, "eins, zwei", "Max", Some(first)).unwrap().unwrap();
+        assert!(second > first && s.save_chat_notes(c, "drei", "Anna", Some(first)).unwrap().is_none());
+        assert_eq!(s.chat_notes(c).unwrap(), ("eins, zwei".into(), second, "Max".into()));
     }
 
     #[test]

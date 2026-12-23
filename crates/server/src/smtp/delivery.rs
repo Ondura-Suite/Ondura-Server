@@ -100,7 +100,7 @@ fn file(app: &Shared, user: User, settings: UserSettings, raw: &[u8], opts: &Opt
 
     // A read receipt for a message sent from here: recorded on it.
     if let Some((original, receipt)) = crate::mdn::parse(raw)
-        && app.store.sent_message(user_id, &original).unwrap_or(false)
+        && app.store.has_message(user_id, &original).unwrap_or(false)
         && let Err(e) = app.store.add_receipt(user_id, &original, &receipt)
     {
         warn!(user = %user.email, "read receipt not recorded: {e:#}");

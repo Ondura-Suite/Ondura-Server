@@ -304,6 +304,7 @@ async fn run_once(app: &Shared, id: &str) -> Result<()> {
         "scheduler" => {
             set.spawn(crate::scheduler_loop(app.clone()));
             set.spawn(crate::copies::run(app.clone()));
+            set.spawn(crate::webpush::run(app.clone()));
         }
         "maintenance" => {
             set.spawn(crate::maintenance_loop(app.clone()));

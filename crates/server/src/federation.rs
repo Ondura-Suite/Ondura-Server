@@ -589,13 +589,13 @@ impl Store {
              ON CONFLICT (user_id, address) DO UPDATE SET state = excluded.state, updated = excluded.updated, name = CASE WHEN excluded.name = '' THEN fed_contacts.name ELSE excluded.name END",
             params![user_id, &address, &name, state, t],
         )?;
-        crate::chat::ring();
+        self.chats_changed_for(user_id);
         self.fed_contact_of(user_id, &address)?.ok_or_else(|| anyhow!("contact vanished"))
     }
 
     pub fn set_fed_contact_state(&self, id: i64, state: &str) -> Result<()> {
-        self.db().execute("UPDATE fed_contacts SET state = ?2, updated = ?3 WHERE id = ?1", params![id, state, now()])?;
-        crate::chat::ring();
+        let of: Option<i64> = self.db().query_opt("UPDATE fed_contacts SET state = ?2, updated = ?3 WHERE id = ?1 RETURNING user_id", params![id, state, now()], |r| r.get(0))?;
+        of.into_iter().for_each(|u| self.chats_changed_for(u));
         Ok(())
     }
 
@@ -609,11 +609,13 @@ impl Store {
 
     /// Forgets someone, with what is still waiting to be sent to them.
     pub fn delete_fed_contact(&self, id: i64) -> Result<()> {
-        let db = self.db();
-        db.execute("DELETE FROM fed_outbox WHERE contact_id = ?1", [id])?;
-        db.execute("DELETE FROM fed_contacts WHERE id = ?1", [id])?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM fed_outbox WHERE contact_id = ?1", [id])?;
+        let of: Option<i64> = tx.query_opt("DELETE FROM fed_contacts WHERE id = ?1 RETURNING user_id", [id], |r| r.get(0))?;
+        tx.commit()?;
         drop(db);
-        crate::chat::ring();
+        of.into_iter().for_each(|u| self.chats_changed_for(u));
         Ok(())
     }
 

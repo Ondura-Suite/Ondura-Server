@@ -7,10 +7,10 @@
 //! (RFC 8291, `aes128gcm`). A job every 30 seconds sends new notices from the
 //! notification bell and calendar and task reminders that are due.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Mutex, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Context, Result};
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
@@ -367,41 +367,101 @@ fn sent_reminders() -> &'static Mutex<HashMap<(i64, i64), i64>> {
     S.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
-/// Due reminders of one account in `(since, until]`: (key, title, body, url).
-pub fn due_reminders(app: &Shared, user_id: i64, since: i64, until: i64) -> Vec<((i64, i64), String, String, String)> {
-    let mut out = Vec::new();
-    let Ok(folders) = app.store.folders(user_id) else { return out };
-    for f in folders.iter().filter(|f| matches!(f.class, crate::model::FolderClass::Calendar)) {
-        // Reminders are at most a week ahead of the event.
-        let Ok(items) = app.store.events_in_range(f.id, since, until + 7 * 86_400) else { continue };
-        for item in items.flatten() {
-            let Some(e) = item.event() else { continue };
-            if e.cancelled {
-                continue;
-            }
-            for o in e.occurrences(since, until + 7 * 86_400) {
-                let minutes = o.exception.as_ref().and_then(|x| x.reminder).unwrap_or(e.reminder);
-                let Some(m) = minutes.filter(|m| *m >= 0) else { continue };
-                let at = o.start - i64::from(m) * 60;
-                if at > since && at <= until {
-                    let when = chrono::DateTime::from_timestamp(o.start, 0).map(|d| d.with_timezone(&crate::model::default_tz()).format("%H:%M").to_string()).unwrap_or_default();
-                    let body = if e.location.is_empty() { when } else { format!("{when} · {}", e.location) };
-                    out.push(((item.id, o.start), e.subject.clone(), body, "/mail/calendar".to_string()));
+/// Something to remind someone of.
+#[derive(Clone)]
+struct Reminder {
+    at: i64,
+    /// The item, and which of its dates it is about.
+    key: (i64, i64),
+    title: String,
+    body: String,
+    url: &'static str,
+}
+
+/// The reminders of the next while, read once for all rounds until then: a
+/// calendar can have thousands of series, and a round comes every half
+/// minute.
+struct Ahead {
+    /// The calendars and tasks as they were (see [`Store::reminder_marks`]).
+    of: Vec<(i64, i64, i64)>,
+    from: i64,
+    until: i64,
+    list: Vec<Reminder>,
+}
+
+/// How far ahead they are read, how many of them, and for how long.
+const AHEAD: i64 = 3600;
+const MOST_REMINDERS: usize = 500;
+const LONGEST_LOOK: Duration = Duration::from_secs(10);
+
+impl Store {
+    /// A person's calendars and tasks with the numbers of the last change and
+    /// the last deletion in each.
+    fn reminder_marks(&self, user_id: i64) -> Result<Vec<(i64, i64, i64)>> {
+        self.db_read().query_all(
+            "SELECT f.id, COALESCE((SELECT MAX(i.modseq) FROM items i WHERE i.folder_id = f.id), 0), COALESCE((SELECT MAX(t.modseq) FROM tombstones t WHERE t.folder_id = f.id), 0) \
+             FROM folders f WHERE f.user_id = ?1 AND f.deleted = 0 AND (f.class = 'calendar' OR f.role = 'tasks') ORDER BY f.id",
+            [user_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+    }
+
+    /// What someone has set a reminder for in `(since, until]`, the first
+    /// ones first.
+    fn reminders(&self, user_id: i64, since: i64, until: i64) -> Result<Vec<Reminder>> {
+        let mut out = Vec::new();
+        let end = Instant::now() + LONGEST_LOOK;
+        for f in self.folders(user_id)? {
+            if f.class == crate::model::FolderClass::Calendar {
+                // Reminders are at most a week ahead of the event.
+                for item in self.events_in_range(f.id, since, until + 7 * 86_400)?.take_while(|_| Instant::now() < end) {
+                    let item = item?;
+                    let Some(e) = item.event().filter(|e| !e.cancelled) else { continue };
+                    for o in e.occurrences(since, until + 7 * 86_400) {
+                        let minutes = o.exception.as_ref().and_then(|x| x.reminder).unwrap_or(e.reminder);
+                        let Some(m) = minutes.filter(|m| *m >= 0) else { continue };
+                        let at = o.start - i64::from(m) * 60;
+                        if at > since && at <= until {
+                            let when = chrono::DateTime::from_timestamp(o.start, 0).map(|d| d.with_timezone(&crate::model::default_tz()).format("%H:%M").to_string()).unwrap_or_default();
+                            let body = if e.location.is_empty() { when } else { format!("{when} · {}", e.location) };
+                            out.push(Reminder { at, key: (item.id, o.start), title: e.subject.clone(), body, url: "/mail/calendar" });
+                        }
+                    }
+                }
+            } else if f.role.as_deref() == Some("tasks") {
+                for item in self.items_of_kind(&[f.id], crate::model::ItemKind::Task, 5000)?.take_while(|_| Instant::now() < end) {
+                    let item = item?;
+                    let Some(t) = item.task().filter(|t| !t.complete) else { continue };
+                    if let Some(at) = t.reminder.filter(|at| *at > since && *at <= until) {
+                        out.push(Reminder { at, key: (item.id, at), title: t.subject, body: String::new(), url: "/tasks" });
+                    }
                 }
             }
         }
+        out.sort_by_key(|r| r.at);
+        out.truncate(MOST_REMINDERS);
+        Ok(out)
     }
-    if let Ok(Some(f)) = app.store.folder_by_role(user_id, "tasks")
-        && let Ok(items) = app.store.items_of_kind(f.id, crate::model::ItemKind::Task, 5000)
+}
+
+/// Due reminders of one account in `(since, until]`.
+fn due_reminders(store: &Store, user_id: i64, since: i64, until: i64) -> Result<Vec<Reminder>> {
+    static KNOWN: Mutex<BTreeMap<(usize, i64), Ahead>> = Mutex::new(BTreeMap::new());
+    let who = (std::ptr::from_ref(store) as usize, user_id);
+    let due = |list: &[Reminder]| list.iter().filter(|r| r.at > since && r.at <= until).cloned().collect();
+    let of = store.reminder_marks(user_id)?;
     {
-        for item in items.flatten() {
-            let Some(t) = item.task() else { continue };
-            if let Some(at) = t.reminder.filter(|at| *at > since && *at <= until && !t.complete) {
-                out.push(((item.id, at), t.subject.clone(), String::new(), "/tasks".to_string()));
-            }
+        let known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(a) = known.get(&who).filter(|a| a.of == of && a.from <= since && until <= a.until) {
+            return Ok(due(&a.list));
         }
     }
-    out
+    let ahead = Ahead { of, from: since, until: until + AHEAD, list: store.reminders(user_id, since, until + AHEAD)? };
+    let found = due(&ahead.list);
+    let mut known = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    known.retain(|_, a| a.until > since);
+    known.insert(who, ahead);
+    Ok(found)
 }
 
 /// When an urgent chat message was last pushed to someone again.
@@ -414,10 +474,30 @@ fn urgent_sent() -> &'static std::sync::Mutex<std::collections::HashMap<(i64, i6
 const AT_ONCE: usize = 16;
 const LONGEST: Duration = Duration::from_secs(60);
 
-/// One run of the push job: new notices and due reminders for every account
-/// with a subscription. `since` is the end of the previous run.
-pub async fn run(app: &Shared, since: i64, until: i64) {
-    let Ok(users) = app.store.push_users() else { return };
+/// Notices and reminders to browsers and phones every half minute (part of
+/// the service `scheduler`, beside the loop that sends scheduled mail: mail
+/// doesn't wait until everybody's calendars have been looked at).
+pub(crate) async fn run(app: Shared) -> Result<()> {
+    let mut tick = crate::every(30);
+    let mut since = crate::store::now();
+    loop {
+        tick.tick().await;
+        let until = crate::store::now();
+        match round(&app, since, until).await {
+            Ok(()) => since = until,
+            // What came due meanwhile follows, unless it is long past.
+            Err(e) => {
+                tracing::warn!("push notices: {e:#}");
+                since = since.max(until - 600);
+            }
+        }
+    }
+}
+
+/// One round: new notices and due reminders for every account with a
+/// subscription. `since` is the end of the previous one.
+async fn round(app: &Shared, since: i64, until: i64) -> Result<()> {
+    let users = app.store.push_users()?;
     let one = |uid| {
         let app = app.clone();
         crate::services::apart("push notices", async move {
@@ -426,6 +506,7 @@ pub async fn run(app: &Shared, since: i64, until: i64) {
         })
     };
     futures::stream::iter(users).map(one).buffer_unordered(AT_ONCE).for_each(|_| std::future::ready(())).await;
+    Ok(())
 }
 
 /// What an account is to be told now. It counts as told from here on:
@@ -507,7 +588,11 @@ fn waiting(app: &Shared, uid: i64, since: i64, until: i64) -> Vec<Both> {
         let msg = |de: bool| Message { title: title.clone(), body: format!("{}: {}", if de { "Dringend" } else { "Urgent" }, n.text.chars().take(200).collect::<String>()), url: format!("/meet/{}", n.chat), tag: format!("chat-{}", n.chat) };
         out.push(both(&msg));
     }
-    for (key, title, body, url) in due_reminders(app, uid, since, until) {
+    let due = due_reminders(&app.store, uid, since, until).unwrap_or_else(|e| {
+        tracing::warn!("reminders not looked up: {e:#}");
+        Vec::new()
+    });
+    for Reminder { key, title, body, url, .. } in due {
         {
             let mut sent = sent_reminders().lock().unwrap_or_else(|e| e.into_inner());
             if sent.contains_key(&key) {
@@ -516,7 +601,7 @@ fn waiting(app: &Shared, uid: i64, since: i64, until: i64) -> Vec<Both> {
             sent.insert(key, until);
             sent.retain(|_, at| *at > until - 86_400);
         }
-        let msg = |de: bool| Message { title: format!("{} {title}", if de { "Erinnerung:" } else { "Reminder:" }), body: body.clone(), url: url.clone(), tag: format!("reminder-{}-{}", key.0, key.1) };
+        let msg = |de: bool| Message { title: format!("{} {title}", if de { "Erinnerung:" } else { "Reminder:" }), body: body.clone(), url: url.into(), tag: format!("reminder-{}-{}", key.0, key.1) };
         out.push(both(&msg));
     }
     out
@@ -654,12 +739,39 @@ mod tests {
         let e = crate::model::Event { uid: "r1".into(), subject: "Zahnarzt".into(), location: "Praxis".into(), start, end: start + 1800, reminder: Some(15), ..Default::default() };
         app.store.insert_pim(user.id, cal.id, crate::model::ItemKind::Event, &serde_json::to_string(&e).unwrap(), Some("r1"), "test").unwrap();
         let fire = start - 15 * 60;
-        assert!(due_reminders(&app, user.id, fire - 60, fire - 1).is_empty());
-        let due = due_reminders(&app, user.id, fire - 30, fire);
-        assert_eq!(due.len(), 1);
-        assert_eq!(due[0].1, "Zahnarzt");
-        assert!(due[0].2.ends_with("· Praxis"));
-        assert!(due_reminders(&app, user.id, fire, fire + 30).is_empty());
+        let due = |since: i64, until: i64| due_reminders(&app.store, user.id, since, until).unwrap().into_iter().map(|r| (r.title, r.body)).collect::<Vec<_>>();
+        assert!(due(fire - 60, fire - 1).is_empty());
+        let there = due(fire - 30, fire);
+        assert_eq!((there.len(), there[0].0.as_str()), (1, "Zahnarzt"));
+        assert!(there[0].1.ends_with("· Praxis"));
+        assert!(due(fire, fire + 30).is_empty());
         assert_eq!(notice_text("doc_shared", "Anna", "Plan", true), "Anna hat „Plan“ mit dir geteilt");
+    }
+
+    /// Reminders are read ahead, and again as soon as something changes.
+    #[test]
+    fn reminders_follow_every_change() {
+        let (app, user) = crate::app::App::test();
+        let s = &app.store;
+        let folder = |role: &str| s.folder_by_role(user.id, role).unwrap().unwrap().id;
+        let now = 1_900_000_000;
+        let due = |since: i64| due_reminders(s, user.id, since, since + 30).unwrap().into_iter().map(|r| r.title).collect::<Vec<_>>();
+        assert!(due(now).is_empty());
+        // A new event, and a task; then the event is put off, then deleted.
+        let event = |start: i64| serde_json::to_string(&crate::model::Event { subject: "Termin".into(), start, end: start + 600, reminder: Some(0), ..Default::default() }).unwrap();
+        let id = s.insert_pim(user.id, folder("calendar"), crate::model::ItemKind::Event, &event(now + 60), None, "test").unwrap();
+        let task = crate::model::Task { subject: "Aufgabe".into(), reminder: Some(now + 50), ..Default::default() };
+        s.insert_pim(user.id, folder("tasks"), crate::model::ItemKind::Task, &serde_json::to_string(&task).unwrap(), None, "test").unwrap();
+        assert_eq!((due(now), due(now + 30)), (vec![], vec!["Aufgabe".to_string(), "Termin".to_string()]));
+        s.update_pim(id, &event(now + 80), "test").unwrap();
+        assert_eq!((due(now + 30), due(now + 60)), (vec!["Aufgabe".to_string()], vec!["Termin".to_string()]));
+        s.delete_item(id, "test").unwrap();
+        assert!(due(now + 60).is_empty());
+        // As long as nothing changes nothing is read, up to an hour ahead.
+        let away = s.take_away("items");
+        assert!(due_reminders(s, user.id, now + 60, now + 90).is_err());
+        drop(away);
+        assert_eq!(due(now + 30), ["Aufgabe"]);
+        assert!(due(now + 2 * AHEAD).is_empty());
     }
 }

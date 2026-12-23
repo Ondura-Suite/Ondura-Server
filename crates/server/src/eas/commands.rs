@@ -19,7 +19,7 @@ use super::sync::render;
 use super::{Ctx, class_name, empty, folder, item_id, server_id, status, wbxml};
 use crate::calendar;
 use crate::directory;
-use crate::http::{Room, no_room};
+use crate::http::{Room, Taken, no_room};
 use crate::mime;
 use crate::model::{ItemKind, Response as Answer, flags};
 use crate::smime::cert::{Cert, chain_path};
@@ -209,6 +209,8 @@ pub async fn smart(ctx: &Ctx, doc: Option<&Element>, body: &Bytes, forward: bool
     let original_id = source.and_then(|s| s.text_of("ComposeMail:ItemId").or_else(|| s.text_of("ComposeMail:LongId"))).or_else(|| ctx.param("ItemId").map(str::to_string));
     let original = own_item(ctx, &original_id.unwrap_or_default())?;
     let replace = doc.is_some_and(|d| d.has("ComposeMail:ReplaceMime"));
+    // (What goes out is put together from both.)
+    let Some(_room) = Taken::of(original.as_ref().filter(|_| !replace).map_or(0, |o| o.size.saturating_mul(2))) else { return Ok(no_room()) };
     let content = match &original {
         Some(o) if o.kind == ItemKind::Mail && !replace => ctx.app.store.mime(o.id)?,
         _ => None,
@@ -742,14 +744,8 @@ pub fn validate_cert(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
     let chain: Vec<Cert> = doc.map(|d| certificates(d, "ValidateCert:CertificateChain")).unwrap_or_default().into_iter().flatten().collect();
     let strict = doc.and_then(|d| d.text_of("ValidateCert:CheckCRL")).is_some_and(|v| v.trim() == "1");
     let store = &ctx.app.store;
-    let room = room();
-    // The lists are up to 20 MB long, and gone through for each certificate.
-    let stored = |list: Option<Vec<u8>>| {
-        room.spend(list.as_ref().map_or(0, Vec::len) as i64);
-        list
-    };
-    let crl = |url: &str| if room.is_left() { stored(store.smime_crl(url)) } else { None };
-    let ocsp = |url: &str| if room.is_left() { stored(store.smime_ocsp(url)) } else { None };
+    let crl = |url: &str, c: &Cert, issuer: &Cert| store.smime_crl_says(url, c, issuer);
+    let ocsp = |url: &str| store.smime_ocsp(url);
     let trust = Trust { roots: &store.smime_root_certs(), crl: &crl, ocsp: &ocsp, now: now() };
     let mut wanted = Wanted::default();
     let until = Instant::now() + Duration::from_secs(10);

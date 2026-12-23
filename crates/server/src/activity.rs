@@ -10,7 +10,7 @@ use anyhow::Result;
 use serde::Serialize;
 
 use crate::db::params;
-use crate::store::{now, Store};
+use crate::store::{Store, UserSettings, lenient, now, sql_list};
 
 /// How many notices are kept per account; older ones are dropped.
 const KEEP: i64 = 200;
@@ -37,6 +37,11 @@ pub struct Activity {
     pub actor_email: String,
 }
 
+/// Names and titles come from other people, also on other servers.
+fn short(s: &str) -> String {
+    s.chars().take(300).collect()
+}
+
 impl Store {
     /// Record a notice for `user_id`. `actor_id` is never notified about their
     /// own actions.
@@ -50,13 +55,11 @@ impl Store {
         // Meet: what the person turned off (Settings > Notifications), and
         // nothing from people they blocked.
         if kind.starts_with("chat_") {
-            let prefs = self.settings(user_id).map(|s| s.meet).unwrap_or_default();
+            let prefs = self.settings(user_id)?.meet;
             if !prefs.wants(kind) || prefs.blocked.contains(&actor_id) {
                 return Ok(());
             }
         }
-        // Names and titles come from other people, also on other servers.
-        let short = |s: &str| s.chars().take(300).collect::<String>();
         let (actor, subject, detail) = (short(actor), short(subject), short(detail));
         let db = self.db();
         db.execute(
@@ -67,6 +70,38 @@ impl Store {
             "DELETE FROM activity WHERE user_id = ?1 AND id NOT IN (SELECT id FROM activity WHERE user_id = ?1 ORDER BY id DESC LIMIT ?2)",
             params![user_id, KEEP],
         )?;
+        Ok(())
+    }
+
+    /// The same notice of a conversation for all of these people: `@Everyone`
+    /// in a channel is a whole site, so they are told in a few steps.
+    pub fn add_activity_for(&self, people: &[i64], by: (i64, &str), kind: &str, subject: &str, detail: &str, link: &str) -> Result<()> {
+        let (actor_id, actor) = by;
+        let (actor, subject, detail) = (short(actor), short(subject), short(detail));
+        for part in people.chunks(500) {
+            let who: Vec<(i64, String)> = self.db_read().query_all(&format!("SELECT id, settings FROM users WHERE id <> ?1 AND id IN ({})", sql_list(part)), [actor_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let mut told = Vec::new();
+            for (id, settings) in who {
+                let prefs = lenient::<UserSettings>(&settings, "settings of an account")?.meet;
+                if prefs.wants(kind) && !prefs.blocked.contains(&actor_id) {
+                    told.push(id);
+                }
+            }
+            if told.is_empty() {
+                continue;
+            }
+            let told = sql_list(&told);
+            let db = self.db();
+            db.execute(
+                &format!("INSERT INTO activity (user_id, kind, actor, subject, detail, link, created, seen, actor_id) SELECT id, ?1, ?2, ?3, ?4, ?5, ?6, 0, ?7 FROM users WHERE id IN ({told})"),
+                params![kind, &actor, &subject, &detail, link, now(), actor_id],
+            )?;
+            // The oldest go now and then, not for everybody with each message.
+            let full: Vec<i64> = db.query_all(&format!("SELECT user_id FROM activity WHERE user_id IN ({told}) GROUP BY user_id HAVING COUNT(*) > ?1"), [KEEP + 50], |r| r.get(0))?;
+            for id in full {
+                db.execute("DELETE FROM activity WHERE user_id = ?1 AND id NOT IN (SELECT id FROM activity WHERE user_id = ?1 ORDER BY id DESC LIMIT ?2)", [id, KEEP])?;
+            }
+        }
         Ok(())
     }
 

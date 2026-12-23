@@ -85,7 +85,7 @@ impl Cert {
         let mut key_id = None;
         let (mut ca, mut path_len, mut usage, mut limits, mut unknown_rule) = (None, None, None, None, false);
         let mut eku = None;
-        let mut crl_urls = Vec::new();
+        let mut crl_urls: Vec<String> = Vec::new();
         let mut ocsp_urls = Vec::new();
         let extensions = tbs.find_context(3);
         if let Some(ext) = extensions {
@@ -125,15 +125,8 @@ impl Cert {
                     oids::CRL_DISTRIBUTION_POINTS => {
                         // DistributionPoint { [0] { [0] fullName: [6] URI } }
                         if let Ok(points) = asn1::parse(&value) {
-                            for name in points.children.iter().filter_map(|p| p.find_context(0)).filter_map(|d| d.find_context(0)) {
-                                for g in name.children.iter().filter(|g| g.context() == Some(6)) {
-                                    let url = String::from_utf8_lossy(g.content).into_owned();
-                                    let lower = url.to_ascii_lowercase();
-                                    if (lower.starts_with("http://") || lower.starts_with("https://")) && crl_urls.len() < 4 {
-                                        crl_urls.push(url);
-                                    }
-                                }
-                            }
+                            let names = points.children.iter().filter_map(|p| p.find_context(0)).filter_map(|d| d.find_context(0));
+                            crl_urls = names.flat_map(super::crl::web_addresses).take(4).collect();
                         }
                     }
                     oids::AUTHORITY_INFO_ACCESS => {

@@ -7,10 +7,17 @@ use std::collections::BTreeMap;
 use anyhow::{bail, Result};
 
 use crate::db::params;
-use crate::store::{now, Store};
+use crate::store::{Refused, Store, now};
 
 /// Largest signature accepted (HTML, after cleaning).
 pub const MAX_BYTES: usize = 100 * 1024;
+/// The same as it is sent: what a word processor copies along goes away.
+const MAX_SENT: usize = 20 * MAX_BYTES;
+/// Signatures one account can have. (Any plus address is an address of its
+/// own.)
+const MOST: i64 = 100;
+
+const TOO_LARGE: Refused = Refused("The signature is too large (pictures should be uploaded, not pasted).");
 
 const ALLOWED_TAGS: &[&str] = &[
     "a", "b", "i", "u", "s", "strong", "em", "br", "p", "div", "span", "font", "img", "ul", "ol", "li", "table", "tbody", "thead", "tr", "td", "th",
@@ -52,14 +59,10 @@ pub fn clean_html(html: &str) -> String {
             continue;
         }
         if !closing && DROP_WITH_CONTENT.contains(&name.as_str()) {
-            let lower = rest.to_ascii_lowercase();
-            rest = match lower.find(&format!("</{name}")) {
-                Some(i) => {
-                    let after = &rest[i..];
-                    after.find('>').map(|j| &after[j + 1..]).unwrap_or("")
-                }
-                None => "",
-            };
+            // (Looked for in place: a copy for each of thousands would take
+            // the square of their number.)
+            let end = rest.match_indices("</").map(|(i, _)| &rest[i + 2..]).find(|t| t.get(..name.len()).is_some_and(|n| n.eq_ignore_ascii_case(&name)));
+            rest = end.and_then(|t| t.split_once('>')).map_or("", |(_, after)| after);
             continue;
         }
         if !ALLOWED_TAGS.contains(&name.as_str()) {
@@ -202,6 +205,9 @@ impl Store {
     /// Store a signature for one address, cleaned; an empty one removes it.
     pub fn set_signature(&self, user_id: i64, address: &str, html: &str) -> Result<()> {
         let address = address.trim().to_ascii_lowercase();
+        if html.len() > MAX_SENT {
+            bail!(TOO_LARGE);
+        }
         let html = clean_html(html);
         let db = self.db();
         if html.trim().is_empty() {
@@ -209,7 +215,11 @@ impl Store {
             return Ok(());
         }
         if html.len() > MAX_BYTES {
-            bail!("The signature is too large (pictures should be uploaded, not pasted).");
+            bail!(TOO_LARGE);
+        }
+        let others: i64 = db.query_row("SELECT COUNT(*) FROM mail_signatures WHERE user_id = ?1 AND address <> ?2", params![user_id, &address], |r| r.get(0))?;
+        if others >= MOST {
+            bail!("Too many signatures; remove some first.");
         }
         db.execute(
             "INSERT INTO mail_signatures (user_id, address, html, updated) VALUES (?1, ?2, ?3, ?4) \
@@ -245,5 +255,28 @@ mod tests {
         assert_eq!(clean_html("<div \"onmouseover=x\">a</div>"), "<div>a</div>");
         // Something in quotes after a `<` that starts no tag is text, too.
         assert_eq!(clean_html("<? \"<img src=x onerror=alert(1) \"><b>x</b>"), "&lt;? \"&lt;img src=x onerror=alert(1) \"&gt;<b>x</b>");
+    }
+
+    #[test]
+    fn signatures_have_limits() {
+        let (s, user) = crate::store::test_store();
+        // Thousands of dropped elements are looked through once.
+        let from = std::time::Instant::now();
+        assert_eq!(clean_html(&"<svg></SVG>".repeat(100_000)), "");
+        assert_eq!(clean_html(&format!("a{}b", "<style>x</y></style >".repeat(50_000))), "ab");
+        assert!(from.elapsed() < std::time::Duration::from_secs(10), "{:?}", from.elapsed());
+        assert_eq!(clean_html("a<title>b</titl"), "a");
+        for html in ["x".repeat(MAX_BYTES + 1), format!("<!--{}-->x", "y".repeat(MAX_SENT))] {
+            assert_eq!(s.set_signature(user.id, "", &html).unwrap_err().to_string(), TOO_LARGE.0);
+        }
+        s.set_signature(user.id, "", &format!("<!--{}-->x", "y".repeat(MAX_BYTES))).unwrap();
+        for i in 1..MOST {
+            s.set_signature(user.id, &format!("niklas+{i}@example.com"), "x").unwrap();
+        }
+        assert!(s.set_signature(user.id, "niklas+one@example.com", "x").is_err());
+        s.set_signature(user.id, "niklas+1@example.com", "y").unwrap();
+        s.set_signature(user.id, "niklas+1@example.com", "").unwrap();
+        s.set_signature(user.id, "niklas+one@example.com", "x").unwrap();
+        assert_eq!(s.signatures(user.id).unwrap().len(), MOST as usize);
     }
 }

@@ -6,8 +6,20 @@ use serde_json::{json, Value};
 
 use super::{bad, internal, not_found, own_item, parse, role_folder, ApiResult, WRITER};
 use crate::app::Shared;
+use crate::http::{NoRoom, Taken};
 use crate::model::{flags, FolderClass, ItemKind, Note, Task};
-use crate::store::User;
+use crate::store::{Item, Portions, User};
+
+/// How much the contacts, tasks or notes listed at once hold together.
+const MOST_LISTED: i64 = if cfg!(test) { 200_000 } else { 48 << 20 };
+
+/// The newest contacts, tasks or notes in these folders, as many as can be
+/// listed at once, with the memory the list takes: they stand in it twice, as
+/// values and as the text that is sent.
+pub(super) fn newest<'a>(app: &'a Shared, folders: &[i64], kind: ItemKind) -> anyhow::Result<(Portions<'a, Item>, Taken)> {
+    let (items, size) = app.store.items_of_kind(folders, kind, 20_000)?.up_to(MOST_LISTED);
+    Ok((items, Taken::of(5 * size).ok_or(NoRoom)?))
+}
 
 // ----------------------------------------------------------------- tasks
 
@@ -18,12 +30,12 @@ fn task_json(id: i64, folder: i64, tk: &Task) -> Value {
 pub fn tasks(app: &Shared, user: &User) -> ApiResult {
     let mut out = Vec::new();
     // The copies of assigned plan tasks for mail apps stay out (My Day shows plan tasks itself).
-    for folder in app.store.own_folders(user.id, FolderClass::Tasks).map_err(internal)? {
-        for item in app.store.items_of_kind(folder, ItemKind::Task, 5000).map_err(internal)? {
-            let item = item.map_err(internal)?;
-            if let Some(tk) = item.task() {
-                out.push(task_json(item.id, folder, &tk));
-            }
+    let folders = app.store.own_folders(user.id, FolderClass::Tasks).map_err(internal)?;
+    let (items, _room) = newest(app, &folders, ItemKind::Task).map_err(internal)?;
+    for item in items {
+        let item = item.map_err(internal)?;
+        if let Some(tk) = item.task() {
+            out.push(task_json(item.id, item.folder_id, &tk));
         }
     }
     out.sort_by_key(|v| (v["complete"].as_bool().unwrap_or(false), v["due"].as_i64().unwrap_or(i64::MAX)));
@@ -235,15 +247,14 @@ pub fn delete_task(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 pub fn notes(app: &Shared, user: &User) -> ApiResult {
     let mut out = Vec::new();
     // Copies of shared notebooks for mail apps stay out; the notebooks show themselves.
-    for folder in app.store.own_folders(user.id, FolderClass::Notes).map_err(internal)? {
-        for item in app.store.items_of_kind(folder, ItemKind::Note, 5000).map_err(internal)? {
-            let item = item.map_err(internal)?;
-            if let Some(n) = item.note() {
-                out.push(json!({ "id": item.id, "folder": folder, "subject": n.subject, "body": n.body, "notebook": n.notebook, "section": n.section, "pinned": n.pinned, "date": item.received, "note": n }));
-            }
+    let folders = app.store.own_folders(user.id, FolderClass::Notes).map_err(internal)?;
+    let (items, _room) = newest(app, &folders, ItemKind::Note).map_err(internal)?;
+    for item in items {
+        let item = item.map_err(internal)?;
+        if let Some(n) = item.note() {
+            out.push(json!({ "id": item.id, "folder": item.folder_id, "subject": n.subject, "body": n.body, "notebook": n.notebook, "section": n.section, "pinned": n.pinned, "date": item.received, "note": n }));
         }
     }
-    out.sort_by_key(|v| std::cmp::Reverse(v["date"].as_i64().unwrap_or(0)));
     Ok(json!({ "notes": out }))
 }
 

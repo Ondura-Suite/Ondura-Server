@@ -2348,7 +2348,7 @@ async function pageSmime() {
     '<h2 style="font-size:16px;margin:22px 0 4px">' + esc(t("crlTitle")) + '</h2><p class="muted" style="margin:0 0 10px;font-size:13px">' + esc(t("crlLead")) + "</p>" +
     '<div class="glass tablecard"><table class="list"><thead><tr><th>' + esc(t("crlIssuer")) + '</th><th class="hide-sm">' + esc(t("crlEntries")) + "</th><th>" + esc(t("crlFetched")) + '</th><th class="hide-sm">' + esc(t("crlNext")) + "</th></tr></thead><tbody>" +
     (crls.length ? crls.map((c) => '<tr><td><div class="name">' + esc(c.issuer || "–") + '</div><div class="sub" style="word-break:break-all">' + esc(c.url) + "</div></td>" +
-      '<td class="hide-sm">' + (c.fetched ? c.entries : "–") + "</td>" +
+      '<td class="hide-sm">' + (c.fetched ? c.entries ?? "–" : "–") + "</td>" +
       "<td>" + (c.fetched ? esc(fmtTime(c.fetched)) : "–") + (c.error ? ' <span class="badge bad" title="' + esc(c.error) + '">' + esc(t("crlFailed")) + "</span>" : "") + "</td>" +
       '<td class="hide-sm">' + (c.fetched ? (c.nextUpdate < now ? '<span class="badge bad">' + esc(t("expired")) + "</span>" : esc(fmtTime(c.nextUpdate))) : "–") + "</td></tr>").join("")
       : '<tr><td colspan="4" class="empty">' + esc(t("crlNone")) + "</td></tr>") + "</tbody></table></div>" +

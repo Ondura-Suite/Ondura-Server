@@ -54,6 +54,7 @@ pub struct Entry {
 impl Store {
     /// Hold `raw` for the mailbox `user_id`.
     pub fn quarantine_add(&self, user_id: i64, raw: &[u8], reason: &str) -> Result<i64> {
+        self.room_for(raw.len())?;
         let meta = crate::mime::parse_meta(raw);
         let sender = meta.from.map(|p| p.email).unwrap_or_default();
         let subject: String = meta.subject.chars().take(300).collect();

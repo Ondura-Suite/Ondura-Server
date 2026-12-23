@@ -49,7 +49,11 @@ The WebDAV handlers (`nextcloud/`) return `webdav::Answer`: `?` on a database or
 
 The `id` of a row is used once: PostgreSQL never gives it out again, and with SQLite (which would, for the newest row of a table) triggers note the highest id deleted in `used_ids`, and new rows go on after it (`Db::keep_ids`). So what still names a deleted account, conversation or file never means the next one. For this an `INSERT` into a table with an `id` names its columns and adds one row (`INSERT INTO t (a, b) VALUES (…)`).
 
-Mail is stored as raw MIME plus index columns (subject, sender, recipients, preview, flags). Calendar items, contacts, tasks and notes are JSON documents of the types in `model.rs`; both protocols convert from and to them. Recurring series are expanded on the server (`Event::occurrences`) in the event's IANA time zone, so local times survive DST changes. Changed and deleted occurrences are exceptions keyed by their original start.
+Changes in a conversation are told with `Store::chat_changed` (or `chats_changed_for` one person) after they are written; only those in it are woken. Notices to many people go through `add_activity_for`, which writes them at once. The list of conversations is put together from a handful of queries whatever its length, so nothing in it may ask once per conversation.
+
+What runs for each message, each request or every few minutes needs an index for what it looks up: a query that reads all messages or all files is fine on a test server and stops a large one. On PostgreSQL that includes `NOT IN (SELECT …)` over a long list, which compares every row with every other; write `NOT EXISTS`. Longer reads use `db_read()`, since there is only one connection that writes. An item that is deleted for good after a list was read is deleted with `delete_item_in` or `delete_from_bin`, which look again where it is.
+
+Mail is stored as raw MIME plus index columns (subject, sender, recipients, preview, flags). Whatever writes a message asks `Store::room_for` first, so that a full disk doesn't stop the database. Calendar items, contacts, tasks and notes are JSON documents of the types in `model.rs`; both protocols convert from and to them. Recurring series are expanded on the server (`Event::occurrences`) in the event's IANA time zone, so local times survive DST changes. Changed and deleted occurrences are exceptions keyed by their original start.
 
 ## Protocols
 

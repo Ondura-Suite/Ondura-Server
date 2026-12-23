@@ -116,6 +116,7 @@ pub(crate) fn internal(e: anyhow::Error) -> (StatusCode, String) {
     match for_people(&e) {
         Some(why) => bad(why),
         None if e.is::<crate::http::NoRoom>() => (StatusCode::SERVICE_UNAVAILABLE, e.to_string()),
+        None if crate::filestore::is_full(&e) => (StatusCode::INSUFFICIENT_STORAGE, "There is no room left for this on the server.".into()),
         None => {
             tracing::warn!("a request failed: {e:#}");
             (StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong on the server. Please try again later.".into())
@@ -1055,7 +1056,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/presence") => presence_api::post(app, user, body),
         (&Method::GET, "/chats") => chat_api::list(app, user),
         (&Method::GET, "/chat/unread") => chat_api::unread(app, user),
-        (&Method::GET, "/chat/wait") => chat_api::wait(query).await,
+        (&Method::GET, "/chat/wait") => chat_api::wait(app, user, query).await,
         (&Method::GET, "/chat") => chat_api::get(app, user, query),
         (&Method::POST, "/chat") => chat_api::open(app, user, body).await,
         (&Method::GET, "/federation/lookup") => chat_api::fed_lookup(app, user, query).await,

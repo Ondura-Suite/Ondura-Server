@@ -26,6 +26,11 @@ pub struct Options {
 /// mail server looked for, on its own.
 const MOST_RECIPIENTS: usize = 2000;
 
+/// Why a message doesn't go out that is larger than the server takes.
+pub fn too_large(app: &Shared) -> String {
+    format!("The message is larger than the allowed {} MB", app.cfg.smtp.max_message_size / 1024 / 1024)
+}
+
 /// Send `raw` as `user`. Local recipients get the message immediately,
 /// remote ones through the outbound queue (DKIM-signed). A refused message
 /// is written to the mail log for each recipient.
@@ -124,7 +129,7 @@ async fn send_checked(app: &Shared, user: &User, raw: Vec<u8>, opts: Options, su
         bail!("The address {bad:?} is not valid.");
     }
     if raw.len() > app.cfg.smtp.max_message_size {
-        bail!("The message is larger than the allowed {} MB", app.cfg.smtp.max_message_size / 1024 / 1024);
+        bail!(too_large(app));
     }
     let ruled = look_into(app, user, &from, &recipients, &raw).await?;
     let recipients = ruled.recipients;

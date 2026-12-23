@@ -8,12 +8,14 @@
 //! the votes in `chat_poll_votes`. Readers get the counts, their own
 //! choices and — unless the poll is anonymous — who chose what.
 
+use std::collections::HashMap;
+
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
-use crate::chat::ChatMessage;
+use crate::chat::{ChatMessage, SendOpts};
 use crate::db::{OptionalExtension, params};
-use crate::store::{Store, now};
+use crate::store::{Store, now, sql_list};
 
 pub const MAX_OPTIONS: usize = 12;
 
@@ -43,10 +45,7 @@ impl Store {
     /// Ask a poll in a conversation: a message with the question.
     pub fn post_chat_poll(&self, chat_id: i64, user_id: i64, question: &str, options: &[String], multi: bool, anon: bool) -> Result<ChatMessage> {
         let (q, spec) = clean(question, options, multi, anon)?;
-        let m = self.post_chat_reply(chat_id, user_id, &format!("📊 {q}"), None)?;
-        self.db().execute("INSERT INTO chat_polls (message_id, chat_id, spec, closed) VALUES (?1, ?2, ?3, 0)", params![m.id, chat_id, spec.to_string()])?;
-        crate::chat::ring();
-        Ok(m)
+        self.post_chat(chat_id, user_id, &format!("📊 {q}"), SendOpts { poll: Some(spec), ..Default::default() })
     }
 
     fn chat_poll_row(&self, message_id: i64) -> Result<Option<(i64, Value, bool)>> {
@@ -73,49 +72,51 @@ impl Store {
         }
         let mut db = self.db();
         let tx = db.transaction()?;
+        // Its author may end it at this moment.
+        if tx.execute("UPDATE chat_polls SET closed = 0 WHERE message_id = ?1 AND closed = 0", [message_id])? == 0 {
+            bail!("This poll is closed.");
+        }
         tx.execute("DELETE FROM chat_poll_votes WHERE message_id = ?1 AND user_id = ?2", params![message_id, user_id])?;
         for c in choices {
             tx.execute("INSERT INTO chat_poll_votes (message_id, chat_id, user_id, choice, created) VALUES (?1, ?2, ?3, ?4, ?5)", params![message_id, chat_id, user_id, c as i64, now()])?;
         }
         tx.commit()?;
         drop(db);
-        crate::chat::ring();
+        self.chat_changed(chat_id);
         Ok(())
     }
 
     /// End a poll (its author); no more votes are taken.
     pub fn close_chat_poll(&self, message_id: i64) -> Result<()> {
-        self.db().execute("UPDATE chat_polls SET closed = 1 WHERE message_id = ?1", [message_id])?;
-        crate::chat::ring();
+        let chat: Option<i64> = self.db().query_opt("UPDATE chat_polls SET closed = 1 WHERE message_id = ?1 RETURNING chat_id", [message_id], |r| r.get(0))?;
+        chat.into_iter().for_each(|c| self.chat_changed(c));
         Ok(())
     }
 
-    /// Fill in the polls of messages of one conversation, as `viewer` sees them.
-    pub fn fill_polls(&self, chat_id: i64, viewer: i64, v: &mut [ChatMessage]) -> Result<()> {
-        let (Some(lo), Some(hi)) = (v.iter().map(|m| m.id).min(), v.iter().map(|m| m.id).max()) else { return Ok(()) };
-        let polls: Vec<(i64, String, i64)> = {
-            let db = self.db_read();
-            let st = db.prepare("SELECT message_id, spec, closed FROM chat_polls WHERE chat_id = ?1 AND message_id BETWEEN ?2 AND ?3")?;
-            st.query_map(params![chat_id, lo, hi], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-        };
-        if polls.is_empty() {
-            return Ok(());
+    /// Fill in the polls asked with these messages, as `viewer` sees them.
+    pub fn fill_polls(&self, viewer: i64, v: &mut [ChatMessage]) -> Result<()> {
+        let ids: Vec<i64> = v.iter().map(|m| m.id).collect();
+        let mut polls: HashMap<i64, (String, i64)> = HashMap::new();
+        for part in ids.chunks(500) {
+            polls.extend(self.db_read().query_all(&format!("SELECT message_id, spec, closed FROM chat_polls WHERE message_id IN ({})", sql_list(part)), params![], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?);
         }
-        let votes: Vec<(i64, i64, i64)> = {
-            let db = self.db_read();
-            let st = db.prepare("SELECT message_id, user_id, choice FROM chat_poll_votes WHERE chat_id = ?1 AND message_id BETWEEN ?2 AND ?3 ORDER BY created, user_id")?;
-            st.query_map(params![chat_id, lo, hi], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
-        };
+        let asked: Vec<i64> = polls.keys().copied().collect();
+        let mut votes: HashMap<i64, Vec<(i64, i64)>> = HashMap::new();
+        for part in asked.chunks(500) {
+            let given: Vec<(i64, i64, i64)> = self.db_read().query_all(&format!("SELECT message_id, user_id, choice FROM chat_poll_votes WHERE message_id IN ({}) ORDER BY created, user_id", sql_list(part)), params![], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+            given.into_iter().for_each(|(m, user, choice)| votes.entry(m).or_default().push((user, choice)));
+        }
         for m in v.iter_mut().filter(|m| !m.deleted) {
-            let Some((_, spec, closed)) = polls.iter().find(|(id, ..)| *id == m.id) else { continue };
+            let Some((spec, closed)) = polls.get(&m.id) else { continue };
+            let votes = votes.remove(&m.id).unwrap_or_default();
             let spec: Value = serde_json::from_str(spec).unwrap_or(Value::Null);
             let n = spec["opts"].as_array().map_or(0, Vec::len);
             let anon = spec["anon"] == true;
-            let mine: Vec<i64> = votes.iter().filter(|(id, u, _)| *id == m.id && *u == viewer).map(|(_, _, c)| *c).collect();
+            let mine: Vec<i64> = votes.iter().filter(|(u, _)| *u == viewer).map(|(_, c)| *c).collect();
             let mut counts = vec![0i64; n];
             let mut who: Vec<Vec<i64>> = vec![Vec::new(); n];
             let mut people = std::collections::HashSet::new();
-            for (_, u, c) in votes.iter().filter(|(id, ..)| *id == m.id) {
+            for (u, c) in &votes {
                 if let Some(slot) = counts.get_mut(*c as usize) {
                     *slot += 1;
                     people.insert(*u);
@@ -152,7 +153,7 @@ mod tests {
         s.vote_chat_poll(m.id, b.id, &[0, 9]).unwrap();
         assert!(s.vote_chat_poll(m.id, b.id, &[0, 1]).is_err(), "one choice only");
         let mut v = s.chat_messages(c, 0, 0, 10).unwrap();
-        s.fill_polls(c, b.id, &mut v).unwrap();
+        s.fill_polls(b.id, &mut v).unwrap();
         let p = v[0].poll.as_ref().unwrap();
         assert_eq!(p["question"], "Mittag?");
         assert_eq!(p["opts"], json!(["Pizza", "Salat"]));
@@ -165,7 +166,7 @@ mod tests {
         s.close_chat_poll(m2.id).unwrap();
         assert!(s.vote_chat_poll(m2.id, b.id, &[1]).is_err());
         let mut v = s.chat_messages(c, 0, 0, 10).unwrap();
-        s.fill_polls(c, b.id, &mut v).unwrap();
+        s.fill_polls(b.id, &mut v).unwrap();
         let p = v[1].poll.as_ref().unwrap();
         assert!(p.get("who").is_none() && p["closed"] == true && p["counts"] == json!([1, 0, 1]) && p["voters"] == 1);
         s.delete_chat(c).unwrap();

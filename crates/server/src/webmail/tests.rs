@@ -6,6 +6,7 @@ use axum::http::StatusCode;
 
 use super::{calendar_api, contacts_api, drive_api, mail_api, me, me_opened, office_api, pim_api, plan_api, settings_api};
 use crate::app::App;
+use crate::store::User;
 
 fn body(v: serde_json::Value) -> Bytes {
     Bytes::from(serde_json::to_vec(&v).unwrap())
@@ -2753,7 +2754,8 @@ async fn chat_between_accounts() {
     // Waiting returns once something happens.
     let seq = chat::list(&app, &user).unwrap()["seq"].as_i64().unwrap();
     let app2 = app.clone();
-    let waiter = tokio::spawn(async move { chat::wait(&format!("seq={seq}")).await.unwrap()["seq"].as_i64().unwrap() });
+    let me = user.clone();
+    let waiter = tokio::spawn(async move { chat::wait(&app, &me, &format!("seq={seq}")).await.unwrap()["seq"].as_i64().unwrap() });
     tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     chat::post(&app2, &anna, &body(serde_json::json!({ "chat": d, "body": "Ja" }))).unwrap();
     assert!(waiter.await.unwrap() > seq);
@@ -3251,11 +3253,26 @@ fn files_are_found_by_what_they_say() {
     assert!(hit["snippet"].as_str().unwrap().contains("angebot messestand"), "{hit}");
     // Only for those who can open the file.
     assert!(drive_api::search(&app, &anna, "q=messestand").unwrap()["items"].as_array().unwrap().is_empty());
+    // Online documents as well, and what is asked for has an end.
+    app.store.create_drive_doc(drive, None, "Notiz", user.id).map(|(_, doc)| app.store.apply_op(doc, user.id, 0, &serde_json::json!(["Treffen am MESSESTAND"])).unwrap()).unwrap();
+    assert_eq!(drive_api::search(&app, &user, "q=Messestand").unwrap()["items"].as_array().unwrap().len(), 2);
+    assert!(drive_api::search(&app, &user, &format!("q={}", "a".repeat(20_000))).unwrap()["items"].as_array().unwrap().is_empty());
     // Changed files are read again.
     let r = drive_api::upload(&app, &user, &format!("drive={drive}&name=Brief.docx"), &axum::http::HeaderMap::new(), &Bytes::from(crate::docxfile::empty_docx()));
     assert_eq!(r.status(), axum::http::StatusCode::OK);
     crate::filetext::index_files(&app, 100);
-    assert!(drive_api::search(&app, &user, "q=messestand").unwrap()["items"].as_array().unwrap().is_empty());
+    assert!(!drive_api::search(&app, &user, "q=messestand").unwrap()["items"].as_array().unwrap().iter().any(|i| i["id"] == item));
+}
+
+#[test]
+fn the_newest_notes_are_listed() {
+    let (app, user) = App::test();
+    let save = |n: usize| pim_api::save_note(&app, &user, &body(serde_json::json!({ "note": { "subject": format!("Notiz {n}"), "body": "x".repeat(90_000) } }))).unwrap();
+    (0..3).for_each(|n| { save(n); });
+    let listed = pim_api::notes(&app, &user).unwrap();
+    let subjects: Vec<&str> = listed["notes"].as_array().unwrap().iter().map(|n| n["subject"].as_str().unwrap()).collect();
+    assert_eq!(subjects, ["Notiz 2", "Notiz 1"]);
+    assert_eq!(pim_api::tasks(&app, &user).unwrap()["tasks"], serde_json::json!([]));
 }
 
 #[test]
@@ -3829,6 +3846,7 @@ async fn chat_members_picture_notify_and_schedule() {
     let g = chat::open(&app, &user, &body(serde_json::json!({ "emails": ["anna@example.com"], "name": "Team" }))).await.unwrap()["id"].as_i64().unwrap();
     chat::post(&app, &user, &body(serde_json::json!({ "chat": g, "body": "alt" }))).unwrap();
     app.store.db().execute("UPDATE chat_messages SET created = created - 100", crate::db::params![]).unwrap();
+    app.store.db().execute("UPDATE chat_members SET joined = joined - 200", crate::db::params![]).unwrap();
     // Added without the history: Max sees nothing from before.
     chat::add_member(&app, &anna, &body(serde_json::json!({ "chat": g, "email": "max@example.com", "history": "none" }))).unwrap();
     assert!(chat::get(&app, &max, &format!("id={g}")).unwrap()["messages"].as_array().unwrap().is_empty());
@@ -3913,7 +3931,7 @@ async fn messages_from_before_joining_stay_hidden() {
     let late = app.store.create_user("late@example.com", "Late", "pw", "user").unwrap();
     let g = chat::open(&app, &user, &body(serde_json::json!({ "emails": ["anna@example.com"], "name": "G" }))).await.unwrap()["id"].as_i64().unwrap();
     let old = chat::post(&app, &user, &body(serde_json::json!({ "chat": g, "body": "before" }))).unwrap()["message"]["id"].as_i64().unwrap();
-    app.store.add_chat_member_from(g, late.id, crate::store::now() + 5).unwrap();
+    app.store.add_chat_member_from(g, late.id, crate::store::now() + 5, 10).unwrap();
     // Saving, reacting to or voting on an older message is refused, and the
     // saved list doesn't carry it.
     assert!(chat::save(&app, &late, &body(serde_json::json!({ "id": old, "on": true }))).is_err());
@@ -3922,6 +3940,55 @@ async fn messages_from_before_joining_stay_hidden() {
     app.store.save_chat_message(old, g, late.id, true).unwrap();
     assert!(chat::saved(&app, &late).unwrap()["saved"].as_array().unwrap().is_empty());
     assert!(chat::save(&app, &user, &body(serde_json::json!({ "id": old, "on": true }))).is_ok());
+}
+
+#[tokio::test]
+async fn nobody_shows_more_of_a_conversation_than_they_see() {
+    use super::chat_api as chat;
+    let (app, user) = App::test();
+    let person = |name: &str| app.store.create_user(&format!("{name}@example.com"), name, "pw", "user").unwrap();
+    let (anna, late, max, eva) = (person("anna"), person("late"), person("max"), person("eva"));
+    let g = chat::open(&app, &user, &body(serde_json::json!({ "emails": ["anna@example.com"], "name": "G" }))).await.unwrap()["id"].as_i64().unwrap();
+    let say = |who: &User, text: &str, to: Option<i64>| chat::post(&app, who, &body(serde_json::json!({ "chat": g, "body": text, "reply_to": to })));
+    let old = say(&anna, "before", None).unwrap()["message"]["id"].as_i64().unwrap();
+    app.store.db().execute("UPDATE chat_messages SET created = created - 100 WHERE id = ?1", [old]).unwrap();
+    app.store.db().execute("UPDATE chat_members SET joined = joined - 200 WHERE chat_id = ?1", [g]).unwrap();
+    let add = |by: &User, who: &User, history: serde_json::Value| chat::add_member(&app, by, &body(serde_json::json!({ "chat": g, "email": who.email, "history": history }))).unwrap();
+    let sees = |who: &User| chat::get(&app, who, &format!("id={g}")).unwrap()["messages"].as_array().unwrap().iter().any(|m| m["id"] == old);
+    // Someone who came without the earlier messages can't give them to others.
+    add(&user, &late, serde_json::Value::Null);
+    add(&late, &max, serde_json::json!("all"));
+    add(&anna, &eva, serde_json::json!("all"));
+    assert_eq!((sees(&late), sees(&max), sees(&eva)), (false, false, true));
+    chat::remove_member(&app, &late, &body(serde_json::json!({ "chat": g, "user": max.id }))).unwrap();
+    add(&late, &max, serde_json::json!(30));
+    assert!(!sees(&max));
+    // Nor see how such a message starts by answering it.
+    let later = |who: &User| chat::schedule(&app, who, &body(serde_json::json!({ "chat": g, "body": "x", "reply_to": old, "at": crate::store::now() + 3600 })));
+    assert!(say(&late, "x", Some(old)).is_err() && later(&late).is_err() && later(&eva).is_ok());
+    assert_eq!(say(&eva, "x", Some(old)).unwrap()["message"]["reply"]["text"], "before");
+    // Who has left hears no more of what is written there.
+    let heard = || app.store.activities(anna.id, 50).unwrap().iter().filter(|a| a.kind == "chat_reply").count();
+    assert_eq!(heard(), 1);
+    chat::leave(&app, &anna, &body(serde_json::json!({ "chat": g }))).unwrap();
+    say(&eva, "geheim", Some(old)).unwrap();
+    assert_eq!(heard(), 1);
+}
+
+#[tokio::test]
+async fn everyone_is_told_of_a_message_to_everyone() {
+    use super::chat_api as chat;
+    let (app, user) = App::test();
+    let person = |name: &str| app.store.create_user(&format!("{name}@example.com"), name, "pw", "user").unwrap();
+    let (anna, quiet, blocks) = (person("anna"), person("quiet"), person("blocks"));
+    app.store.change_settings(quiet.id, |s| { s.meet.mentions = false; Ok(()) }).unwrap();
+    app.store.change_settings(blocks.id, |s| { s.meet.blocked.push(user.id); Ok(()) }).unwrap();
+    let g = chat::open(&app, &user, &body(serde_json::json!({ "emails": ["anna@example.com", "quiet@example.com", "blocks@example.com"], "name": "G" }))).await.unwrap()["id"].as_i64().unwrap();
+    for _ in 0..3 {
+        chat::post(&app, &user, &body(serde_json::json!({ "chat": g, "body": "@[Alle](everyone) los", "fmt": true }))).unwrap();
+    }
+    let told = |id: i64| app.store.activities(id, 50).unwrap().iter().filter(|a| a.kind == "chat_mention" && a.detail == "@Alle los").count();
+    assert_eq!((told(anna.id), told(quiet.id), told(blocks.id), told(user.id)), (3, 0, 0, 0));
 }
 
 #[tokio::test]
@@ -4058,4 +4125,49 @@ fn failures_are_not_told() {
     app.store.db().execute_batch("ALTER TABLE away RENAME TO drive_items").unwrap();
     assert_eq!(r.unwrap_err(), (StatusCode::INTERNAL_SERVER_ERROR, general.to_string()));
     assert!(drive_api::recent(&app, &user, "").is_ok());
+}
+
+/// What goes into a message is read once, and only as much as fits.
+#[tokio::test]
+async fn messages_take_what_fits() {
+    let (app, user) = App::test();
+    let send = |v: serde_json::Value| {
+        let (app, user) = (app.clone(), user.clone());
+        async move { mail_api::send(&app, &user, &body(v)).await }
+    };
+    let file = |data: &str| serde_json::json!({ "to": "niklas@example.com", "subject": "Plan", "text": "", "attachments": [{ "name": "Pläne \"1\".txt", "contentType": "text/plain", "data": data }] });
+    let (code, why) = send(file("kein Base64!")).await.unwrap_err();
+    assert!(code == StatusCode::BAD_REQUEST && why.contains("invalid attachment encoding"), "{why}");
+    send(file("R2VoZWltcGxhbg==")).await.unwrap();
+    let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap().id;
+    let got = app.store.items(inbox, 0, 10).unwrap().remove(0);
+    let r = mail_api::attachment(&app, &user, &got.id.to_string(), "0", false);
+    assert_eq!(r.headers()["content-disposition"], "attachment; filename=\"Pl_ne _1_.txt\"; filename*=UTF-8''Pl%C3%A4ne%20%221%22.txt");
+    assert_eq!(axum::body::to_bytes(r.into_body(), 100).await.unwrap(), "Geheimplan");
+
+    // Pictures of the own store go along until the message is full.
+    let mut cfg = app.cfg.clone();
+    cfg.smtp.max_message_size = 100_000;
+    app.cfg.replace(cfg);
+    let picture = |size: usize| {
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        app.store.db().execute("INSERT INTO user_images (token, user_id, content_type, data, size, created) VALUES (?1, ?2, 'image/png', ?3, ?4, 0)", crate::db::params![&token, user.id, vec![1u8; size], size as i64]).unwrap();
+        format!("<img src=\"/mail/api/image/{token}\">")
+    };
+    let (small, large) = (picture(20_000), picture(70_000));
+    let html = |html: String| serde_json::json!({ "to": "niklas@example.com", "subject": "Bilder", "text": "", "html": html });
+    send(html(small.repeat(40))).await.unwrap();
+    let (code, why) = send(html([small, large, picture(20_000)].concat())).await.unwrap_err();
+    assert!(code == StatusCode::BAD_REQUEST && why.contains("larger than the allowed"), "{why}");
+}
+
+/// A full disk is told as one, not as a mistake of the server.
+#[test]
+fn a_full_disk_is_told() {
+    let (app, user) = App::test();
+    app.store.is_in(std::env::temp_dir());
+    app.store.room_for(1000).unwrap();
+    let e = app.store.room_for(1 << 60).unwrap_err();
+    assert_eq!(super::internal(e).0, StatusCode::INSUFFICIENT_STORAGE);
+    mail_api::draft(&app, &user, &body(serde_json::json!({ "subject": "Entwurf" }))).unwrap();
 }

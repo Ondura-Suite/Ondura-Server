@@ -983,7 +983,7 @@ impl Store {
 
     pub fn site_event(&self, id: i64) -> Result<Option<SiteEvent>> {
         let found = self
-            .db()
+            .db_read()
             .query_row(&format!("SELECT {EVENT_COLS} FROM {EVENT_FROM} WHERE e.id = ?1"), [id], event_row)
             .optional()?;
         Ok(found)
@@ -1337,7 +1337,7 @@ impl Store {
 
     pub fn site(&self, id: i64) -> Result<Option<Site>> {
         let found = self
-            .db()
+            .db_read()
             .query_row("SELECT id, name, description, created FROM sites WHERE id = ?1", [id], |r| Ok(Site { id: r.get(0)?, name: r.get(1)?, description: r.get(2)?, created: r.get(3)? }))
             .optional()?;
         Ok(found)
@@ -1412,7 +1412,7 @@ impl Store {
         drop(db);
         drives.into_iter().for_each(crate::drive_changes::bump);
         if channels {
-            self.chat_changed();
+            self.chats_changed_for(user_id);
         }
         Ok(())
     }

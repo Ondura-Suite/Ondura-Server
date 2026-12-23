@@ -461,7 +461,7 @@ pub fn save_signature(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// Shared mailboxes the account sends from (send as or on behalf).
 fn signable_mailboxes(app: &Shared, user: &User) -> Result<Vec<User>, (axum::http::StatusCode, String)> {
     let mut ids: Vec<i64> = {
-        let db = app.store.db();
+        let db = app.store.db_read();
         let st = db.prepare("SELECT owner_id FROM permissions WHERE grantee_id = ?1 AND send_as = 1 UNION SELECT owner_id FROM send_on_behalf WHERE grantee_id = ?1").map_err(internal)?;
         st.query_map([user.id], |r| r.get(0)).map_err(internal)?
     };

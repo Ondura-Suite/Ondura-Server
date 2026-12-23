@@ -17,6 +17,8 @@ use crate::store::{now, sql_list, Refused, Store};
 /// bin are asked for at every level above an item.
 pub const MAX_DEPTH: usize = 100;
 const TOO_DEEP: &str = "Folders can be at most 100 levels deep.";
+/// How much of what somebody looks for in Files counts.
+const MAX_QUERY: usize = 200;
 
 /// An item (`?1`) and the folders it is in, from the inside out.
 const WAY_UP: &str = "WITH RECURSIVE up(id, parent_id, depth) AS (SELECT id, parent_id, 0 FROM drive_items WHERE id = ?1 \
@@ -941,7 +943,7 @@ impl Store {
 
     /// Total size of the files in an item's subtree (the item itself if a file).
     pub fn subtree_file_size(&self, id: i64) -> Result<i64> {
-        self.db_read().query_row(&format!("{SUBTREE} SELECT CAST(COALESCE(SUM(i.size), 0) AS BIGINT) FROM drive_items i JOIN sub ON sub.id = i.id WHERE i.kind = 'file'"), [id], |r| r.get(0))
+        self.db_read().query_row(&format!("{SUBTREE} SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM drive_items WHERE id IN (SELECT id FROM sub) AND kind = 'file'"), [id], |r| r.get(0))
     }
 
     /// Move an item (with its subtree) into another drive, under `parent` there
@@ -979,24 +981,43 @@ impl Store {
 
     /// The files in an item's subtree (the item itself if it is one).
     fn subtree_files(tx: &crate::db::Tx<'_>, id: i64) -> Result<Vec<i64>> {
-        tx.query_all(&format!("{SUBTREE} SELECT i.id FROM drive_items i JOIN sub ON sub.id = i.id WHERE i.kind = 'file'"), [id], |r| r.get(0))
+        tx.query_all(&format!("{SUBTREE} SELECT id FROM drive_items WHERE id IN (SELECT id FROM sub) AND kind = 'file'"), [id], |r| r.get(0))
     }
 
     /// Delete an item (recursively for folders). Returns the ids of the file
     /// items whose on-disk contents the caller must remove.
     pub fn delete_drive_item(&self, id: i64) -> Result<Vec<i64>> {
+        Ok(self.delete_drive_item_if(id, |_| Ok(true))?.unwrap_or_default())
+    }
+
+    /// The same for something in the recycle bin, itself or with a folder it
+    /// is in. `None` when somebody brought it back meanwhile: going through a
+    /// full bin takes time.
+    pub fn delete_from_bin(&self, id: i64) -> Result<Option<Vec<i64>>> {
+        self.delete_drive_item_if(id, |tx| {
+            let way = tx.query_all(WAY_UP, [id], |r| r.get::<_, i64>(0))?;
+            let trashed: i64 = tx.query_row(&format!("SELECT COUNT(*) FROM drive_items WHERE trashed = 1 AND id IN ({})", sql_list(&[&way[..], &[id]].concat())), params![], |r| r.get(0))?;
+            Ok(trashed > 0)
+        })
+    }
+
+    fn delete_drive_item_if(&self, id: i64, goes: impl Fn(&crate::db::Tx<'_>) -> Result<bool>) -> Result<Option<Vec<i64>>> {
         let from = self.drive_of(id)?;
         let mut db = self.db();
         let tx = db.transaction()?;
+        if !goes(&tx)? {
+            return Ok(None);
+        }
         let files = Self::subtree_files(&tx, id)?;
-        tx.execute(&format!("{SUBTREE} DELETE FROM collab_docs WHERE id IN (SELECT i.doc_id FROM drive_items i JOIN sub ON sub.id = i.id WHERE i.kind = 'doc')"), [id])?;
+        tx.execute(&format!("{SUBTREE} DELETE FROM collab_docs WHERE id IN (SELECT doc_id FROM drive_items WHERE id IN (SELECT id FROM sub) AND kind = 'doc')"), [id])?;
+        tx.execute(&format!("{SUBTREE} DELETE FROM drive_text WHERE item_id IN (SELECT id FROM sub)"), [id])?;
         tx.execute(&format!("{SUBTREE} DELETE FROM drive_items WHERE id IN (SELECT id FROM sub)"), [id])?;
         tx.commit()?;
         drop(db);
         if let Some(from) = from {
             crate::drive_changes::bump(from);
         }
-        Ok(files)
+        Ok(Some(files))
     }
 
     /// Move an item (and, implicitly, its subtree) to the recycle bin.
@@ -1073,17 +1094,23 @@ impl Store {
     pub fn search_items(&self, user_id: i64, query: &str, limit: i64) -> Result<Vec<RecentItem>> {
         self.ensure_personal_drive(user_id)?;
         let cols: String = ITEM_COLUMNS.split(", ").map(|c| format!("i.{c}")).collect::<Vec<_>>().join(", ");
+        // Comparing takes the length of the text times that of what is
+        // looked for.
+        let query: String = query.chars().take(MAX_QUERY).collect();
         // Escape LIKE wildcards in the user's query, then match it anywhere.
-        let needle = format!("%{}%", like_literal(query));
+        let needle = format!("%{}%", like_literal(&query));
         let db = self.db_read();
+        // From the drives down to the texts: only what the user has is read,
+        // not what everybody's files say.
         let st = db.prepare(&format!(
-            "SELECT {cols}, d.id, d.name, d.kind FROM drive_items i \
-             JOIN drives d ON d.id = i.drive_id \
-             WHERE i.trashed = 0 AND (i.name LIKE ?2 ESCAPE '\\' \
-                  OR i.id IN (SELECT item_id FROM drive_text WHERE text LIKE ?4 ESCAPE '\\') \
-                  OR (i.kind = 'doc' AND i.doc_id IN (SELECT id FROM collab_docs WHERE lower(content) LIKE ?4 ESCAPE '\\'))) \
+            "SELECT {cols}, d.id, d.name, d.kind FROM drives d \
+             JOIN drive_items i ON i.drive_id = d.id \
+             LEFT JOIN drive_text t ON t.item_id = i.id \
+             LEFT JOIN collab_docs c ON c.id = i.doc_id AND i.kind = 'doc' \
+             WHERE i.trashed = 0 \
                AND ((d.kind = 'personal' AND d.owner_id = ?1) \
                     OR d.id IN (SELECT drive_id FROM drive_members WHERE user_id = ?1)) \
+               AND (i.name LIKE ?2 ESCAPE '\\' OR t.text LIKE ?4 ESCAPE '\\' OR LOWER(c.content) LIKE ?4 ESCAPE '\\') \
              ORDER BY i.updated DESC LIMIT ?3"
         ))?;
         let lower = format!("%{}%", like_literal(&query.to_lowercase()));
@@ -1201,7 +1228,7 @@ impl Store {
     /// not expired, and the item is still live (not trashed).
     pub fn item_by_link(&self, token: &str) -> Result<Option<(Item, bool)>> {
         let row: Option<(i64, bool, Option<i64>)> = self
-            .db()
+            .db_read()
             .query_row("SELECT item_id, can_write, expires FROM drive_links WHERE token = ?1", [token], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)? != 0, r.get(2)?)))
             .optional()?;
         let Some((item_id, can_write, expires)) = row else { return Ok(None) };

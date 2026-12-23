@@ -14,6 +14,9 @@ use crate::mime::{self, Outgoing};
 use crate::model::Person;
 use crate::store::{Store, now};
 
+/// How many receipts are kept for one message (as many recipients are kept of it).
+const MOST_RECEIPTS: i64 = if cfg!(test) { 3 } else { 5_000 };
+
 /// A receipt that arrived for a message someone here sent.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
 pub struct Receipt {
@@ -107,50 +110,57 @@ pub fn parse(raw: &[u8]) -> Option<(String, Receipt)> {
     };
     let id = field("Original-Message-ID")?;
     let id = format!("<{}>", id.trim_matches(['<', '>', ' ']));
-    let recipient = field("Final-Recipient").map(|v| v.rsplit(';').next().unwrap_or_default().trim().to_ascii_lowercase()).filter(|r| r.contains('@'))?;
+    let recipient = field("Final-Recipient").map(|v| v.rsplit(';').next().unwrap_or_default().trim().to_ascii_lowercase()).filter(|r| r.contains('@') && r.len() <= 320 && !r.contains(char::is_control))?;
     let disposition = field("Disposition")
         .and_then(|d| d.rsplit(';').next().map(|x| x.trim().split('/').next().unwrap_or_default().to_ascii_lowercase()))
-        .filter(|d| !d.is_empty())
+        .filter(|d| !d.is_empty() && d.len() <= 40 && !d.contains(char::is_control))
         .unwrap_or_else(|| "displayed".into());
     Some((id, Receipt { recipient, disposition, at: now() }))
+}
+
+/// The part of a message's ID it is noted under: an index can't hold a line of
+/// any length.
+fn key(message_id: &str) -> &str {
+    message_id.char_indices().nth(500).map_or(message_id, |(i, _)| &message_id[..i])
 }
 
 impl Store {
     /// Whether `user` already answered the receipt request of `message_id`.
     pub fn mdn_answered(&self, user_id: i64, message_id: &str) -> Result<bool> {
-        Ok(self.db_read().query_row("SELECT sent FROM mdn_answered WHERE user_id = ?1 AND message_id = ?2", params![user_id, message_id], |r| r.get::<_, i64>(0)).optional()?.is_some())
+        Ok(self.db_read().query_row("SELECT sent FROM mdn_answered WHERE user_id = ?1 AND message_id = ?2", params![user_id, key(message_id)], |r| r.get::<_, i64>(0)).optional()?.is_some())
     }
 
     pub fn set_mdn_answered(&self, user_id: i64, message_id: &str, sent: bool) -> Result<()> {
         self.db().execute(
             "INSERT INTO mdn_answered (user_id, message_id, sent, at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (user_id, message_id) DO NOTHING",
-            params![user_id, message_id, sent as i64, now()],
+            params![user_id, key(message_id), sent as i64, now()],
         )?;
         Ok(())
     }
 
     /// Record a receipt for a message `user_id` sent (the first one per
-    /// recipient counts).
+    /// recipient counts). Whoever knows the message can send any number of
+    /// them, so a message keeps [`MOST_RECEIPTS`].
     pub fn add_receipt(&self, user_id: i64, message_id: &str, r: &Receipt) -> Result<()> {
-        self.db().execute(
-            "INSERT INTO mail_receipts (user_id, message_id, recipient, disposition, at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (user_id, message_id, recipient) DO NOTHING",
-            params![user_id, message_id, r.recipient.as_str(), r.disposition.as_str(), r.at],
-        )?;
-        Ok(())
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let kept: i64 = tx.query_row("SELECT COUNT(*) FROM mail_receipts WHERE user_id = ?1 AND message_id = ?2", params![user_id, key(message_id)], |r| r.get(0))?;
+        if kept < MOST_RECEIPTS {
+            tx.execute(
+                "INSERT INTO mail_receipts (user_id, message_id, recipient, disposition, at) VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (user_id, message_id, recipient) DO NOTHING",
+                params![user_id, key(message_id), r.recipient.as_str(), r.disposition.as_str(), r.at],
+            )?;
+        }
+        tx.commit()
     }
 
     pub fn receipts(&self, user_id: i64, message_id: &str) -> Result<Vec<Receipt>> {
         let db = self.db_read();
         let st = db.prepare("SELECT recipient, disposition, at FROM mail_receipts WHERE user_id = ?1 AND message_id = ?2 ORDER BY at")?;
-        let rows = st.query_map(params![user_id, message_id], |r| Ok(Receipt { recipient: r.get(0)?, disposition: r.get(1)?, at: r.get(2)? }))?;
+        let rows = st.query_map(params![user_id, key(message_id)], |r| Ok(Receipt { recipient: r.get(0)?, disposition: r.get(1)?, at: r.get(2)? }))?;
         Ok(rows)
     }
 
-    /// Whether `user_id` has a sent message with this id (receipts are only
-    /// recorded for those).
-    pub fn sent_message(&self, user_id: i64, message_id: &str) -> Result<bool> {
-        Ok(self.mail_by_message_id(message_id)?.iter().any(|i| i.user_id == user_id))
-    }
 }
 
 #[cfg(test)]
@@ -173,5 +183,31 @@ mod tests {
         assert_eq!(r.recipient, "anna@example.com");
         assert_eq!(r.disposition, "displayed");
         assert!(parse(original).is_none());
+    }
+
+    #[test]
+    fn a_message_keeps_so_many_receipts() {
+        let (s, u) = crate::store::test_store();
+        let folder = s.folder_by_role(u.id, "sentitems").unwrap().unwrap().id;
+        let long = format!("<{}@example.com>", "ü".repeat(3_000));
+        let raw = format!("From: niklas@example.com\r\nTo: anna@example.com\r\nMessage-ID: {long}\r\n\r\nx\r\n");
+        s.insert_mail(crate::store::NewMail { user_id: u.id, folder_id: folder, mime: raw.as_bytes(), flags: 0, received: 1, writer: "test" }).unwrap();
+        s.insert_mail(crate::store::NewMail { user_id: u.id, folder_id: folder, mime: b"From: niklas@example.com\r\nMessage-ID: <m1@example.com>\r\n\r\nx\r\n", flags: 0, received: 2, writer: "test" }).unwrap();
+        assert!(s.has_message(u.id, "<m1@example.com>").unwrap() && !s.has_message(u.id + 1, "<m1@example.com>").unwrap());
+        assert!(!s.has_message(u.id, "<m2@example.com>").unwrap());
+        assert_eq!(s.mail_by_message_id("<m1@example.com>").unwrap().len(), 1);
+        for (id, n) in [("<m1@example.com>", 10), (long.as_str(), 1)] {
+            for i in 0..n {
+                let from = format!("Content-Type: multipart/report; report-type=disposition-notification\r\n\r\nOriginal-Message-ID: {id}\r\nFinal-Recipient: rfc822; leser{i}@example.com\r\nDisposition: x; displayed\r\n");
+                let (id, r) = parse(from.as_bytes()).unwrap();
+                s.add_receipt(u.id, &id, &r).unwrap();
+            }
+            assert_eq!(s.receipts(u.id, id).unwrap().len() as i64, MOST_RECEIPTS.min(n));
+        }
+        s.set_mdn_answered(u.id, &long, true).unwrap();
+        assert!(s.mdn_answered(u.id, &long).unwrap());
+        // Nobody has an address like this.
+        let from = format!("Content-Type: multipart/report; report-type=disposition-notification\r\n\r\nOriginal-Message-ID: <m1@example.com>\r\nFinal-Recipient: rfc822; {}@example.com\r\n", "a".repeat(5_000));
+        assert!(parse(from.as_bytes()).is_none());
     }
 }

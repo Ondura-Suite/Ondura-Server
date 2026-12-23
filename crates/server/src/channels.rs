@@ -43,6 +43,15 @@ pub struct SiteChannels {
     pub channels: Vec<(i64, String)>,
 }
 
+/// Replies shown of one post, and messages on a page of a channel.
+const MOST_REPLIES: usize = if cfg!(test) { 20 } else { 500 };
+const MOST_ON_PAGE: usize = if cfg!(test) { 30 } else { 2000 };
+
+fn sorted(mut ids: Vec<i64>) -> Vec<i64> {
+    ids.sort_unstable();
+    ids
+}
+
 impl Store {
     pub fn create_site_channel(&self, site_id: i64, by: i64, name: &str) -> Result<i64> {
         let name: String = name.trim().trim_start_matches('#').trim().chars().filter(|c| !c.is_control()).take(60).collect();
@@ -70,7 +79,7 @@ impl Store {
         tx.execute("INSERT INTO chat_members (chat_id, user_id, last_read, joined) SELECT ?1, user_id, 0, 0 FROM site_members WHERE site_id = ?2", params![id, site_id])?;
         tx.commit()?;
         drop(db);
-        self.chat_changed();
+        self.chat_changed(id);
         Ok(id)
     }
 
@@ -103,6 +112,16 @@ impl Store {
         Ok(sites)
     }
 
+    /// The site of each channel someone is in: its number and name.
+    pub fn channel_sites(&self, user_id: i64) -> Result<HashMap<i64, (i64, String)>> {
+        let sites = self.db_read().query_all(
+            "SELECT c.chat_id, s.id, s.name FROM chat_members m JOIN site_channels c ON c.chat_id = m.chat_id JOIN sites s ON s.id = c.site_id WHERE m.user_id = ?1",
+            [user_id],
+            |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))),
+        )?;
+        Ok(sites.into_iter().collect())
+    }
+
     /// The site a channel belongs to.
     pub fn channel_site(&self, chat_id: i64) -> Result<Option<i64>> {
         use crate::db::OptionalExtension;
@@ -122,7 +141,7 @@ impl Store {
         settle_channels(&tx, user_id)?;
         tx.commit()?;
         drop(db);
-        self.chat_changed();
+        self.chats_changed_for(user_id);
         Ok(())
     }
 
@@ -174,21 +193,17 @@ impl Store {
             let st = db.prepare(&format!("SELECT {MSG_COLS} FROM {MSG_FROM} WHERE m.chat_id = ?1 AND m.id IN ({list}) ORDER BY m.id"))?;
             st.query_map([chat_id], msg_row)?
         };
-        self.add_extras(chat_id, &mut v)?;
+        self.add_extras(&mut v)?;
         Ok(v)
     }
 
     /// One page of a channel, Teams style: the posts with the newest activity
-    /// (a post or a reply to it) and all their replies. Returns the message
-    /// ids and, when there are more, the cursor for the next page (posts
-    /// whose last activity is older).
+    /// (a post or a reply to it) and their replies, the newest of a very long
+    /// discussion. Returns the message ids and, when there are more, the
+    /// cursor for the next page (posts whose last activity is older).
     pub fn channel_page(&self, chat_id: i64, joined: i64, cursor: i64, posts: usize) -> Result<(Vec<i64>, Option<i64>)> {
         let threads = self.chat_threads(chat_id)?;
-        let ids: Vec<i64> = {
-            let db = self.db_read();
-            let st = db.prepare("SELECT id FROM chat_messages WHERE chat_id = ?1 AND created >= ?2")?;
-            st.query_map(params![chat_id, joined], |r| r.get(0))?
-        };
+        let ids: Vec<i64> = self.db_read().query_all("SELECT id FROM chat_messages WHERE chat_id = ?1 AND created >= ?2 ORDER BY id DESC", params![chat_id, joined], |r| r.get(0))?;
         let post_of = |id: i64| threads.get(&id).copied().unwrap_or(id);
         // A reply whose post is gone (or from before joining) counts as a post.
         let have: std::collections::HashSet<i64> = ids.iter().copied().collect();
@@ -200,13 +215,24 @@ impl Store {
         }
         let mut order: Vec<(i64, i64)> = last.into_iter().filter(|(_, a)| cursor == 0 || *a < cursor).collect();
         order.sort_by_key(|a| std::cmp::Reverse(a.1));
-        let more = order.len() > posts;
-        order.truncate(posts);
-        let next = if more { order.last().map(|(_, a)| *a) } else { None };
-        let page: std::collections::HashSet<i64> = order.iter().map(|(p, _)| *p).collect();
-        let mut out: Vec<i64> = ids.into_iter().filter(|id| page.contains(&root(*id))).collect();
-        out.sort_unstable();
-        Ok((out, next))
+        let mut replies: HashMap<i64, Vec<i64>> = order.iter().take(posts).map(|(post, _)| (*post, Vec::new())).collect();
+        for id in ids {
+            if let Some(of) = replies.get_mut(&root(id))
+                && of.len() < MOST_REPLIES
+                && root(id) != id
+            {
+                of.push(id);
+            }
+        }
+        let (mut out, mut next) = (Vec::new(), None);
+        for (post, active) in &order {
+            // The rest comes with the next page.
+            let Some(of) = replies.remove(post).filter(|_| out.len() < MOST_ON_PAGE) else { return Ok((sorted(out), next)) };
+            out.push(*post);
+            out.extend(of);
+            next = Some(*active);
+        }
+        Ok((sorted(out), None))
     }
 
     /// Remove all channels of a site; returns their ids (for files on disk).
@@ -250,6 +276,23 @@ mod tests {
         // Deleting the site takes its channels along.
         s.delete_site(site).unwrap();
         assert!(s.chat(ch).unwrap().is_none());
+    }
+
+    #[test]
+    fn long_discussions_in_a_channel() {
+        let (s, u) = crate::store::test_store();
+        let site = s.create_site(u.id, "Messe", "").unwrap();
+        let ch = s.create_site_channel(site, u.id, "Allgemein").unwrap();
+        let post = |t: String, to: Option<i64>| s.post_chat(ch, u.id, &t, crate::chat::SendOpts { reply_to: to, ..Default::default() }).unwrap().id;
+        let posts: Vec<i64> = (0..3).map(|i| post(format!("Beitrag {i}"), None)).collect();
+        let replies: Vec<Vec<i64>> = posts.iter().map(|p| (0..25).map(|i| post(format!("Antwort {i}"), Some(*p))).collect()).collect();
+        // The newest replies of a post, and only as many posts as fit.
+        let (page, next) = s.channel_page(ch, 0, 0, 20).unwrap();
+        let shown = |i: usize| [&[posts[i]], &replies[i][5..]].concat();
+        assert_eq!(page, [&[posts[1], posts[2]], &replies[1][5..], &replies[2][5..]].concat());
+        let (page, end) = s.channel_page(ch, 0, next.unwrap(), 20).unwrap();
+        assert_eq!((page, end), (shown(0), None));
+        assert_eq!(s.chat_messages_by_id(ch, &shown(0)).unwrap().iter().filter(|m| m.reply.as_ref().is_some_and(|q| q.id == posts[0])).count(), 20);
     }
 
     #[test]

@@ -201,6 +201,10 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   the same SHA-1 hash can be made, so a signature over one doesn't count:
   not for a message or a PDF, not for a certificate, a revocation list or a
   SAML answer.
+- **The right revocation list.** An issuer with many certificates splits its
+  list and signs every part, and lists come without encryption. So a list
+  counts only for the certificates it says it is about; otherwise somebody on
+  the way could hide a revocation behind another genuine list.
 - **Key files.** `smime.key` and `vapid.key` are made once. If one can't be
   read, the server says so and doesn't write a new one over it, which would
   lose everything sealed with the old one.
@@ -274,6 +278,13 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   hour, and a form takes only so much text and so many files in all, however
   many addresses they come from. So are the lines that refused mail, failed sign-ins and greylisting
   write into logs and tables, so nobody can fill the disk with them.
+- **A disk that fills up.** Mail comes from anybody, and a database without
+  room stops for everybody. So mail is put off while there is still enough
+  left for the database to go on and for somebody to clean up, and files are
+  refused before that.
+- **Large messages.** Opening, answering and forwarding a stored message
+  counts in the same pool as uploads, and so does what a message being
+  written takes with it.
 - **Downloads.** Stored files and folder archives are read from disk while
   they are sent, one piece at a time: a download costs the same little
   memory whether the file has a kilobyte or four gigabytes and however
@@ -281,12 +292,20 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   whole first, six downloads of a 512 MB file held 3 GB.) Handlers that
   must have a whole file in memory (editors, signature check, filing into
   the archive) look at its size first.
-- **Lists people fill.** Lists of a site, plans, notebooks and templates have
-  a limit for their number and for the text in them, and what an overview
-  shows is counted by the database instead of being loaded. Every reference
-  between tables has an index (a test checks it): without one, deleting a list
-  with thousands of entries reads the whole table for each of them, and nobody
-  can write meanwhile.
+- **Lists people fill.** Lists of a site, plans, notebooks, templates and
+  signatures have a limit for their number and for the text in them, and what
+  an overview shows is counted by the database instead of being loaded. Every
+  reference between tables has an index (a test checks it): without one,
+  deleting a list with thousands of entries reads the whole table for each of
+  them, and nobody can write meanwhile.
+- **What a message sets off.** What the server looks up for each message that
+  comes in goes through an index: whether its sender is a contact, or which
+  message a read receipt is about (at most 5,000 are kept for one). Otherwise
+  anybody could make it read whole mailboxes with a few short mails. A search
+  in Files reads the texts of one's own files and libraries only.
+- **Gone for good.** The retention rules, *Empty Trash* and the like go through
+  long lists one item after the other. Each is looked at again in the
+  transaction that deletes it, so what somebody brought back meanwhile stays.
 - **What the server remembers.** Lists that grow with what clients ask for
   have a bound: EWS notification subscriptions (32 per account, forgotten
   after six idle hours), app passwords (the 100 most recently used per
@@ -373,6 +392,11 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   count only from the organizer (or someone acting for them), an answer for
   the person who sent it, and a room goes by who really asks for it, not by
   the organizer the mail names.
+- **Conversations.** Whoever joins sees the messages from then on, or as much
+  of the earlier ones as whoever adds them sees, and nobody can pass on more
+  than that. The same goes for the message an answer quotes and for notices
+  about answers and reactions, which end when somebody leaves. A new message
+  wakes only the apps of those in the conversation, not everybody's.
 - **Links for people without an account.** The Admin Center's rules for
   public links hold for every kind of link, to files, libraries and
   documents. What such a link shows is checked at each request, and when the
@@ -409,6 +433,8 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   worked out from their address, not remembered) and at most 500 times a
   second per address. One person gets a third of the relay ports and all
   guests together two thirds; a port has at most 100 peers in ten minutes.
+  What browsers send each other to set a call up waits in memory: at most
+  4 MB for one person, counted as what it takes there, and for a short time.
 - **Federation.** A call from another server is checked against the key
   its domain publishes, so naming a domain makes this server look it up.
   What was found is kept for an hour, "nothing there" for five minutes

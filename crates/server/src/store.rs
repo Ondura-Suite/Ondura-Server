@@ -118,6 +118,8 @@ CREATE INDEX IF NOT EXISTS items_folder_created ON items(folder_id, created_mods
 CREATE INDEX IF NOT EXISTS items_folder_received ON items(folder_id, received);
 CREATE INDEX IF NOT EXISTS items_uid ON items(user_id, uid);
 CREATE INDEX IF NOT EXISTS items_imap_uid ON items(user_id, imap_uid);
+-- Only the beginning: an index can't hold a line of any length.
+CREATE INDEX IF NOT EXISTS items_message ON items(SUBSTR(message_id, 1, 250));
 CREATE TABLE IF NOT EXISTS tombstones (
     user_id INTEGER NOT NULL,
     folder_id INTEGER NOT NULL,
@@ -126,6 +128,7 @@ CREATE TABLE IF NOT EXISTS tombstones (
     writer TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS tombstones_folder ON tombstones(folder_id, modseq);
+CREATE INDEX IF NOT EXISTS tombstones_user ON tombstones(user_id, modseq);
 CREATE TABLE IF NOT EXISTS devices (
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     device_id TEXT NOT NULL,
@@ -669,7 +672,8 @@ CREATE TABLE IF NOT EXISTS smime_crls (
     fetched INTEGER NOT NULL,
     tried INTEGER NOT NULL,
     error TEXT NOT NULL,
-    used INTEGER NOT NULL
+    used INTEGER NOT NULL,
+    entries INTEGER NOT NULL DEFAULT -1
 );
 CREATE TABLE IF NOT EXISTS notebooks (
     id INTEGER PRIMARY KEY,
@@ -882,6 +886,7 @@ CREATE TABLE IF NOT EXISTS chat_scheduled (
     created INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_scheduled_at ON chat_scheduled (at);
+CREATE INDEX IF NOT EXISTS chat_scheduled_user ON chat_scheduled (user_id);
 CREATE TABLE IF NOT EXISTS call_log (
     id INTEGER PRIMARY KEY,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -945,6 +950,7 @@ CREATE TABLE IF NOT EXISTS chat_messages (
     fwd TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS chat_messages_chat ON chat_messages (chat_id, id);
+CREATE INDEX IF NOT EXISTS chat_messages_deleted ON chat_messages (edited) WHERE deleted = 1;
 CREATE TABLE IF NOT EXISTS chat_saved (
     user_id INTEGER NOT NULL,
     message_id INTEGER NOT NULL,
@@ -952,6 +958,7 @@ CREATE TABLE IF NOT EXISTS chat_saved (
     created INTEGER NOT NULL,
     PRIMARY KEY (user_id, message_id)
 );
+CREATE INDEX IF NOT EXISTS chat_saved_message ON chat_saved (message_id);
 CREATE TABLE IF NOT EXISTS chat_pins (
     chat_id INTEGER NOT NULL,
     message_id INTEGER NOT NULL,
@@ -968,6 +975,7 @@ CREATE TABLE IF NOT EXISTS chat_files (
     size INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS chat_files_message ON chat_files (message_id);
+CREATE INDEX IF NOT EXISTS chat_files_chat ON chat_files (chat_id, message_id);
 CREATE TABLE IF NOT EXISTS chat_reactions (
     message_id INTEGER NOT NULL,
     chat_id INTEGER NOT NULL,
@@ -1262,6 +1270,7 @@ CREATE TABLE IF NOT EXISTS meeting_rooms (
     chat_id INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS meeting_rooms_owner ON meeting_rooms(owner_id);
+CREATE INDEX IF NOT EXISTS meeting_rooms_chat ON meeting_rooms(chat_id);
 CREATE TABLE IF NOT EXISTS drive_text (
     item_id INTEGER PRIMARY KEY,
     updated INTEGER NOT NULL,
@@ -1555,6 +1564,19 @@ CREATE INDEX IF NOT EXISTS scheduled_mail_user ON scheduled_mail(user_id);
 CREATE INDEX IF NOT EXISTS snoozed_mail_user ON snoozed_mail(user_id);
 CREATE INDEX IF NOT EXISTS drive_favorites_item ON drive_favorites(item_id);
 CREATE INDEX IF NOT EXISTS notebooks_site ON notebooks(site_id);
+
+-- Looked up often, or while strangers wait.
+CREATE INDEX IF NOT EXISTS queue_due ON queue(next_attempt, attempts);
+CREATE INDEX IF NOT EXISTS audit_time ON audit(time);
+CREATE INDEX IF NOT EXISTS drive_items_bin ON drive_items(trashed_at) WHERE trashed = 1;
+CREATE INDEX IF NOT EXISTS drive_links_creator ON drive_links(created_by);
+CREATE INDEX IF NOT EXISTS site_list_files_site ON site_list_files(site_id);
+CREATE INDEX IF NOT EXISTS page_templates_owner ON page_templates(owner_id);
+CREATE INDEX IF NOT EXISTS page_templates_notebook ON page_templates(notebook_id);
+CREATE INDEX IF NOT EXISTS booking_pages_owner ON booking_pages(owner_id);
+CREATE INDEX IF NOT EXISTS bookings_owner ON bookings(owner_id, end_at);
+CREATE INDEX IF NOT EXISTS dms_shares_doc ON dms_shares(doc_id);
+CREATE INDEX IF NOT EXISTS collab_comments_parent ON collab_comments(parent_id);
 "#;
 
 pub fn now() -> i64 {
@@ -1588,6 +1610,20 @@ impl<'a, T> Portions<'a, T> {
     /// `load` gets the rows with these keys, in their order.
     pub fn new(rows: Vec<(i64, i64)>, load: impl Fn(&[i64]) -> Result<Vec<T>> + 'a) -> Portions<'a, T> {
         Portions { rest: rows.into_iter(), loaded: Vec::new().into_iter(), load: Box::new(load) }
+    }
+
+    /// Only the first ones, as many as `most` bytes hold, and how much they
+    /// have together.
+    pub fn up_to(mut self, most: i64) -> (Self, i64) {
+        let mut size = 0;
+        let fits = self.rest.as_slice().iter().take_while(|(_, n)| {
+            let fits = size + n <= most;
+            size += if fits { *n } else { 0 };
+            fits
+        });
+        let n = fits.count();
+        self.rest = self.rest.by_ref().take(n).collect::<Vec<_>>().into_iter();
+        (self, size)
     }
 }
 
@@ -1629,6 +1665,10 @@ const MAX_CATEGORIES_EACH: usize = 100;
 /// rules of an account can be together (as with Exchange).
 const MAX_RULE_PARTS: usize = 100;
 const MAX_RULES_SIZE: usize = 256 * 1024;
+
+/// How large a contact, a task, a note or an event can be. They are read as a
+/// whole for every list they are in.
+const MAX_PIM: usize = if cfg!(test) { 1 << 20 } else { 16 << 20 };
 
 /// How long the text of an automatic reply can be. It is sent to everybody
 /// who writes.
@@ -1966,6 +2006,9 @@ impl Item {
         self.data.as_deref().and_then(|d| serde_json::from_str(d).ok())
     }
 }
+
+/// A message with the `Message-ID` `?1`, found through the index `items_message`.
+const SAME_MESSAGE: &str = "SUBSTR(i.message_id, 1, 250) = SUBSTR(?1, 1, 250) AND i.message_id = ?1";
 
 const ITEM_COLUMNS: &str = "id, user_id, folder_id, kind, uid, modseq, created_modseq, received, size, flags, categories, subject, sender, recipients, preview, has_attachments, importance, message_id, message_class, data, in_reply_to, refs, imap_uid";
 
@@ -2341,6 +2384,12 @@ pub struct Store {
     readers: Arc<Readers>,
     notify: broadcast::Sender<Notice>,
     pub(crate) sums: Arc<crate::drive_view::Kept>,
+    /// Where on this machine the database is (see [`Store::room_for`]).
+    disk: Arc<std::sync::OnceLock<std::path::PathBuf>>,
+    /// Answers of revocation lists (see [`Store::smime_crl_says`]).
+    pub(crate) looked: Arc<Mutex<crate::smime::Looked>>,
+    /// Who has news in their conversations.
+    pub(crate) news: Arc<crate::chat::News>,
 }
 
 #[derive(Default)]
@@ -2582,7 +2631,7 @@ impl Store {
             "INSERT INTO meta (key, value) VALUES ('schema_version', '{SCHEMA_VERSION}') ON CONFLICT (key) DO NOTHING"
         ))?;
         let (notify, _) = broadcast::channel(1024);
-        let store = Store { conn: Arc::new(Mutex::new(db)), readers: Arc::default(), notify, sums: Arc::default() };
+        let store = Store { conn: Arc::new(Mutex::new(db)), readers: Arc::default(), notify, sums: Arc::default(), disk: Arc::default(), looked: Arc::default(), news: Arc::default() };
         // App passwords on their way to an app were kept readable here up to
         // 1.1.100; now they are only in memory (see `login_flows`).
         store.db().execute_batch("DROP TABLE IF EXISTS login_flows")?;
@@ -2641,6 +2690,18 @@ impl Store {
         self.notify.receiver_count()
     }
 
+    /// Says in which directory the database keeps its files.
+    pub fn is_in(&self, dir: std::path::PathBuf) {
+        let _ = self.disk.set(dir);
+    }
+
+    /// Refuses mail there is no room for. On a full disk the database can't
+    /// write a thing, PostgreSQL even stops, and then nobody gets in to
+    /// delete something.
+    pub fn room_for(&self, size: usize) -> Result<()> {
+        self.disk.get().map_or(Ok(()), |dir| Ok(crate::filestore::room_for_mail(dir, size as u64)?))
+    }
+
     pub(crate) fn notify(&self, user_id: i64, folder_id: i64) {
         let _ = self.notify.send(Notice { user_id, folder_id });
     }
@@ -2672,6 +2733,8 @@ impl Store {
 
 
     pub fn audit(&self, actor: &str, action: &str, detail: &str) {
+        // (Names that people choose are in it, and some have no limit.)
+        let detail: String = detail.chars().take(2000).collect();
         let _ = self.db().execute("INSERT INTO audit (time, actor, action, detail) VALUES (?1, ?2, ?3, ?4)", params![now(), actor, action, detail]);
     }
 
@@ -3023,7 +3086,7 @@ impl Store {
     /// A user's avatar: content type, image bytes and the time it was set.
     pub fn avatar(&self, user_id: i64) -> Result<Option<(String, Vec<u8>, i64)>> {
         self
-            .db()
+            .db_read()
             .query_row("SELECT content_type, data, updated FROM avatars WHERE user_id = ?1", [user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
             .optional()
     }
@@ -3543,7 +3606,7 @@ impl Store {
     pub fn can_send_as(&self, user: i64, owner: i64) -> bool {
         user == owner
             || self
-                .db()
+                .db_read()
                 .query_row("SELECT 1 FROM permissions WHERE owner_id = ?1 AND grantee_id = ?2 AND send_as = 1", params![owner, user], |_| Ok(()))
                 .optional()
                 .ok()
@@ -3562,7 +3625,7 @@ impl Store {
 
     pub fn folder(&self, id: i64) -> Result<Option<Folder>> {
         self
-            .db()
+            .db_read()
             .query_row(&format!("SELECT {FOLDER_COLUMNS} FROM folders WHERE id = ?1 AND deleted = 0"), [id], folder_from_row)
             .optional()
     }
@@ -3570,7 +3633,7 @@ impl Store {
     pub fn folder_by_role(&self, user_id: i64, role: &str) -> Result<Option<Folder>> {
         let role = if role == "root" { "msgfolderroot" } else { role };
         self
-            .db()
+            .db_read()
             .query_row(&format!("SELECT {FOLDER_COLUMNS} FROM folders WHERE user_id = ?1 AND role = ?2 AND deleted = 0"), params![user_id, role], folder_from_row)
             .optional()
     }
@@ -3766,6 +3829,7 @@ impl Store {
     // -------------------------------------------------------------- items
 
     pub fn insert_mail(&self, m: NewMail<'_>) -> Result<i64> {
+        self.room_for(m.mime.len())?;
         let meta = mime::parse_meta(m.mime).for_lists();
         let recipients = Recipients { to: meta.to.clone(), cc: meta.cc.clone(), bcc: meta.bcc.clone(), reply_to: meta.reply_to.clone() };
         let id = {
@@ -3809,6 +3873,7 @@ impl Store {
 
     /// Insert a calendar/contact/task/note item.
     pub fn insert_pim(&self, user_id: i64, folder_id: i64, kind: ItemKind, data: &str, uid: Option<&str>, writer: &str) -> Result<i64> {
+        self.room_for(data.len())?;
         let new = Pim::of(kind, data, uid, writer);
         let id = {
             let mut db = self.db();
@@ -3822,6 +3887,7 @@ impl Store {
     }
 
     pub fn update_pim(&self, id: i64, data: &str, writer: &str) -> Result<()> {
+        self.room_for(data.len())?;
         let item = self.item(id)?.ok_or_else(|| anyhow!("item not found"))?;
         let new = Pim::of(item.kind, data, None, writer);
         {
@@ -3956,13 +4022,18 @@ impl Store {
         if target.user_id != item.user_id {
             bail!("cannot move items between mailboxes");
         }
-        {
+        let from = {
             let mut db = self.db();
             let tx = db.transaction()?;
+            // Where it is by now: another program may just have moved it.
+            let from = tx.query_opt("SELECT folder_id FROM items WHERE id = ?1", [id], |r| r.get::<_, i64>(0))?.ok_or_else(|| anyhow!("item not found"))?;
+            if from == target_folder {
+                return Ok(());
+            }
             let modseq = Self::next_modseq(&tx, item.user_id)?;
             tx.execute(
                 "INSERT INTO tombstones (user_id, folder_id, item_id, modseq, writer) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![item.user_id, item.folder_id, id, modseq, writer],
+                params![item.user_id, from, id, modseq, writer],
             )?;
             tx.execute(
                 "UPDATE items SET folder_id = ?1, modseq = ?2, created_modseq = ?2, writer = ?3 WHERE id = ?4",
@@ -3974,11 +4045,12 @@ impl Store {
                 Self::number_for_imap(&tx, item.user_id, id)?;
             }
             tx.commit()?;
-        }
-        self.notify(item.user_id, item.folder_id);
+            from
+        };
+        self.notify(item.user_id, from);
         self.notify(item.user_id, target_folder);
         if item.kind == ItemKind::Mail {
-            self.learn_moved(id, item.folder_id, &target, writer);
+            self.learn_moved(id, from, &target, writer);
         }
         Ok(())
     }
@@ -3999,21 +4071,36 @@ impl Store {
     }
 
     pub fn delete_item(&self, id: i64, writer: &str) -> Result<()> {
-        let Some(item) = self.item(id)? else { return Ok(()) };
-        {
+        self.delete_item_if(id, writer, |_| true).map(|_| ())
+    }
+
+    /// Delete an item for good as long as it is still in this folder. Going
+    /// through a long list takes time, and somebody may have taken it out of
+    /// there meanwhile.
+    pub fn delete_item_in(&self, id: i64, folder: i64, writer: &str) -> Result<bool> {
+        self.delete_item_if(id, writer, |f| f == folder)
+    }
+
+    fn delete_item_if(&self, id: i64, writer: &str, goes: impl Fn(i64) -> bool) -> Result<bool> {
+        let (user, folder) = {
             let mut db = self.db();
             let tx = db.transaction()?;
-            let modseq = Self::next_modseq(&tx, item.user_id)?;
+            let Some((user, folder)) = tx.query_opt("SELECT user_id, folder_id FROM items WHERE id = ?1", [id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? else { return Ok(false) };
+            if !goes(folder) {
+                return Ok(false);
+            }
+            let modseq = Self::next_modseq(&tx, user)?;
             tx.execute(
                 "INSERT INTO tombstones (user_id, folder_id, item_id, modseq, writer) VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![item.user_id, item.folder_id, id, modseq, writer],
+                params![user, folder, id, modseq, writer],
             )?;
             tx.execute(&crate::compliance::hold_copy("i.id"), params![id, now(), writer])?;
             tx.execute("DELETE FROM items WHERE id = ?1", [id])?;
             tx.commit()?;
-        }
-        self.notify(item.user_id, item.folder_id);
-        Ok(())
+            (user, folder)
+        };
+        self.notify(user, folder);
+        Ok(true)
     }
 
     pub fn item(&self, id: i64) -> Result<Option<Item>> {
@@ -4104,14 +4191,22 @@ impl Store {
         Ok(self.items_by_number(rows))
     }
 
-    /// The contacts, tasks, notes or events of a folder, newest first.
-    pub fn items_of_kind(&self, folder_id: i64, kind: ItemKind, limit: i64) -> Result<Portions<'_, Item>> {
+    /// The contacts, tasks, notes or events of some folders, newest first.
+    pub fn items_of_kind(&self, folders: &[i64], kind: ItemKind, limit: i64) -> Result<Portions<'_, Item>> {
+        if folders.is_empty() {
+            return Ok(self.items_by_number(Vec::new()));
+        }
         let rows = self.db_read().query_all(
-            "SELECT id, COALESCE(octet_length(data), 0) FROM items WHERE folder_id = ?1 AND kind = ?2 ORDER BY received DESC, id DESC LIMIT ?3",
-            params![folder_id, kind.as_str(), limit],
+            &format!("SELECT id, COALESCE(octet_length(data), 0) FROM items WHERE folder_id IN ({}) AND kind = ?1 ORDER BY received DESC, id DESC LIMIT ?2", sql_list(folders)),
+            params![kind.as_str(), limit],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         Ok(self.items_by_number(rows))
+    }
+
+    /// The folders of a mailbox that hold its contacts.
+    pub fn contact_folders(&self, user_id: i64) -> Result<Vec<i64>> {
+        Ok(self.folders(user_id)?.into_iter().filter(|f| f.class == model::FolderClass::Contacts).map(|f| f.id).collect())
     }
 
     /// All contacts, tasks, notes or events in these folders, in the order they
@@ -4150,9 +4245,15 @@ impl Store {
     /// Mail items with this `Message-ID` in every mailbox (for recall).
     pub fn mail_by_message_id(&self, message_id: &str) -> Result<Vec<Item>> {
         let db = self.db_read();
-        let st = db.prepare(&format!("SELECT {} FROM items i WHERE i.kind = 'mail' AND i.message_id = ?1 ORDER BY i.user_id, i.id", list_columns()))?;
+        let st = db.prepare(&format!("SELECT {} FROM items i WHERE i.kind = 'mail' AND {SAME_MESSAGE} ORDER BY i.user_id, i.id", list_columns()))?;
         let rows = st.query_map([message_id], item_from_row)?;
         Ok(rows)
+    }
+
+    /// Whether this mailbox has a message with this `Message-ID`.
+    pub fn has_message(&self, user_id: i64, message_id: &str) -> Result<bool> {
+        let found: Option<i64> = self.db_read().query_opt(&format!("SELECT i.id FROM items i WHERE {SAME_MESSAGE} AND i.user_id = ?2 AND i.kind = 'mail' LIMIT 1"), params![message_id, user_id], |r| r.get(0))?;
+        Ok(found.is_some())
     }
 
     pub fn items_by_uid(&self, user_id: i64, uid: &str) -> Result<Vec<Item>> {
@@ -4171,11 +4272,16 @@ impl Store {
         if address.len() > 320 || !address.split_once('@').is_some_and(|(l, d)| !l.is_empty() && !d.is_empty()) {
             return Ok(false);
         }
-        let folders: Vec<i64> = self.folders(user_id)?.into_iter().filter(|f| f.class == model::FolderClass::Contacts).map(|f| f.id).collect();
+        // Asked for each message that comes in: only these folders are read,
+        // not the whole mailbox.
+        let folders = self.contact_folders(user_id)?;
+        if folders.is_empty() {
+            return Ok(false);
+        }
         let found = self.db_read().query_all(
-            "SELECT folder_id, data FROM items WHERE user_id = ?1 AND kind = 'contact' AND data LIKE ?2 ESCAPE '\\'",
-            params![user_id, format!("%{}%", crate::db::like_literal(address))],
-            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)),
+            &format!("SELECT data FROM items WHERE folder_id IN ({}) AND kind = 'contact' AND data LIKE ?1 ESCAPE '\\'", sql_list(&folders)),
+            [format!("%{}%", crate::db::like_literal(address))],
+            |r| r.get::<_, Option<String>>(0),
         )?;
         // Programs also keep them as `"Max" <max@example.com>`.
         let bare = |e: &str| match (e.rfind('<'), e.rfind('>')) {
@@ -4185,8 +4291,7 @@ impl Store {
         let address = address.to_lowercase();
         Ok(found
             .into_iter()
-            .filter(|(folder, _)| folders.contains(folder))
-            .filter_map(|(_, data)| serde_json::from_str::<model::Contact>(&data?).ok())
+            .filter_map(|data| serde_json::from_str::<model::Contact>(&data?).ok())
             .any(|c| c.emails.iter().any(|e| bare(e) == address)))
     }
 
@@ -4505,6 +4610,7 @@ impl Store {
     // -------------------------------------------------------------- queue
 
     pub fn enqueue(&self, sender: &str, recipients: &[String], raw: &[u8]) -> Result<i64> {
+        self.room_for(raw.len())?;
         let db = self.db();
         let id: i64 = db.query_row(
             "INSERT INTO queue (sender, recipients, mime, next_attempt, created) VALUES (?1, ?2, ?3, ?4, ?4) RETURNING id",
@@ -4601,7 +4707,7 @@ impl Store {
 
     pub fn dkim(&self, domain: &str) -> Result<Option<DkimKey>> {
         self
-            .db()
+            .db_read()
             .query_row("SELECT domain, selector, private_key, public_key FROM dkim WHERE domain = ?1", [domain.to_ascii_lowercase()], |r| {
                 Ok(DkimKey { domain: r.get(0)?, selector: r.get(1)?, private_key: r.get(2)?, public_key: r.get(3)? })
             })
@@ -4816,8 +4922,16 @@ impl<'a> Pim<'a> {
         Pim { kind, data, uid, writer, subject, range }
     }
 
+    fn fits(&self) -> Result<()> {
+        if self.data.len() > MAX_PIM {
+            bail!(Refused("This is too large to be stored."));
+        }
+        Ok(())
+    }
+
     /// Adds it to a folder, as part of `tx`: its id and the change's number.
     pub(crate) fn add(&self, tx: &crate::db::Tx, user_id: i64, folder_id: i64) -> Result<(i64, i64)> {
+        self.fits()?;
         let modseq = Store::next_modseq(tx, user_id)?;
         let id = tx.query_row(
             "INSERT INTO items (user_id, folder_id, kind, uid, modseq, created_modseq, writer, received, size, subject, data, range_start, range_end, flags)
@@ -4830,6 +4944,7 @@ impl<'a> Pim<'a> {
 
     /// Writes it over an item there is, as part of `tx`: the change's number.
     pub(crate) fn write_over(&self, tx: &crate::db::Tx, user_id: i64, id: i64) -> Result<i64> {
+        self.fits()?;
         let modseq = Store::next_modseq(tx, user_id)?;
         tx.execute(
             "UPDATE items SET data = ?1, subject = ?2, range_start = ?3, range_end = ?4, modseq = ?5, writer = ?6, size = ?7 WHERE id = ?8",
@@ -5216,7 +5331,7 @@ fn postgres_backend_smoke() {
     assert_eq!(s.smime_ocsp_list().unwrap()[0].next_update, 1000 + 86_400);
     assert!(s.smime_crls_due(now()).unwrap().is_empty());
     s.smime_crl_failed(&crl_url, "timeout").unwrap();
-    assert_eq!(s.smime_crl_list().unwrap()[0].entries, 1);
+    assert_eq!(s.smime_crl_list().unwrap()[0].entries, Some(1));
     let other = s.create_user("anna@example.com", "Anna", "secret", "user").unwrap();
     let book = s.create_notebook(u.id, "PG notebook", 0).unwrap();
     s.set_notebook_member(book, other.id, true).unwrap();
@@ -5433,6 +5548,34 @@ mod tests {
             missing.extend(points.into_iter().filter(|c| !first.contains(c)).map(|c| format!("{table}.{c}")));
         }
         assert!(missing.is_empty(), "no index for {missing:?}");
+    }
+
+    #[test]
+    fn a_message_is_found_through_an_index() {
+        let s = Store::open(Path::new(":memory:")).unwrap();
+        let plan = |sql: &str| s.db().query_all(&format!("EXPLAIN QUERY PLAN {sql}"), params!["<x@example.com>"], |r| r.get::<_, String>(3)).unwrap().join("; ");
+        let of = plan(&format!("SELECT i.id FROM items i WHERE i.kind = 'mail' AND {SAME_MESSAGE} ORDER BY i.user_id, i.id"));
+        assert!(of.contains("items_message") && !of.contains("SCAN"), "{of}");
+    }
+
+    #[test]
+    fn only_as_many_as_fit() {
+        let (s, u) = test_store();
+        let folder = s.folder_by_role(u.id, "notes").unwrap().unwrap().id;
+        let note = |n: usize| serde_json::to_string(&model::Note { body: "x".repeat(n), ..Default::default() }).unwrap();
+        let ids: Vec<i64> = (0..3).map(|_| s.insert_pim(u.id, folder, ItemKind::Note, &note(1_000), None, "test").unwrap()).collect();
+        let size = note(1_000).len() as i64;
+        for (most, n) in [(0, 0), (size - 1, 0), (size, 1), (3 * size - 1, 2), (3 * size, 3), (i64::MAX, 3)] {
+            let (items, told) = s.items_of_kind(&[folder], ItemKind::Note, 10).unwrap().up_to(most);
+            assert_eq!(told, n as i64 * size);
+            assert_eq!(items.map(|i| i.unwrap().id).collect::<Vec<_>>(), ids.iter().rev().take(n).copied().collect::<Vec<_>>());
+        }
+        assert_eq!(s.items_of_kind(&[], ItemKind::Note, 10).unwrap().count(), 0);
+        // One of any size would be read for every list.
+        let e = s.insert_pim(u.id, folder, ItemKind::Note, &note(MAX_PIM), None, "test").unwrap_err();
+        assert!(e.is::<Refused>());
+        assert!(s.update_pim(ids[0], &note(MAX_PIM), "test").unwrap_err().is::<Refused>());
+        assert_eq!(s.item(ids[0]).unwrap().unwrap().note().unwrap().body.len(), 1_000);
     }
 
     #[test]

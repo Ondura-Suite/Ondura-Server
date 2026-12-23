@@ -155,7 +155,7 @@ impl Store {
 
     /// How many messages were learned as spam and as wanted mail.
     pub fn bayes_counts(&self) -> Result<(i64, i64)> {
-        let db = self.db();
+        let db = self.db_read();
         let get = |k: &str| -> Result<i64> { Ok(db.query_opt("SELECT value FROM meta WHERE key = ?1", params![k], |r| r.get::<_, String>(0))?.and_then(|v| v.parse().ok()).unwrap_or(0)) };
         Ok((get("bayes_spam")?, get("bayes_ham")?))
     }
@@ -223,7 +223,7 @@ impl Store {
             return Ok(None);
         }
         let tokens = tokens(raw);
-        let db = self.db();
+        let db = self.db_read();
         let mut probs: Vec<f64> = Vec::new();
         for chunk in tokens.chunks(200) {
             let list = (1..=chunk.len()).map(|i| format!("?{i}")).collect::<Vec<_>>().join(", ");

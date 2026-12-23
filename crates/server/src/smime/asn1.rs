@@ -31,9 +31,6 @@ const MAX_DEPTH: usize = 40;
 const MAX_ELEMENTS: usize = 50_000;
 const BYTES_PER_ELEMENT: usize = 64;
 
-/// The same for revocation lists, which hold little else than small ones.
-const MAX_LIST_ELEMENTS: usize = 3_000_000;
-
 /// One decoded element.
 #[derive(Debug, Clone)]
 pub struct Node<'a> {
@@ -157,14 +154,71 @@ pub fn parse(data: &[u8]) -> Result<Node<'_>> {
     parse_up_to(data, MAX_ELEMENTS + data.len() / BYTES_PER_ELEMENT)
 }
 
-/// [`parse`] for a revocation list.
-pub fn parse_list(data: &[u8]) -> Result<Node<'_>> {
-    parse_up_to(data, MAX_LIST_ELEMENTS)
-}
-
 fn parse_up_to(data: &[u8], mut elements: usize) -> Result<Node<'_>> {
     let (node, _) = parse_at(data, 0, &mut elements)?;
     Ok(node)
+}
+
+/// The elements that follow each other in `data`, one at a time and none
+/// taken apart (`content` is there for constructed ones as well). For
+/// revocation lists: as a tree their entries, hundreds of thousands, would
+/// take fifteen times their size.
+pub fn flat(data: &[u8]) -> Flat<'_> {
+    Flat(data)
+}
+
+pub struct Flat<'a>(&'a [u8]);
+
+impl<'a> Flat<'a> {
+    /// The next one, which has to be there.
+    pub fn need(&mut self) -> Result<Node<'a>> {
+        self.next().unwrap_or_else(|| bail!("malformed structure: it ends too early"))
+    }
+
+    /// How many bytes are still to come.
+    pub fn left(&self) -> usize {
+        self.0.len()
+    }
+}
+
+impl<'a> Iterator for Flat<'a> {
+    type Item = Result<Node<'a>>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let data = std::mem::take(&mut self.0);
+        if data.is_empty() {
+            return None;
+        }
+        Some(header(data).and_then(|(tag, len, hdr)| {
+            let len = len.ok_or_else(|| anyhow::anyhow!("an element without a length"))?;
+            let end = hdr.checked_add(len).filter(|e| *e <= data.len()).ok_or_else(|| anyhow::anyhow!("truncated element"))?;
+            self.0 = &data[end..];
+            Ok(Node { tag, raw: &data[..end], content: &data[hdr..end], children: Vec::new() })
+        }))
+    }
+}
+
+/// The identifier of the element `data` begins with, the length of its
+/// content (none when an end mark follows it) and how many bytes both take.
+fn header(data: &[u8]) -> Result<(u8, Option<usize>, usize)> {
+    if data.len() < 2 {
+        bail!("truncated element");
+    }
+    let tag = data[0];
+    if tag & 0x1f == 0x1f {
+        bail!("high tag numbers are not supported");
+    }
+    Ok(match data[1] {
+        0x80 => (tag, None, 2),
+        l if l < 0x80 => (tag, Some(l as usize), 2),
+        l => {
+            let n = (l & 0x7f) as usize;
+            if n > 4 || data.len() < 2 + n {
+                bail!("bad length");
+            }
+            (tag, Some(data[2..2 + n].iter().fold(0usize, |a, b| (a << 8) | *b as usize)), 2 + n)
+        }
+    })
 }
 
 /// `left`: how many more elements may be read.
@@ -173,24 +227,7 @@ fn parse_at<'a>(data: &'a [u8], depth: usize, left: &mut usize) -> Result<(Node<
         bail!("structure nested too deeply");
     }
     *left = left.checked_sub(1).ok_or_else(|| anyhow::anyhow!("too many elements"))?;
-    if data.len() < 2 {
-        bail!("truncated element");
-    }
-    let tag = data[0];
-    if tag & 0x1f == 0x1f {
-        bail!("high tag numbers are not supported");
-    }
-    let (len, hdr) = match data[1] {
-        0x80 => (None, 2),
-        l if l < 0x80 => (Some(l as usize), 2),
-        l => {
-            let n = (l & 0x7f) as usize;
-            if n > 4 || data.len() < 2 + n {
-                bail!("bad length");
-            }
-            (Some(data[2..2 + n].iter().fold(0usize, |a, b| (a << 8) | *b as usize)), 2 + n)
-        }
-    };
+    let (tag, len, hdr) = header(data)?;
     let constructed = tag & 0x20 != 0;
     match len {
         Some(len) => {

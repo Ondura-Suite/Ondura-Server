@@ -251,7 +251,7 @@ pub fn from_notes(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let theirs = |i: &crate::store::Item| i.note().filter(|n| n.notebook == b.notebook.trim() && !b.notebook.trim().is_empty());
     let notes: Vec<i64> = app
         .store
-        .items_of_kind(folder.id, ItemKind::Note, 5000)
+        .items_of_kind(&[folder.id], ItemKind::Note, 5000)
         .map_err(internal)?
         .filter_map(|i| i.map(|i| theirs(&i).map(|_| i.id)).transpose())
         .collect::<anyhow::Result<_>>()

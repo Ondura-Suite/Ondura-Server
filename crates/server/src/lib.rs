@@ -356,10 +356,18 @@ enum QueueCmd {
 
 fn open_store(cfg: &Config) -> Result<Store> {
     use crate::config::DbBackend;
-    match cfg.database.backend {
-        DbBackend::Sqlite => Store::open(&cfg.sqlite_path()),
-        DbBackend::Postgres => connect_postgres_with_retry(&cfg.database.url),
+    let (store, dir) = match cfg.database.backend {
+        DbBackend::Sqlite => {
+            let file = cfg.sqlite_path();
+            (Store::open(&file)?, file.parent().map(Into::into))
+        }
+        // On another machine, or somewhere else on this one, it isn't there.
+        DbBackend::Postgres => (connect_postgres_with_retry(&cfg.database.url)?, Some(PathBuf::from("/var/lib/postgresql"))),
+    };
+    if let Some(dir) = dir {
+        store.is_in(dir);
     }
+    Ok(store)
 }
 
 /// Connect to PostgreSQL, retrying for a while if it is not ready yet. On boot
@@ -1009,25 +1017,21 @@ pub(crate) async fn jobs_loop(feeds: Arc<App>) -> Result<()> {
         services::apart("refreshing subscribed calendars", async move { webmail::calendar_api::refresh_subscriptions(&app).await }).await;
         let app = feeds.clone();
         services::apart("refreshing revocation lists", async move { smime::refresh_crls(&app.store).await }).await;
-        let _ = feeds.store.purge_audit(feeds.audit_retention_days());
+        if let Err(e) = crate::blocking(|| feeds.store.purge_audit(feeds.audit_retention_days())) {
+            tracing::warn!("clean-up of the audit log failed: {e:#}");
+        }
     }
 }
 
-/// Scheduled sending, snoozed mail, Web Push and copies for mail apps
-/// (service `scheduler`).
+/// Scheduled sending and snoozed mail (service `scheduler`).
 pub(crate) async fn scheduler_loop(later: Arc<App>) -> Result<()> {
     // Messages scheduled with "send later", and snoozed messages coming back.
     let mut tick = every(30);
-    // Web Push: notices and reminders since the previous run.
-    let mut pushed_until = store::now();
     loop {
         tick.tick().await;
         webmail::mail_api::send_due(&later).await;
         webmail::mail_api::wake_snoozed(&later);
         webmail::chat_api::send_scheduled(&later);
-        let until = store::now();
-        webpush::run(&later, pushed_until, until).await;
-        pushed_until = until;
     }
 }
 

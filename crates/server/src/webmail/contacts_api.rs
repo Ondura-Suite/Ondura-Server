@@ -34,14 +34,13 @@ fn contact_json(id: i64, folder: i64, c: &Contact) -> Value {
 
 /// GET /contacts
 pub fn list(app: &Shared, user: &User) -> ApiResult {
-    let folders = app.store.folders(user.id).map_err(internal)?;
+    let folders = app.store.contact_folders(user.id).map_err(internal)?;
+    let (items, _room) = super::pim_api::newest(app, &folders, ItemKind::Contact).map_err(internal)?;
     let mut out = Vec::new();
-    for f in folders.iter().filter(|f| matches!(f.class, crate::model::FolderClass::Contacts)) {
-        for item in app.store.items_of_kind(f.id, ItemKind::Contact, 5000).map_err(internal)? {
-            let item = item.map_err(internal)?;
-            if let Some(c) = item.contact() {
-                out.push(contact_json(item.id, f.id, &c));
-            }
+    for item in items {
+        let item = item.map_err(internal)?;
+        if let Some(c) = item.contact() {
+            out.push(contact_json(item.id, item.folder_id, &c));
         }
     }
     out.sort_by(|a, b| a["displayName"].as_str().unwrap_or("").to_lowercase().cmp(&b["displayName"].as_str().unwrap_or("").to_lowercase()));
@@ -92,17 +91,21 @@ pub fn delete(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 pub fn export(app: &Shared, user: &User) -> axum::response::Response {
     use axum::http::{header, StatusCode};
     use axum::response::IntoResponse;
-    let Ok(folders) = app.store.folders(user.id) else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
-    let mut out = String::new();
-    for f in folders.iter().filter(|f| matches!(f.class, crate::model::FolderClass::Contacts)) {
-        let Ok(items) = app.store.items_of_kind(f.id, ItemKind::Contact, 5000) else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
+    let cards = || -> anyhow::Result<String> {
+        let (items, _room) = super::pim_api::newest(app, &app.store.contact_folders(user.id)?, ItemKind::Contact)?;
+        let mut out = String::new();
         for item in items {
-            let Ok(item) = item else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
+            let item = item?;
             if let Some(c) = item.contact() {
                 out.push_str(&crate::contacts::to_vcard(&c, item.uid.as_deref()));
             }
         }
-    }
+        Ok(out)
+    };
+    let out = match cards() {
+        Ok(out) => out,
+        Err(e) => return internal(e).into_response(),
+    };
     (
         StatusCode::OK,
         [(header::CONTENT_TYPE, "text/vcard; charset=utf-8"), (header::CONTENT_DISPOSITION, "attachment; filename=\"contacts.vcf\"")],
@@ -130,7 +133,7 @@ pub fn import(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let folder = app.store.folder_by_role(user.id, "contacts").map_err(internal)?.ok_or_else(not_found)?;
     let mut emails: HashSet<String> = HashSet::new();
     let mut names: HashSet<String> = HashSet::new();
-    for item in app.store.items_of_kind(folder.id, ItemKind::Contact, 5000).map_err(internal)? {
+    for item in app.store.items_of_kind(&[folder.id], ItemKind::Contact, 20_000).map_err(internal)? {
         if let Some(c) = item.map_err(internal)?.contact() {
             emails.extend(c.emails.iter().map(|e| e.to_ascii_lowercase()));
             names.insert(c.effective_name().to_lowercase());

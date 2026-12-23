@@ -631,7 +631,7 @@ impl Store {
     /// unless it has expired.
     pub fn library_by_link(&self, token: &str) -> Result<Option<(i64, String, bool, i64)>> {
         let row: Option<(i64, String, bool, i64, Option<i64>)> = self
-            .db()
+            .db_read()
             .query_row(
                 "SELECT l.drive_id, d.name, l.can_write, l.created_by, l.expires FROM library_links l JOIN drives d ON d.id = l.drive_id WHERE l.token = ?1",
                 [token],

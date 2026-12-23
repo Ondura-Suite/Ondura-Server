@@ -163,11 +163,8 @@ pub(crate) fn contents(app: &Shared, it: &Item) -> Result<Vec<u8>, (StatusCode, 
 
 /// Why a file wasn't stored.
 pub(crate) fn not_stored(e: anyhow::Error) -> (StatusCode, String) {
-    if crate::filestore::is_full(&e) {
-        return (StatusCode::INSUFFICIENT_STORAGE, "There is no room left for this on the server.".into());
-    }
-    if let Some(why) = super::for_people(&e) {
-        return bad(why);
+    if super::for_people(&e).is_some() || crate::filestore::is_full(&e) {
+        return super::internal(e);
     }
     tracing::warn!("a file wasn't stored: {e:#}");
     (StatusCode::INTERNAL_SERVER_ERROR, "The file could not be stored.".into())
@@ -719,9 +716,10 @@ pub(crate) fn delete_for_good(app: &Shared, user: &User, item: i64) -> Result<()
     erase(app, &it)
 }
 
-/// Removes an item with everything in it, and their contents.
+/// Removes an item in the recycle bin with everything in it, and their
+/// contents. One that somebody just brought back stays.
 fn erase(app: &Shared, it: &Item) -> Result<(), (StatusCode, String)> {
-    for id in app.store.delete_drive_item(it.id).map_err(internal)? {
+    for id in app.store.delete_from_bin(it.id).map_err(internal)?.unwrap_or_default() {
         purge_item_disk(app, it.drive_id, id);
     }
     Ok(())

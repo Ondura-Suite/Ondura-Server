@@ -42,6 +42,13 @@ const KNOCK_AGAIN: i64 = 20;
 const FORGET_GUEST: i64 = 3_600;
 /// Largest connection message passed on.
 pub const MAX_SIGNAL: usize = 64 * 1024;
+/// What the waiting messages of one person may take in memory. When it is
+/// more, the oldest go.
+const MAX_KEPT: usize = 4 << 20;
+/// Most calls one person has running (each in a conversation of its own).
+const MAX_CALLS: usize = 20;
+/// Most entries of an attendance report.
+const MAX_ATTENDANCE: usize = 5_000;
 /// Most breakout rooms of one call.
 pub const MAX_ROOMS: usize = 20;
 
@@ -85,6 +92,20 @@ pub struct Signal {
     pub data: Value,
     #[serde(skip)]
     at: i64,
+    /// What it takes in memory.
+    #[serde(skip)]
+    size: usize,
+}
+
+/// About what a value in JSON takes in memory. Small ones take many times
+/// their text.
+pub fn weight(v: &Value) -> usize {
+    32 + match v {
+        Value::String(s) => s.len(),
+        Value::Array(list) => list.iter().map(weight).sum(),
+        Value::Object(o) => 600 + o.iter().map(|(k, v)| 32 + k.len() + weight(v)).sum::<usize>(),
+        _ => 0,
+    }
 }
 
 /// What ending someone's part in a call left behind.
@@ -141,13 +162,17 @@ struct State {
     rung: HashMap<(i64, i64), i64>,
     /// Seconds a call rings before it stops (0: [`RING_SECONDS`]).
     ring_for: i64,
+    /// When [`State::prune`] last ran.
+    pruned: i64,
 }
 
 impl State {
     fn came(&mut self, call: i64, user: i64, now: i64) {
         let e = self.attendance.entry(call).or_default();
         e.0 = now;
-        e.1.push(Attend { user, joined: now, left: 0 });
+        if e.1.len() < MAX_ATTENDANCE {
+            e.1.push(Attend { user, joined: now, left: 0 });
+        }
     }
 
     fn went(&mut self, call: i64, user: i64, now: i64) {
@@ -162,9 +187,11 @@ impl State {
     fn send(&mut self, to: i64, call: &Call, from: i64, kind: &str, data: Value, now: i64) {
         self.seq += 1;
         let q = self.inbox.entry(to).or_default();
-        q.push_back(Signal { seq: self.seq, call: call.id, chat: call.chat, from, kind: kind.into(), data, at: now });
-        while q.len() > MAX_WAITING || q.front().is_some_and(|s| s.at < now - KEEP_SIGNAL) {
-            q.pop_front();
+        let size = 200 + weight(&data);
+        q.push_back(Signal { seq: self.seq, call: call.id, chat: call.chat, from, kind: kind.into(), data, at: now, size });
+        let mut kept: usize = q.iter().map(|s| s.size).sum();
+        while q.len() > 1 && (q.len() > MAX_WAITING || kept > MAX_KEPT || q[0].at < now - KEEP_SIGNAL) {
+            kept -= q.pop_front().map_or(0, |s| s.size);
         }
     }
 
@@ -295,24 +322,33 @@ impl State {
         out
     }
 
-    /// Take out whoever stopped asking for news.
+    /// Guests who stopped asking for news, and what was kept for them.
+    fn forget_guests(&mut self, now: i64) {
+        let Self { guests, seen, inbox, lobby, .. } = self;
+        for list in lobby.values_mut() {
+            list.retain(|g| seen.get(g).is_some_and(|t| *t >= now - GONE_AFTER));
+        }
+        lobby.retain(|_, l| !l.is_empty());
+        guests.retain(|g, _| seen.get(g).is_some_and(|t| *t >= now - FORGET_GUEST));
+        seen.retain(|u, _| *u > 0 || guests.contains_key(u));
+        inbox.retain(|u, _| *u > 0 || guests.contains_key(u));
+    }
+
+    /// Take out whoever stopped asking for news. Once a second is enough:
+    /// everybody waiting looks whenever there is news for anybody.
     fn prune(&mut self, now: i64) -> Vec<(Call, Left)> {
+        if self.pruned == now {
+            return Vec::new();
+        }
+        self.pruned = now;
+        self.forget_guests(now);
+        self.inbox.retain(|_, q| q.back().is_some_and(|s| s.at >= now - KEEP_SIGNAL));
         let live: std::collections::HashSet<i64> = self.calls.keys().copied().collect();
         self.attendance.retain(|id, (at, _)| live.contains(id) || *at >= now - KEEP_ATTENDANCE);
         let due: Vec<i64> = self.calls.values().filter(|c| c.rooms_until > 0 && c.rooms_until <= now).map(|c| c.id).collect();
         for main in due {
             self.close_rooms(main, now);
         }
-        let seen = self.seen.clone();
-        for list in self.lobby.values_mut() {
-            list.retain(|g| seen.get(g).is_some_and(|t| *t >= now - GONE_AFTER));
-        }
-        self.lobby.retain(|_, l| !l.is_empty());
-        self.guests.retain(|g, _| seen.get(g).is_some_and(|t| *t >= now - FORGET_GUEST));
-        // With a guest goes what was kept for them.
-        let guests = &self.guests;
-        self.seen.retain(|u, _| *u > 0 || guests.contains_key(u));
-        self.inbox.retain(|u, _| *u > 0 || guests.contains_key(u));
         let calls = &self.calls;
         self.sent_away.retain(|place, _| calls.values().any(|c| c.chat == *place));
         let gone: Vec<(i64, i64)> = self
@@ -364,7 +400,7 @@ impl Hub {
 
     pub fn add_guest(&self, place: i64, name: &str, now: i64) -> Result<(i64, String)> {
         let mut s = self.lock();
-        s.prune(now);
+        s.forget_guests(now);
         if s.guests.len() >= MAX_GUESTS || s.guests.values().filter(|g| g.place == place).count() >= MAX_GUESTS_HERE {
             bail!("Too many guests right now; try again later.");
         }
@@ -621,6 +657,9 @@ impl Hub {
             return Ok((self.join(c.id, by, now)?, false));
         }
         let mut s = self.lock();
+        if s.calls.values().filter(|c| c.started_by == by && c.parent == 0).count() >= MAX_CALLS {
+            bail!("Too many calls are running already.");
+        }
         s.next += 1;
         let ringing: Vec<i64> = members.iter().copied().filter(|m| *m != by).collect();
         let call = Call { id: s.next, chat, started_by: by, started: now, video, members: vec![by], ringing: ringing.clone(), ..Default::default() };
@@ -869,6 +908,40 @@ impl IceSettings {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_waits_has_an_end() {
+        let hub = Hub::default();
+        let (c, _) = hub.start(5, 1, &[1, 2], false, 100).unwrap();
+        hub.join(c.id, 2, 100).unwrap();
+        // Messages nobody fetches: the newest stay, up to a limit.
+        let long = json!({ "sdp": "x".repeat(60_000) });
+        for i in 0..200 {
+            hub.relay(c.id, 1, 2, long.clone(), 100).unwrap();
+            hub.relay(c.id, 1, 2, json!({ "n": i }), 100).unwrap();
+        }
+        let waiting = hub.poll(2, 0, 100).0;
+        assert!(waiting.iter().map(|s| s.size).sum::<usize>() <= MAX_KEPT && waiting.len() > 60, "{}", waiting.len());
+        assert_eq!(waiting.last().unwrap().data, json!({ "n": 199 }));
+        // Small values are counted as what they take, not as their text.
+        let many = |unit: &str| weight(&serde_json::from_str(&format!("[{}{unit}]", format!("{unit},").repeat(9_000))).unwrap());
+        assert!(many("0") > 9_000 * 30 && many("{\"\":0}") > 9_000 * 600);
+        // What nobody asked for goes after a while.
+        hub.poll(1, 0, 100 + KEEP_SIGNAL + 1);
+        assert!(!hub.lock().inbox.contains_key(&2));
+        for chat in 0..MAX_CALLS as i64 {
+            hub.start(100 + chat, 7, &[7], false, 500).unwrap();
+        }
+        assert!(hub.start(200, 7, &[7], false, 500).is_err());
+        assert!(hub.start(200, 8, &[8], false, 500).is_ok());
+        // Coming and going without end.
+        let (c, _) = hub.start(300, 9, &[9], false, 500).unwrap();
+        for _ in 0..MAX_ATTENDANCE {
+            hub.join(c.id, 10, 500).unwrap();
+            hub.leave(c.id, 10, 500);
+        }
+        assert_eq!(hub.attendance(c.id).len(), MAX_ATTENDANCE);
+    }
 
     #[test]
     fn removing_people_and_attendance() {

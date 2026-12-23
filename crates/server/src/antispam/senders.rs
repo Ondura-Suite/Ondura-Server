@@ -48,7 +48,7 @@ fn matches(entry: &str, address: &str) -> bool {
 
 impl Store {
     pub fn junk_senders(&self, user_id: i64) -> Result<Vec<SenderEntry>> {
-        self.db().query_all("SELECT entry, blocked FROM junk_senders WHERE user_id = ?1 ORDER BY entry", params![user_id], |r| {
+        self.db_read().query_all("SELECT entry, blocked FROM junk_senders WHERE user_id = ?1 ORDER BY entry", params![user_id], |r| {
             Ok(SenderEntry { entry: r.get(0)?, blocked: r.get::<_, i64>(1)? != 0 })
         })
     }

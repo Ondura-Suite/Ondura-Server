@@ -185,14 +185,16 @@ impl Store {
         for s in &senders {
             self.set_sender_rule(user_id, s, Some(!other))?;
         }
+        let Some(inbox) = self.folder_by_role(user_id, "inbox")? else { return Ok(0) };
         let mut changed = 0;
-        if let Some(inbox) = self.folder_by_role(user_id, "inbox")? {
-            for id in self.mail_from(inbox.id, &senders)? {
-                if self.is_other(id)? != other {
-                    self.set_other(id, other)?;
-                    changed += 1;
-                }
-            }
+        for ids in self.mail_from(inbox.id, &senders)?.chunks(500) {
+            let ids = crate::store::sql_list(ids);
+            let change = if other {
+                format!("INSERT INTO mail_other (item_id) SELECT id FROM items WHERE id IN ({ids}) ON CONFLICT (item_id) DO NOTHING")
+            } else {
+                format!("DELETE FROM mail_other WHERE item_id IN ({ids})")
+            };
+            changed += self.db().execute(&change, params![])? as usize;
         }
         Ok(changed)
     }
@@ -218,6 +220,9 @@ impl Store {
             bail!("A Quick Step has one to ten actions.");
         }
         let json = serde_json::to_string(actions)?;
+        if json.len() > 10_000 {
+            bail!("The Quick Step is too long.");
+        }
         let db = self.db();
         match id {
             Some(id) => {

@@ -24,7 +24,7 @@ pub fn mark(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let item = own_item(app, user, b.id)?;
     let target = role_folder(app, user, if b.junk { "junkemail" } else { "inbox" })?;
     if let Some(what) = b.sender.as_deref() {
-        let raw = app.store.mime(item.id).map_err(internal)?.unwrap_or_default();
+        let (raw, _room) = super::mail_api::stored(app, &item)?;
         let from = crate::mime::parse_meta(&raw).from.map(|p| p.email).unwrap_or_default();
         if !app.store.junk_sender_of_mail(user.id, &from, what == "block").map_err(internal)? {
             return Err(bad("The message has no sender."));

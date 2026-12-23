@@ -1,5 +1,6 @@
 //! Chat in the web app (see [`crate::chat`]).
 
+use std::collections::HashMap;
 use std::time::Duration;
 
 use axum::body::Bytes;
@@ -44,6 +45,16 @@ fn seen(app: &Shared, user: &User, m: &crate::chat::ChatMessage) -> Result<(), (
     Ok(())
 }
 
+/// A message may answer another one of its conversation that the writer can
+/// see: the start of that one shows in the answer.
+fn answers(app: &Shared, user: &User, chat: i64, reply_to: Option<i64>) -> Result<(), (StatusCode, String)> {
+    let Some(id) = reply_to else { return Ok(()) };
+    match app.store.chat_message(id).map_err(internal)?.filter(|m| m.chat_id == chat) {
+        Some(m) => seen(app, user, &m),
+        None => Err(bad("The message you answer is not in this conversation.")),
+    }
+}
+
 /// An account people can chat with.
 fn person(app: &Shared, user: &User, email: &str) -> Result<User, (StatusCode, String)> {
     let email = email.trim();
@@ -65,54 +76,49 @@ fn local_only(app: &Shared, chat: i64) -> Result<(), (StatusCode, String)> {
 }
 
 /// The meeting link of a meeting's conversation.
-fn meeting_json(app: &Shared, chat: i64) -> serde_json::Value {
-    match app.store.meeting_room_of_chat(chat).ok().flatten() {
-        Some(r) => json!({ "url": super::meet_api::link(app, &r), "token": r.token, "title": r.title }),
-        None => serde_json::Value::Null,
-    }
+fn meeting_json(app: &Shared, room: Option<&crate::meetings::MeetingRoom>) -> serde_json::Value {
+    room.map_or_else(Default::default, |r| json!({ "url": super::meet_api::link(app, r), "token": r.token, "title": r.title }))
 }
 
 /// The person from another server in a conversation, as the web app shows
 /// them.
-fn external_json(app: &Shared, chat: i64) -> serde_json::Value {
-    match app.store.chat_fed_contact(chat).ok().flatten() {
-        Some(c) => json!({ "address": c.address, "name": c.name, "state": c.state, "domain": c.address.rsplit_once('@').map(|(_, d)| d).unwrap_or(""), "id": -c.id }),
-        None => serde_json::Value::Null,
-    }
+fn external_json(contact: Option<&crate::federation::Contact>) -> serde_json::Value {
+    contact.map_or_else(Default::default, |c| json!({ "address": c.address, "name": c.name, "state": c.state, "domain": c.address.rsplit_once('@').map(|(_, d)| d).unwrap_or(""), "id": -c.id }))
 }
 
 /// GET /chats — the caller's conversations, unread messages and the change
 /// counter for /chat/wait.
 pub fn list(app: &Shared, user: &User) -> ApiResult {
     app.store.sync_channels(user.id).map_err(internal)?;
-    let seq = crate::chat::seq();
+    let seq = app.store.chat_seq();
     let mut chats = app.store.chats_for(user.id).map_err(internal)?;
-    for c in &mut chats {
-        c.members = without_receipts(app, user, std::mem::take(&mut c.members));
-    }
+    // Their members count: whole sites are in their channels.
+    let _room = crate::http::room_for_list(chats.iter().map(|c| 100 * c.members.len() as i64).sum()).map_err(internal)?;
+    without_receipts(app, user, chats.iter_mut().flat_map(|c| c.members.iter_mut()).collect())?;
     let unread: i64 = chats.iter().map(|c| if c.marked_unread { 1 } else { c.unread }).sum();
-    // Channels carry their site.
+    // Channels carry their site, meetings their link, conversations with
+    // someone on another server who that is.
+    let sites = app.store.channel_sites(user.id).map_err(internal)?;
+    let meetings: Vec<i64> = chats.iter().filter(|c| c.chat.kind == "meeting").map(|c| c.chat.id).collect();
+    let rooms = app.store.meeting_rooms_of_chats(&meetings).map_err(internal)?;
+    let contacts: HashMap<i64, crate::federation::Contact> = app.store.fed_contacts(user.id).map_err(internal)?.into_iter().map(|c| (-c.id, c)).collect();
     let list: Vec<serde_json::Value> = chats
         .iter()
         .map(|c| {
             let mut v = serde_json::to_value(c).unwrap_or_default();
             if c.chat.kind == "channel" {
-                v["site"] = channel_site_json(app, c.chat.id);
+                v["site"] = sites.get(&c.chat.id).map_or_else(Default::default, |(id, name)| json!({ "id": id, "name": name }));
             }
             if c.chat.kind == "meeting" {
-                v["meeting"] = meeting_json(app, c.chat.id);
+                v["meeting"] = meeting_json(app, rooms.get(&c.chat.id));
             }
-            if c.members.iter().any(|m| m.external) {
-                v["external"] = external_json(app, c.chat.id);
+            if let Some(m) = c.members.iter().find(|m| m.external) {
+                v["external"] = external_json(contacts.get(&m.user_id));
             }
             v
         })
         .collect();
     Ok(json!({ "chats": list, "unread": unread, "seq": seq, "me": user.id, "rules": app.meet() }))
-}
-
-fn channel_site_json(app: &Shared, chat: i64) -> serde_json::Value {
-    app.store.channel_site(chat).ok().flatten().and_then(|s| app.store.site(s).ok().flatten()).map(|s| json!({ "id": s.id, "name": s.name })).unwrap_or_default()
 }
 
 /// The caller's role in a channel's site.
@@ -169,13 +175,15 @@ pub fn delete_channel(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 
 /// GET /chat/unread — just the number, for the badge.
 pub fn unread(app: &Shared, user: &User) -> ApiResult {
-    Ok(json!({ "unread": app.store.chat_unread(user.id).map_err(internal)?, "seq": crate::chat::seq() }))
+    let seq = app.store.chat_seq();
+    Ok(json!({ "unread": app.store.chat_unread(user.id).map_err(internal)?, "seq": seq }))
 }
 
-/// GET /chat/wait?seq= — returns when something changed (or after 25 s).
-pub async fn wait(query: &str) -> ApiResult {
+/// GET /chat/wait?seq= — returns when something changed in the caller's
+/// conversations (or after 25 s).
+pub async fn wait(app: &Shared, user: &User, query: &str) -> ApiResult {
     let seen = query_param(query, "seq").and_then(|v| v.parse().ok()).unwrap_or(-1);
-    Ok(json!({ "seq": crate::chat::wait(seen, Duration::from_secs(25)).await }))
+    Ok(json!({ "seq": app.store.chat_wait(user.id, seen, Duration::from_secs(25)).await }))
 }
 
 /// POST /chat { email } for a one-to-one conversation, or { emails, name }
@@ -231,13 +239,12 @@ pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
         let more = m.len() == 50;
         (m, more, serde_json::Value::Null)
     };
-    app.store.fill_polls(id, user.id, &mut messages).map_err(internal)?;
-    let saved = app.store.saved_chat_ids(user.id).map_err(internal)?;
-    for m in messages.iter_mut() {
-        m.saved = saved.contains(&m.id);
-    }
-    let members = without_receipts(app, user, app.store.chat_members(id).map_err(internal)?);
-    let meeting = if chat.kind == "meeting" { meeting_json(app, id) } else { serde_json::Value::Null };
+    app.store.fill_polls(user.id, &mut messages).map_err(internal)?;
+    app.store.fill_saved(user.id, &mut messages).map_err(internal)?;
+    let mut members = app.store.chat_members(id).map_err(internal)?;
+    without_receipts(app, user, members.iter_mut().collect())?;
+    let meeting = if chat.kind == "meeting" { meeting_json(app, app.store.meeting_room_of_chat(id).map_err(internal)?.as_ref()) } else { serde_json::Value::Null };
+    let contact = app.store.chat_fed_contact(id).map_err(internal)?;
     // Pinned messages from before someone joined stay hidden from them.
     let picture = app.store.chat_picture(id).map_err(internal)?;
     let pins: Vec<serde_json::Value> = app
@@ -248,24 +255,31 @@ pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
         .filter(|(m, ..)| m.created >= joined_at)
         .map(|(m, by, at)| json!({ "message": m, "by": by, "at": at }))
         .collect();
-    Ok(json!({ "chat": chat, "members": members, "messages": messages, "more": more, "cursor": cursor, "external": external_json(app, id), "meeting": meeting, "pins": pins, "picture": picture, "scheduled": app.store.scheduled_chat(user.id, id).map_err(internal)? }))
+    Ok(json!({ "chat": chat, "members": members, "messages": messages, "more": more, "cursor": cursor, "external": external_json(contact.as_ref()), "meeting": meeting, "pins": pins, "picture": picture, "scheduled": app.store.scheduled_chat(user.id, id).map_err(internal)? }))
 }
 
 /// With read receipts off, nobody sees how far the others have read.
 /// Someone who turned read receipts off neither shows how far they read nor
 /// sees it of others (like Teams).
-fn without_receipts(app: &Shared, user: &User, mut members: Vec<crate::chat::ChatMember>) -> Vec<crate::chat::ChatMember> {
-    let all_off = !app.meet().read_receipts || !receipts_on(app, user.id);
-    for m in members.iter_mut().filter(|m| m.user_id != user.id) {
-        if all_off || !receipts_on(app, m.user_id) {
+fn without_receipts(app: &Shared, user: &User, members: Vec<&mut crate::chat::ChatMember>) -> Result<(), (StatusCode, String)> {
+    let shown = app.meet().read_receipts && receipts_on(app, user.id)?;
+    let mut off = std::collections::HashSet::new();
+    if shown {
+        let mut people: Vec<i64> = members.iter().map(|m| m.user_id).filter(|u| *u > 0).collect();
+        people.sort_unstable();
+        people.dedup();
+        off = app.store.without_receipts(&people).map_err(internal)?;
+    }
+    for m in members.into_iter().filter(|m| m.user_id != user.id) {
+        if !shown || off.contains(&m.user_id) {
             m.last_read = 0;
         }
     }
-    members
+    Ok(())
 }
 
-fn receipts_on(app: &Shared, user: i64) -> bool {
-    app.store.settings(user).map(|s| s.meet.read_receipts).unwrap_or(true)
+fn receipts_on(app: &Shared, user: i64) -> Result<bool, (StatusCode, String)> {
+    Ok(app.store.settings(user).map_err(internal)?.meet.read_receipts)
 }
 
 /// In a one-to-one chat: the other person blocked `user`. (Someone on another
@@ -332,6 +346,7 @@ pub fn post(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     writable(app, user, b.chat)?;
+    answers(app, user, b.chat, b.reply_to)?;
     let ext = app.store.chat_fed_contact(b.chat).map_err(internal)?;
     if let Some(c) = &ext {
         crate::federation::before_post(app, user, c).map_err(internal)?;
@@ -356,11 +371,16 @@ fn notice_chat(app: &Shared, chat: i64) -> String {
     app.store.chat(chat).ok().flatten().map(|c| c.name).unwrap_or_default()
 }
 
+/// Whether someone still is in a conversation: who left hears no more of it.
+fn is_in(app: &Shared, chat: i64, user: i64) -> bool {
+    app.store.chat_joined(chat, user).is_ok_and(|j| j.is_some())
+}
+
 /// Puts a notice in the activity of the person whose message was answered
 /// (Teams: "replied to your message").
 fn note_reply(app: &Shared, user: &User, reply_to: i64, text: &str, fmt: bool, msg: i64) {
     let Ok(Some(orig)) = app.store.chat_message(reply_to) else { return };
-    if orig.user_id == user.id || orig.deleted {
+    if orig.user_id == user.id || orig.deleted || !is_in(app, orig.chat_id, orig.user_id) {
         return;
     }
     let detail: String = crate::chat::plain(text, fmt).chars().take(200).collect();
@@ -379,10 +399,9 @@ fn note_mentions(app: &Shared, user: &User, chat: i64, text: &str, fmt: bool, ms
     }
     let by = crate::activity::display_name(user);
     let detail: String = crate::chat::plain(text, fmt).chars().take(200).collect();
-    for m in app.store.chat_members(chat).unwrap_or_default() {
-        if m.user_id != user.id && crate::chat::mentions(text, &m.name, &m.email) {
-            let _ = app.store.add_activity(m.user_id, (user.id, &by), "chat_mention", &c.name, &detail, &format!("/meet/{chat}?msg={msg}"));
-        }
+    let people: Vec<i64> = app.store.chat_members(chat).unwrap_or_default().into_iter().filter(|m| crate::chat::mentions(text, &m.name, &m.email)).map(|m| m.user_id).collect();
+    if let Err(e) = app.store.add_activity_for(&people, (user.id, &by), "chat_mention", &c.name, &detail, &format!("/meet/{chat}?msg={msg}")) {
+        tracing::warn!("telling people of a message that mentions them: {e:#}");
     }
 }
 
@@ -646,15 +665,19 @@ pub fn restore(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 
 /// Wipe deleted messages past their undo time and remove their files.
 pub fn purge_deleted(app: &Shared) {
-    match app.store.purge_deleted_chat_messages() {
-        Ok(files) => {
-            for (chat, f) in files {
-                let path = files_dir(app, chat).join(f.to_string());
-                crate::thumbs::forget_chat_preview(&path);
-                let _ = std::fs::remove_file(path);
-            }
+    loop {
+        let (files, more) = match app.store.purge_deleted_chat_messages() {
+            Ok(done) => done,
+            Err(e) => return tracing::warn!("purging deleted chat messages failed: {e:#}"),
+        };
+        for (chat, f) in files {
+            let path = files_dir(app, chat).join(f.to_string());
+            crate::thumbs::forget_chat_preview(&path);
+            let _ = std::fs::remove_file(path);
         }
-        Err(e) => tracing::warn!("purging deleted chat messages failed: {e:#}"),
+        if !more {
+            return;
+        }
     }
 }
 
@@ -674,24 +697,24 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 
 /// GET /chat/saved — the caller's saved messages with their conversation.
 pub fn saved(app: &Shared, user: &User) -> ApiResult {
-    let mut titles: std::collections::HashMap<i64, serde_json::Value> = std::collections::HashMap::new();
-    let list: Vec<serde_json::Value> = app
-        .store
-        .saved_chat_messages(user.id)
-        .map_err(internal)?
+    let messages = app.store.saved_chat_messages(user.id).map_err(internal)?;
+    let mut chats: HashMap<i64, (Option<crate::chat::Chat>, Vec<crate::chat::ChatMember>)> = HashMap::new();
+    for (m, _) in &messages {
+        if let std::collections::hash_map::Entry::Vacant(new) = chats.entry(m.chat_id) {
+            new.insert((app.store.chat(m.chat_id).map_err(internal)?, app.store.chat_members(m.chat_id).map_err(internal)?));
+        }
+    }
+    let list: Vec<serde_json::Value> = messages
         .into_iter()
         .map(|(mut m, at)| {
             m.saved = true;
-            let chat = titles
-                .entry(m.chat_id)
-                .or_insert_with(|| match app.store.chat(m.chat_id).ok().flatten() {
-                    Some(c) => {
-                        let members: Vec<serde_json::Value> = app.store.chat_members(c.id).unwrap_or_default().into_iter().map(|x| json!({ "userId": x.user_id, "name": x.name, "email": x.email })).collect();
-                        json!({ "id": c.id, "kind": c.kind, "name": c.name, "members": members })
-                    }
-                    None => serde_json::Value::Null,
-                })
-                .clone();
+            let chat = chats.get(&m.chat_id).and_then(|(c, members)| c.as_ref().map(|c| (c, members))).map(|(c, members)| {
+                // The people a title is made of, and who wrote the message.
+                let title = if c.name.is_empty() { 20 } else { 0 };
+                let members: Vec<serde_json::Value> =
+                    members.iter().enumerate().filter(|(i, x)| *i < title || x.user_id == m.user_id).map(|(_, x)| json!({ "userId": x.user_id, "name": x.name, "email": x.email })).collect();
+                json!({ "id": c.id, "kind": c.kind, "name": c.name, "members": members })
+            });
             json!({ "message": m, "chat": chat, "savedAt": at })
         })
         .collect();
@@ -789,7 +812,7 @@ pub fn forward(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 pub fn read(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: ChatRef = parse(body)?;
     joined(app, user, b.chat)?;
-    if app.store.mark_chat_read(b.chat, user.id).map_err(internal)? && app.meet().read_receipts && receipts_on(app, user.id) {
+    if app.store.mark_chat_read(b.chat, user.id).map_err(internal)? && app.meet().read_receipts && receipts_on(app, user.id)? {
         // The others see that it was read.
         app.calls.tell(&member_ids(app, b.chat), b.chat, user.id, "read", json!({}), crate::store::now());
     }
@@ -803,8 +826,8 @@ fn member_ids(app: &Shared, chat: i64) -> Vec<i64> {
 /// POST /chat/typing { chat } — tells the others someone is writing.
 pub fn typing(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: ChatRef = parse(body)?;
-    joined(app, user, b.chat)?;
-    if !app.meet().typing {
+    let (chat, _) = joined(app, user, b.chat)?;
+    if !app.meet().typing || blocked_by_other(app, user, &chat).map_err(internal)? {
         return Ok(json!({ "ok": true }));
     }
     app.calls.tell(&member_ids(app, b.chat), b.chat, user.id, "typing", json!({ "name": crate::activity::display_name(user) }), crate::store::now());
@@ -830,7 +853,7 @@ pub fn poll(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     local_only(app, b.chat)?;
     let mut m = vec![app.store.post_chat_poll(b.chat, user.id, &b.question, &b.options, b.multi, b.anon).map_err(internal)?];
-    app.store.fill_polls(b.chat, user.id, &mut m).map_err(internal)?;
+    app.store.fill_polls(user.id, &mut m).map_err(internal)?;
     Ok(json!({ "message": m.remove(0) }))
 }
 
@@ -870,7 +893,7 @@ pub fn react(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     local_only(app, m.chat_id)?;
     let on = app.store.toggle_chat_reaction(b.id, user.id, &b.emoji).map_err(internal)?;
     // Teams: "reacted to your message" in the author's activity.
-    if on && m.user_id != user.id && !m.deleted {
+    if on && m.user_id != user.id && !m.deleted && is_in(app, m.chat_id, m.user_id) {
         let text: String = crate::chat::plain(&m.body, m.fmt).chars().take(160).collect();
         let by = crate::activity::display_name(user);
         let _ = app.store.add_activity(m.user_id, (user.id, &by), "chat_reaction", &notice_chat(app, m.chat_id), &format!("{} {text}", b.emoji), &format!("/meet/{}?msg={}", m.chat_id, m.id));
@@ -890,31 +913,22 @@ pub fn add_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         history: Option<serde_json::Value>,
     }
     let b: B = parse(body)?;
-    let (chat, _) = joined(app, user, b.chat)?;
+    let (chat, own) = joined(app, user, b.chat)?;
     if chat.kind != "group" && chat.kind != "meeting" {
         return Err(bad("People are added to group conversations; start a group instead."));
     }
     let other = person(app, user, &b.email)?;
-    let max = app.meet().max_group as usize;
-    let members = app.store.chat_members(chat.id).map_err(internal)?;
-    if members.iter().any(|m| m.user_id == other.id) {
-        return Ok(json!({ "members": members }));
-    }
-    if members.len() >= max {
-        return Err(bad(format!("A group can have at most {max} people on this server.")));
-    }
     let now = crate::store::now();
+    // Nobody passes on more of it than they see themselves.
     let from = match &b.history {
-        Some(serde_json::Value::String(s)) if s == "all" => Some(0),
-        Some(serde_json::Value::Number(n)) => n.as_i64().map(|d| (now - d.clamp(0, 36_500) * 86_400).max(0)),
-        _ => None,
+        Some(serde_json::Value::String(s)) if s == "all" => own,
+        Some(serde_json::Value::Number(n)) => n.as_i64().map_or(now, |days| (now - days.clamp(0, 36_500) * 86_400).max(own)),
+        _ => now,
     };
-    match from {
-        Some(t) => app.store.add_chat_member_from(chat.id, other.id, t),
-        None => app.store.add_chat_member(chat.id, other.id),
-    }
-    .map_err(internal)?;
-    Ok(json!({ "members": app.store.chat_members(chat.id).map_err(internal)? }))
+    app.store.add_chat_member_from(chat.id, other.id, from, app.meet().max_group as usize).map_err(internal)?;
+    let mut members = app.store.chat_members(chat.id).map_err(internal)?;
+    without_receipts(app, user, members.iter_mut().collect())?;
+    Ok(json!({ "members": members }))
 }
 
 /// POST /chat/member/remove { chat, user } — take someone out of a group
@@ -938,7 +952,9 @@ pub fn remove_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err(not_found());
     }
     app.store.leave_chat(chat.id, b.user).map_err(internal)?;
-    Ok(json!({ "members": app.store.chat_members(chat.id).map_err(internal)? }))
+    let mut members = app.store.chat_members(chat.id).map_err(internal)?;
+    without_receipts(app, user, members.iter_mut().collect())?;
+    Ok(json!({ "members": members }))
 }
 
 /// POST /chat/picture { chat, picture } — a group's picture as a data URL
@@ -984,6 +1000,7 @@ pub fn schedule(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     writable(app, user, b.chat)?;
     local_only(app, b.chat)?;
+    answers(app, user, b.chat, b.reply_to)?;
     let now = crate::store::now();
     if b.at < now + 30 || b.at > now + 366 * 86_400 {
         return Err(bad("Choose a time in the future (within a year)."));
@@ -993,7 +1010,6 @@ pub fn schedule(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let s = crate::chat::Scheduled { id: 0, chat_id: b.chat, user_id: user.id, body: b.body, fmt: b.fmt, importance: b.importance.clamp(0, 2), reply_to: b.reply_to.unwrap_or(0), at: b.at };
     let id = app.store.schedule_chat(&s).map_err(internal)?;
-    crate::chat::ring();
     Ok(json!({ "id": id }))
 }
 
@@ -1022,7 +1038,6 @@ pub fn reschedule(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if b.now {
         send_scheduled(app);
     }
-    crate::chat::ring();
     Ok(json!({ "ok": true }))
 }
 
@@ -1059,7 +1074,7 @@ fn send_one_scheduled(app: &Shared, s: &crate::chat::Scheduled) -> anyhow::Resul
         Err(_) => return Ok(false),
     }
     let reply_to = (s.reply_to > 0).then_some(s.reply_to);
-    let o = crate::chat::SendOpts { reply_to, fmt: s.fmt, importance: s.importance, forward: None, waiting: Some(s.id) };
+    let o = crate::chat::SendOpts { reply_to, fmt: s.fmt, importance: s.importance, waiting: Some(s.id), ..Default::default() };
     match app.store.post_chat(s.chat_id, s.user_id, &s.body, o) {
         Ok(m) => note_mentions(app, &user, s.chat_id, &s.body, s.fmt, m.id),
         Err(e) if crate::db::failed(&e) => return Err(e),
@@ -1308,18 +1323,16 @@ pub fn set_notes(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         base: Option<i64>,
     }
     let b: B = parse(body)?;
-    app.store.chat_joined(b.chat, user.id).map_err(internal)?.ok_or_else(not_found)?;
+    writable(app, user, b.chat)?;
     if b.text.len() > 200_000 {
         return Err(bad("The notes are too long."));
     }
-    let (cur, updated, by) = app.store.chat_notes(b.chat).map_err(internal)?;
-    if let Some(base) = b.base
-        && base != updated
-        && cur != b.text
-    {
-        return Ok(json!({ "conflict": true, "text": cur, "updated": updated, "by": by }));
-    }
     let name = crate::activity::display_name(user);
-    let at = app.store.set_chat_notes(b.chat, &b.text, &name).map_err(internal)?;
-    Ok(json!({ "text": b.text, "updated": at, "by": name }))
+    match app.store.save_chat_notes(b.chat, &b.text, &name, b.base).map_err(internal)? {
+        Some(at) => Ok(json!({ "text": b.text, "updated": at, "by": name })),
+        None => {
+            let (text, updated, by) = app.store.chat_notes(b.chat).map_err(internal)?;
+            Ok(json!({ "conflict": true, "text": text, "updated": updated, "by": by }))
+        }
+    }
 }

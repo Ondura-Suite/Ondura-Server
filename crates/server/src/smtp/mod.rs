@@ -327,10 +327,14 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                     conn.reply("501 5.5.4 Syntax: MAIL FROM:<address>").await?;
                     continue;
                 };
-                if let Some(size) = params.iter().find_map(|p| p.strip_prefix("SIZE=").or_else(|| p.strip_prefix("size="))).and_then(|v| v.parse::<usize>().ok())
-                    && size > s.app.cfg.smtp.max_message_size
-                {
+                let size = params.iter().find_map(|p| p.strip_prefix("SIZE=").or_else(|| p.strip_prefix("size="))).and_then(|v| v.parse::<usize>().ok()).unwrap_or(0);
+                if size > s.app.cfg.smtp.max_message_size {
                     conn.reply("552 5.3.4 Message too big").await?;
+                    continue;
+                }
+                // It waits where it is until there is room again.
+                if s.app.store.room_for(size).is_err() {
+                    conn.reply("452 4.3.1 Not enough storage, try again later").await?;
                     continue;
                 }
                 if let Some(u) = &s.user {
@@ -1229,6 +1233,23 @@ mod tests {
     /// How many messages are in somebody's inbox.
     fn got(app: &Shared, user: i64) -> usize {
         app.store.items(app.store.folder_by_role(user, "inbox").unwrap().unwrap().id, 0, 50).unwrap().len()
+    }
+
+    /// While the disk has no room mail waits at the server it comes from.
+    #[tokio::test]
+    async fn mail_waits_for_room_on_the_disk() {
+        let (app, _user) = crate::app::App::test();
+        let mut cfg = app.cfg.clone();
+        cfg.smtp.max_message_size = 1 << 50;
+        app.cfg.replace(cfg);
+        let mail = |size: u64| vec!["EHLO x".to_string(), format!("MAIL FROM:<max@other.org> SIZE={size}")];
+        for (watched, code) in [(false, "250"), (true, "452")] {
+            if watched {
+                app.store.is_in(std::env::temp_dir());
+            }
+            assert!(talk(&app, Mode::Inbound, mail(1 << 49)).await[2].starts_with(code));
+        }
+        assert!(talk(&app, Mode::Inbound, mail(1000)).await[2].starts_with("250"));
     }
 
     /// While the database can't answer nothing is refused for good, and no

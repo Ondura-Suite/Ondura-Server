@@ -108,8 +108,8 @@ impl Store {
     /// returns the documents that went.
     pub fn prune_office_sessions(&self) -> Result<Vec<i64>> {
         let gone: Vec<(i64, i64)> = {
-            let db = self.db();
-            let st = db.prepare("SELECT item_id, doc_id FROM office_sessions WHERE item_id NOT IN (SELECT id FROM drive_items)")?;
+            let db = self.db_read();
+            let st = db.prepare("SELECT s.item_id, s.doc_id FROM office_sessions s WHERE NOT EXISTS (SELECT 1 FROM drive_items i WHERE i.id = s.item_id)")?;
             st.query_map([] as [i64; 0], |r| Ok((r.get(0)?, r.get(1)?)))?
         };
         for (item, doc) in &gone {

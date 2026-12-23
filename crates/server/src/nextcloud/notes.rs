@@ -288,21 +288,23 @@ fn query_value(query: &str, key: &str) -> Option<String> {
     crate::webmail::mail_api::query_param(query, key).map(crate::webmail::mail_api::decode)
 }
 
+/// The parameters in a query string or a form body. No write has more than a
+/// handful of them, so a body made of nothing but names isn't taken apart.
+fn pairs(text: &str) -> impl Iterator<Item = (String, Value)> + '_ {
+    use crate::webmail::mail_api::decode;
+    text.split('&').take(100).filter_map(|p| p.split_once('=')).map(|(name, value)| (decode(name), json!(decode(value))))
+}
+
 /// The parameters of a write: the JSON body, else a form body, with the
 /// query string as a fallback (the Nextcloud framework reads all three).
 fn write_params(query: &str, headers: &HeaderMap, body: &Bytes) -> Result<serde_json::Map<String, Value>, Box<Response>> {
-    let mut m = serde_json::Map::new();
-    for pair in query.split('&').filter_map(|p| p.split_once('=')) {
-        m.insert(crate::webmail::mail_api::decode(pair.0), json!(crate::webmail::mail_api::decode(pair.1)));
-    }
+    let mut m: serde_json::Map<String, Value> = pairs(query).collect();
     if body.iter().all(|b| b.is_ascii_whitespace()) {
         return Ok(m);
     }
     let form = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|v| v.starts_with("application/x-www-form-urlencoded"));
     if form {
-        for pair in String::from_utf8_lossy(body).split('&').filter_map(|p| p.split_once('=')) {
-            m.insert(crate::webmail::mail_api::decode(pair.0), json!(crate::webmail::mail_api::decode(pair.1)));
-        }
+        m.extend(pairs(&String::from_utf8_lossy(body)));
         return Ok(m);
     }
     match crate::http::json::<Value>(body) {
@@ -708,6 +710,16 @@ mod tests {
         assert_eq!((n.notebook.as_str(), n.section.as_str()), ("", ""));
         assert_eq!(title_from_content("\n# Shopping list\n- milk"), "Shopping list");
         assert_eq!(title_from_content(""), "New note");
+    }
+
+    #[test]
+    fn a_form_body_has_so_many_parameters() {
+        let mut h = HeaderMap::new();
+        h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/x-www-form-urlencoded"));
+        let read = |body: String| write_params("category=Work&title=old", &h, &Bytes::from(body)).ok().unwrap();
+        let p = read("title=A+b&content=1%262".into());
+        assert_eq!((str_param(&p, "title").as_deref(), str_param(&p, "content").as_deref(), str_param(&p, "category").as_deref()), (Some("A b"), Some("1&2"), Some("Work")));
+        assert!(read((0..100_000).map(|i| format!("p{i}=&")).collect()).len() < 200);
     }
 
     #[test]

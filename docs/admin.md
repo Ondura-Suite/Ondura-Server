@@ -1317,6 +1317,7 @@ Each port takes a number of connections at once. The numbers are fixed, there is
 - **An address** is an IPv4 address or an IPv6 `/64`. Its number counts for connections without a sign-in only, so an office behind one address isn't short of any. Private addresses (a reverse proxy, a gateway, the own network) have no number of their own.
 - **When all are in use**, a new connection takes the place of one that nobody has signed in on, from the network that holds most of them.
 - **Messages and uploads on their way, and answers being fetched**, have room for eight of the largest messages there can be (`max_message_size`; at least 1 GB, at most a quarter of the machine's memory), once for mail and once for the web. What doesn't fit is answered `452` (mail) or `503` (web) and comes again a little later.
+- **Room on the disk**: mail is put off (`452` or `451`, so the other server tries again; `507` in the web app) when less than 1.25 % of the disk with the database, at most 256 MB, would stay free. On a full disk the database can't write anything, and then nobody could sign in to delete something. Files stop earlier, at 5 % or 1 GB, and the system status warns before both. For PostgreSQL the server looks at `/var/lib/postgresql`; with a database elsewhere keep an eye on that machine's disk yourself.
 - **Open files**: the server raises its own limit to 65,536, as far as the system lets it.
 - **Exports** (mailbox archives, held messages, search results of eDiscovery): one at a time for each mailbox or administrator, four in all.
 

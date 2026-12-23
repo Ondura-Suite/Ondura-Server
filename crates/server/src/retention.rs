@@ -66,29 +66,24 @@ impl Store {
             if days == 0 {
                 continue;
             }
-            let ids: Vec<i64> = {
-                let db = self.db();
-                let st = db.prepare(
-                    "SELECT i.id FROM items i JOIN folders f ON f.id = i.folder_id JOIN retention_seen s ON s.item_id = i.id WHERE f.role = ?1 AND i.kind = 'mail' AND s.seen < ?2 ORDER BY s.seen LIMIT ?3",
-                )?;
-                st.query_map(params![role, at - days as i64 * 86_400, BATCH], |r| r.get(0))?
-            };
-            for id in ids {
-                self.delete_item(id, "retention")?;
-                removed += 1;
+            let old: Vec<(i64, i64)> = self.db_read().query_all(
+                "SELECT i.id, i.folder_id FROM items i JOIN folders f ON f.id = i.folder_id JOIN retention_seen s ON s.item_id = i.id WHERE f.role = ?1 AND i.kind = 'mail' AND s.seen < ?2 ORDER BY s.seen LIMIT ?3",
+                params![role, at - days as i64 * 86_400, BATCH],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            // What somebody took out of there meanwhile stays.
+            for (id, folder) in old {
+                removed += usize::from(self.delete_item_in(id, folder, "retention")?);
             }
         }
         if r.mail_days > 0 {
-            let ids: Vec<i64> = {
-                let db = self.db();
-                let st = db.prepare(
-                    "SELECT i.id FROM items i JOIN folders f ON f.id = i.folder_id WHERE i.kind = 'mail' AND COALESCE(f.role, '') NOT IN ('deleteditems', 'junkemail', 'drafts', 'outbox') AND i.received < ?1 ORDER BY i.received LIMIT ?2",
-                )?;
-                st.query_map(params![at - r.mail_days as i64 * 86_400, BATCH], |r| r.get(0))?
-            };
-            for id in ids {
-                self.delete_item(id, "retention")?;
-                removed += 1;
+            let old: Vec<(i64, i64)> = self.db_read().query_all(
+                "SELECT i.id, i.folder_id FROM items i JOIN folders f ON f.id = i.folder_id WHERE i.kind = 'mail' AND COALESCE(f.role, '') NOT IN ('deleteditems', 'junkemail', 'drafts', 'outbox') AND i.received < ?1 ORDER BY i.received LIMIT ?2",
+                params![at - r.mail_days as i64 * 86_400, BATCH],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            for (id, folder) in old {
+                removed += usize::from(self.delete_item_in(id, folder, "retention")?);
             }
         }
         // Notes about messages that are gone or moved out.
@@ -120,12 +115,11 @@ impl Store {
                 st.query_map(params![at - r.bin_days as i64 * 86_400, BATCH], |r| Ok((r.get(0)?, r.get(1)?)))?
             };
             for (drive, id) in roots {
-                // Gone already with a folder removed before it.
-                if self.drive_item(id)?.is_none() {
-                    continue;
-                }
+                // Gone already with a folder removed before it, or brought
+                // back by somebody meanwhile.
+                let Some(files) = self.delete_from_bin(id)? else { continue };
                 out.items += 1;
-                out.files.extend(self.delete_drive_item(id)?.into_iter().map(|f| (drive, f)));
+                out.files.extend(files.into_iter().map(|f| (drive, f)));
             }
         }
         Ok(out)
@@ -136,6 +130,46 @@ impl Store {
 mod tests {
     use super::*;
     use crate::model::ItemKind;
+
+    #[test]
+    fn what_was_taken_out_meanwhile_stays() {
+        let (s, u) = crate::store::test_store();
+        let folder = |role: &str| s.folder_by_role(u.id, role).unwrap().unwrap().id;
+        let (trash, inbox) = (folder("deleteditems"), folder("inbox"));
+        let mail = s.insert_mail(crate::store::NewMail { user_id: u.id, folder_id: trash, mime: b"Subject: x\r\n\r\nHallo\r\n", flags: 0, received: 1, writer: "test" }).unwrap();
+        s.move_item(mail, inbox, "web").unwrap();
+        assert!(!s.delete_item_in(mail, trash, "retention").unwrap() && s.item(mail).unwrap().is_some());
+        assert!(s.delete_item_in(mail, inbox, "retention").unwrap() && s.item(mail).unwrap().is_none());
+        assert!(!s.delete_item_in(mail, inbox, "retention").unwrap());
+        // The same for files, with the folder they are in.
+        let drive = s.ensure_personal_drive(u.id).unwrap();
+        let old = s.create_drive_folder(drive, None, "Alt", u.id).unwrap();
+        let file = s.create_drive_file(drive, Some(old), "a.txt", 1, "text/plain", u.id).unwrap();
+        s.set_file_text(file, 1, "Angebot").unwrap();
+        s.trash_item(old, u.id).unwrap();
+        s.restore_item(old).unwrap();
+        assert_eq!((s.delete_from_bin(old).unwrap(), s.delete_from_bin(file).unwrap()), (None, None));
+        assert!(s.drive_item(file).unwrap().is_some());
+        s.trash_item(old, u.id).unwrap();
+        assert_eq!(s.delete_from_bin(file).unwrap(), Some(vec![file]));
+        // What it says goes with it.
+        assert_eq!(s.file_text(file).unwrap(), None);
+        assert_eq!(s.delete_from_bin(old).unwrap(), Some(vec![]));
+        assert_eq!(s.delete_from_bin(old).unwrap(), None);
+    }
+
+    #[test]
+    fn texts_of_files_that_are_gone() {
+        let (s, u) = crate::store::test_store();
+        let drive = s.ensure_personal_drive(u.id).unwrap();
+        let file = s.create_drive_file(drive, None, "a.txt", 1, "text/plain", u.id).unwrap();
+        for item in [file, file + 1_000, file + 1_001] {
+            s.set_file_text(item, 1, "Angebot").unwrap();
+        }
+        s.prune_file_text().unwrap();
+        let texts = [file, file + 1_000, file + 1_001].map(|i| s.file_text(i).unwrap());
+        assert_eq!(texts, [Some("angebot".into()), None, None]);
+    }
 
     #[test]
     fn mail_goes_after_its_time() {

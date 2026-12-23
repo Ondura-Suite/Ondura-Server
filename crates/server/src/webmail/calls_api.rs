@@ -418,6 +418,9 @@ pub(crate) fn signal_from(app: &Shared, from: i64, body: &Bytes) -> ApiResult {
         return Err(bad("too large"));
     }
     let b: B = parse(body)?;
+    if crate::calls::weight(&b.data) > 4 * crate::calls::MAX_SIGNAL {
+        return Err(bad("too large"));
+    }
     let data = b.data.clone();
     app.calls.relay(b.call, from, b.to, b.data, crate::store::now()).map_err(internal)?;
     crate::turn::heard(from, &data);

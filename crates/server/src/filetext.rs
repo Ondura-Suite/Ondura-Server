@@ -94,8 +94,14 @@ impl Store {
     }
 
     /// Forget the text of files that are gone.
-    pub fn prune_file_text(&self) -> Result<u64> {
-        self.db().execute("DELETE FROM drive_text WHERE item_id NOT IN (SELECT id FROM drive_items)", [] as [i64; 0])
+    pub fn prune_file_text(&self) -> Result<()> {
+        // Looked for on a reading connection: nobody can write meanwhile
+        // on the other one, and mostly there are none.
+        let gone: Vec<i64> = self.db_read().query_all("SELECT t.item_id FROM drive_text t WHERE NOT EXISTS (SELECT 1 FROM drive_items i WHERE i.id = t.item_id)", params![], |r| r.get(0))?;
+        for some in gone.chunks(500) {
+            self.db().execute(&format!("DELETE FROM drive_text WHERE item_id IN ({})", crate::store::sql_list(some)), params![])?;
+        }
+        Ok(())
     }
 }
 

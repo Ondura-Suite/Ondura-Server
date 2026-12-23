@@ -86,7 +86,7 @@ impl crate::store::Store {
     pub fn profile(&self, user_id: i64) -> anyhow::Result<Profile> {
         use crate::db::OptionalExtension;
         Ok(self
-            .db()
+            .db_read()
             .query_row(&format!("SELECT {PROFILE_COLUMNS} FROM {PROFILE_FROM} WHERE p.user_id = ?1"), [user_id], profile_from_row)
             .optional()?
             .unwrap_or_default())
