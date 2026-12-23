@@ -20,6 +20,9 @@ jobs:
     runs-on: ubuntu-24.04
     services:
       # PostgreSQL is the default backend; run the integration test against it.
+      # Each test of the whole suite makes a schema of its own there. PostgreSQL
+      # keeps numbers about all their tables in shared memory, and a container
+      # has only 64 MB of it unless told otherwise.
       postgres:
         image: postgres:16
         env:
@@ -32,6 +35,7 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+          --shm-size 1g
     steps:
       - uses: actions/checkout@v5
         with:
