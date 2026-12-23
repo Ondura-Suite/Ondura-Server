@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use anyhow::{bail, Result};
 use serde::Serialize;
 
-use crate::db::{like_literal, params, OptionalExtension};
+use crate::db::{like_literal, params, OptionalExtension, Tx};
 use crate::store::{now, sql_list, Refused, Store};
 
 /// Levels of folders inside each other. Permissions, labels and the recycle
@@ -346,6 +346,20 @@ mod type_tests {
 
 pub(crate) const ITEM_COLUMNS: &str = "id, drive_id, parent_id, kind, name, size, content_type, doc_id, updated, stamp";
 
+/// Takes somebody out of a library, as part of `tx`. A folder with its own
+/// permissions has a list that began as a copy of the members: they are off
+/// that too, or they would go on seeing just those folders.
+pub(crate) fn leave_library(tx: &Tx, drive_id: i64, user_id: i64) -> Result<()> {
+    tx.execute("DELETE FROM drive_members WHERE drive_id = ?1 AND user_id = ?2", params![drive_id, user_id])?;
+    tx.execute("DELETE FROM drive_item_acl WHERE user_id = ?2 AND item_id IN (SELECT id FROM drive_items WHERE drive_id = ?1)", params![drive_id, user_id])?;
+    Ok(())
+}
+
+/// How many owners a library has besides `user_id`.
+pub(crate) fn owners_besides(tx: &Tx, drive_id: i64, user_id: i64) -> Result<i64> {
+    tx.query_row("SELECT COUNT(*) FROM drive_members WHERE drive_id = ?1 AND role = 'owner' AND user_id <> ?2", params![drive_id, user_id], |r| r.get(0))
+}
+
 impl Store {
     // -------------------------------------------------------------- drives
 
@@ -460,19 +474,32 @@ impl Store {
         st.query_map([drive_id], |r| Ok(Member { user_id: r.get(0)?, email: r.get(1)?, name: r.get(2)?, role: r.get(3)? }))
     }
 
-    /// Add or update a member of a shared library.
+    /// Adds or changes a member of a library. Its last owner stays one.
     pub fn set_drive_member(&self, drive_id: i64, user_id: i64, role: Role) -> Result<()> {
-        self.db().execute(
-            "INSERT INTO drive_members (drive_id, user_id, role) VALUES (?1, ?2, ?3) \
-             ON CONFLICT (drive_id, user_id) DO UPDATE SET role = excluded.role",
-            params![drive_id, user_id, role.as_str()],
-        )?;
-        crate::drive_changes::bump(drive_id);
-        Ok(())
+        self.change_members(drive_id, |tx| {
+            tx.execute(
+                "INSERT INTO drive_members (drive_id, user_id, role) VALUES (?1, ?2, ?3) \
+                 ON CONFLICT (drive_id, user_id) DO UPDATE SET role = excluded.role",
+                params![drive_id, user_id, role.as_str()],
+            )?;
+            Ok(())
+        })
     }
 
+    /// Takes somebody out of a library. Its last owner stays.
     pub fn remove_drive_member(&self, drive_id: i64, user_id: i64) -> Result<()> {
-        self.db().execute("DELETE FROM drive_members WHERE drive_id = ?1 AND user_id = ?2 AND role <> 'owner'", params![drive_id, user_id])?;
+        self.change_members(drive_id, |tx| leave_library(tx, drive_id, user_id))
+    }
+
+    fn change_members(&self, drive_id: i64, change: impl FnOnce(&Tx) -> Result<()>) -> Result<()> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        change(&tx)?;
+        if owners_besides(&tx, drive_id, 0)? == 0 {
+            bail!(Refused("A library needs at least one owner."));
+        }
+        tx.commit()?;
+        drop(db);
         crate::drive_changes::bump(drive_id);
         Ok(())
     }
@@ -502,40 +529,6 @@ impl Store {
         let db = self.db_read();
         let st = db.prepare(&format!("SELECT {ITEM_COLUMNS} FROM drive_items WHERE drive_id = ?1 AND trashed = 0 ORDER BY CASE kind WHEN 'folder' THEN 0 ELSE 1 END, LOWER(name), id"))?;
         st.query_map([drive_id], item_from_row)
-    }
-
-    /// Collaborative documents, PDFs and Office files in a drive (not in the
-    /// recycle bin), with the folder path they sit in, for embedding on site
-    /// pages.
-    pub fn embeddable_items(&self, drive_id: i64) -> Result<Vec<(Item, String)>> {
-        let db = self.db_read();
-        let st = db.prepare(&format!(
-            "SELECT {ITEM_COLUMNS} FROM drive_items WHERE drive_id = ?1 AND trashed = 0 "
-        ))?;
-        let all = st.query_map([drive_id], item_from_row)?;
-        drop(db);
-        let folders: std::collections::HashMap<i64, (Option<i64>, String)> = all.iter().filter(|i| i.kind == "folder").map(|i| (i.id, (i.parent_id, i.name.clone()))).collect();
-        let mut out: Vec<(Item, String)> = all
-            .into_iter()
-            .filter(|i| i.kind == "doc" || (i.kind == "file" && crate::thumbs::source(&i.content_type, &i.name).is_some()))
-            .filter_map(|i| {
-                let mut path = Vec::new();
-                let mut at = i.parent_id;
-                while let Some(id) = at {
-                    // A folder that is missing here is in the recycle bin.
-                    let (up, name) = folders.get(&id)?;
-                    path.push(name.clone());
-                    at = *up;
-                    if path.len() > 64 {
-                        break;
-                    }
-                }
-                path.reverse();
-                Some((i, path.join(" / ")))
-            })
-            .collect();
-        out.sort_by_cached_key(|(i, p)| (p.to_lowercase(), i.name.to_lowercase()));
-        Ok(out)
     }
 
     /// Who made an item.
@@ -1518,11 +1511,24 @@ mod tests {
         let acc = s.doc_access(bob.id, doc).unwrap().unwrap();
         assert!(acc.read && !acc.write);
 
-        // An owner cannot be removed; a normal member can.
+        // Whoever is taken out of the library is off the lists of its folders
+        // too, which started as a copy of the members.
+        let folder = s.create_drive_folder(lib, None, "Verträge", owner.id).unwrap();
+        s.set_restricted(folder, true).unwrap();
+        assert_eq!(s.item_role(bob.id, lib, Some(folder)).unwrap(), Some(Role::Viewer));
         s.remove_drive_member(lib, bob.id).unwrap();
         assert!(s.role_in_drive(bob.id, lib).unwrap().is_none());
-        s.remove_drive_member(lib, owner.id).unwrap();
+        assert!(s.item_role(bob.id, lib, Some(folder)).unwrap().is_none() && s.folders_granted_to(bob.id).unwrap().is_empty());
+        // Somebody can still be given a single folder.
+        s.set_item_acl(folder, bob.id, Role::Viewer).unwrap();
+        assert_eq!(s.folders_granted_to(bob.id).unwrap().len(), 1);
+
+        // There is always an owner; of several, one can go.
+        assert!(s.remove_drive_member(lib, owner.id).is_err() && s.set_drive_member(lib, owner.id, Role::Editor).is_err());
         assert_eq!(s.role_in_drive(owner.id, lib).unwrap().unwrap(), Role::Owner);
+        s.set_drive_member(lib, bob.id, Role::Owner).unwrap();
+        s.remove_drive_member(lib, owner.id).unwrap();
+        assert!(s.role_in_drive(owner.id, lib).unwrap().is_none());
     }
 
     #[test]

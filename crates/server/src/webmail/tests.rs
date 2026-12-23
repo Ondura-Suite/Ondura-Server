@@ -1495,6 +1495,14 @@ fn plans_follow_library_roles() {
     let card = |assignees: Vec<i64>| body(serde_json::json!({ "card": { "planId": id, "bucketId": bucket, "title": "Write post", "assignees": assignees } }));
     // Only members can be assigned; a new assignee gets a notice.
     assert!(plan_api::save_card(&app, &user, &card(vec![eva.id])).is_err());
+    // Whoever left the library drops out when the card is saved again.
+    app.store.set_drive_member(lib, eva.id, crate::cloud::Role::Editor).unwrap();
+    let mut left = plan_api::save_card(&app, &user, &card(vec![eva.id, user.id])).unwrap()["card"].clone();
+    app.store.remove_drive_member(lib, eva.id).unwrap();
+    left["title"] = "Post".into();
+    let left = plan_api::save_card(&app, &user, &body(serde_json::json!({ "card": left }))).unwrap()["card"].clone();
+    assert_eq!(left["assignees"], serde_json::json!([user.id]));
+    plan_api::delete_card(&app, &user, &body(serde_json::json!({ "id": left["id"] }))).unwrap();
     let saved = plan_api::save_card(&app, &user, &card(vec![anna.id])).unwrap();
     assert_eq!(app.store.activities(anna.id, 5).unwrap()[0].kind, "plan_assigned");
     // Viewers read but can't change; outsiders see nothing.
@@ -2114,6 +2122,8 @@ fn plan_templates_and_start_dates() {
     let tid = plan_api::save_template(&app, &user, &body(serde_json::json!({ "plan": id, "name": "Sommerfest" }))).unwrap()["id"].as_i64().unwrap();
     let list = plan_api::templates(&app, &anna).unwrap();
     assert_eq!((list["templates"][0]["name"].as_str(), list["templates"][0]["tasks"].as_u64(), list["templates"][0]["canDelete"].as_bool()), (Some("Sommerfest"), Some(3), Some(false)));
+    app.store.db().execute("UPDATE plan_templates SET counts = '' WHERE id = ?1", [tid]).unwrap();
+    assert_eq!(plan_api::templates(&app, &anna).unwrap(), list);
     let t = app.store.plan_template(tid).unwrap().unwrap().template;
     // Dates count from the plan's earliest one (Budget, day 3, after the change above).
     let ev = t.buckets[1].cards.iter().find(|c| c.title == "Event").unwrap();
@@ -2195,6 +2205,11 @@ async fn repeating_site_events() {
     let resp = sa::feed_ics(&app, path.rsplit('/').next().unwrap());
     let text = String::from_utf8(futures::executor::block_on(axum::body::to_bytes(resp.into_body(), 1 << 20)).unwrap().to_vec()).unwrap();
     assert!(text.contains("EXDATE") && text.contains("RECURRENCE-ID"), "{text}");
+    // A calendar program that hears "not found" drops the calendar: while the
+    // database can't be asked, it is told to come back later.
+    let away = app.store.take_away("site_events");
+    assert_eq!(sa::feed_ics(&app, path.rsplit('/').next().unwrap()).status(), axum::http::StatusCode::SERVICE_UNAVAILABLE);
+    drop(away);
     // Taking a change back, and changing the series' time, restore the pattern.
     sa::save_occurrence(&app, &owner, &body(serde_json::json!({ "id": ev, "occurrence": start + 14 * 86_400, "reset": true }))).await.unwrap();
     assert_eq!(sa::events(&app, &owner, &format!("site={site}&from={}&to={}", start - 10, start + 40 * 86_400)).unwrap()["events"].as_array().unwrap().len(), 4);
@@ -2481,9 +2496,21 @@ fn saved_site_templates_are_shared_but_owned() {
     let site = site_api::from_template(&app, &user, &body(serde_json::json!({ "template": "team", "name": "Vertrieb", "lang": "de" }))).unwrap()["id"].as_i64().unwrap();
     // Only site owners save templates.
     assert!(site_api::save_template(&app, &anna, &body(serde_json::json!({ "site": site, "name": "X" }))).is_err());
+    // Everybody sees what a template holds: no names of folders that only
+    // some people may open.
+    let lib = app.store.site_drives(site).unwrap()[0];
+    app.store.create_drive_folder(lib, None, "Vorlagen", user.id).unwrap();
+    let hidden = app.store.create_drive_folder(lib, None, "Kündigungen", user.id).unwrap();
+    app.store.set_restricted(hidden, true).unwrap();
     let t = site_api::save_template(&app, &user, &body(serde_json::json!({ "site": site, "name": "Abteilung" }))).unwrap()["id"].as_i64().unwrap();
+    let (_, kept) = app.store.saved_site_template(t).unwrap().unwrap();
+    assert!(kept.libraries[0].folders.contains(&"Vorlagen".to_string()) && !kept.libraries[0].folders.contains(&"Kündigungen".to_string()));
     let list = site_api::saved_templates(&app, &anna).unwrap();
     assert_eq!(list["templates"][0]["name"], "Abteilung");
+    // One saved by an earlier release: what it holds is counted once.
+    app.store.db().execute("UPDATE site_templates SET counts = '' WHERE id = ?1", [t]).unwrap();
+    assert_eq!(site_api::saved_templates(&app, &anna).unwrap()["templates"][0]["counts"], list["templates"][0]["counts"]);
+    assert_eq!(list["templates"][0]["counts"][0], kept.libraries.len());
     assert_eq!(list["templates"][0]["canDelete"], false);
     let copy = site_api::from_template(&app, &anna, &body(serde_json::json!({ "template": format!("saved:{t}"), "name": "Einkauf" }))).unwrap()["id"].as_i64().unwrap();
     assert_eq!(app.store.site_drives(copy).unwrap().len(), app.store.site_drives(site).unwrap().len());
@@ -2947,6 +2974,17 @@ async fn calls_in_conversations() {
     assert_eq!(w["signals"].as_array().unwrap().last().unwrap()["kind"], "declined");
     calls::leave(&app, &user, &body(serde_json::json!({ "call": cid }))).unwrap();
     assert_eq!(app.store.activities(anna.id, 5).unwrap().iter().filter(|a| a.kind == "call_missed").count(), 1);
+    // Whoever blocked somebody isn't rung by them: not in their own
+    // conversation, not through a group, and not from another call.
+    chat::block(&app, &anna, &body(serde_json::json!({ "email": user.email, "block": true }))).unwrap();
+    assert!(calls::start(&app, &user, &body(serde_json::json!({ "chat": d }))).await.is_err());
+    let g = chat::open(&app, &user, &body(serde_json::json!({ "name": "Runde", "emails": ["anna@example.com", "out@example.com"] }))).await.unwrap()["id"].as_i64().unwrap();
+    let c = calls::start(&app, &user, &body(serde_json::json!({ "chat": g }))).await.unwrap()["call"].clone();
+    assert_eq!(c["ringing"].as_array().unwrap().iter().map(|p| p["email"].as_str().unwrap()).collect::<Vec<_>>(), ["out@example.com"]);
+    let invite = |email: &str| body(serde_json::json!({ "call": c["id"], "emails": [email, email] }));
+    assert!(calls::invite(&app, &user, &invite("anna@example.com")).await.is_err());
+    // She can still join the group's call.
+    calls::join(&app, &anna, &body(serde_json::json!({ "call": c["id"] }))).unwrap();
     // STUN/TURN servers from the settings.
     app.update_settings(&crate::app::SettingsOverrides { ice: Some(crate::calls::IceSettings { urls: vec!["stun:stun.example.com:3478".into()], ..Default::default() }), ..Default::default() }).unwrap();
     assert_eq!(calls::ice(&app, &user).unwrap()["iceServers"][0]["urls"][0], "stun:stun.example.com:3478");
@@ -3139,6 +3177,16 @@ async fn site_channels_in_meet() {
     assert!(chat::create_channel(&app, &viewer, &body(serde_json::json!({ "site": site, "name": "X" }))).is_err());
     assert!(chat::create_channel(&app, &out, &body(serde_json::json!({ "site": site, "name": "X" }))).is_err());
     let ch = chat::create_channel(&app, &anna, &body(serde_json::json!({ "site": site, "name": "Allgemein" }))).unwrap()["id"].as_i64().unwrap();
+    // The list of teams: channels by name, and how many people are in it.
+    let quiet = app.store.create_site(user.id, "Ablage", "").unwrap();
+    let teams = super::teams_api::list(&app, &user).unwrap();
+    let team = &teams["teams"][0];
+    assert_eq!((teams["teams"].as_array().unwrap().len(), team["name"].as_str(), team["members"].as_i64(), team["channels"][0]["name"].as_str()), (1, Some("Messe"), Some(3), Some("Allgemein")));
+    assert_eq!((teams["sites"].as_array().unwrap().len(), teams["sites"][0]["id"].as_i64()), (1, Some(quiet)));
+    assert!(super::teams_api::list(&app, &out).unwrap()["teams"].as_array().unwrap().is_empty());
+    let away = app.store.take_away("site_members");
+    assert!(super::teams_api::list(&app, &user).is_err());
+    drop(away);
     // Everyone in the site has it in Ondura Meet, with the site named.
     let l = chat::list(&app, &viewer).unwrap();
     let row = l["chats"].as_array().unwrap().iter().find(|c| c["id"] == ch).unwrap().clone();

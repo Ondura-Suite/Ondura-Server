@@ -7,12 +7,41 @@ use std::collections::HashMap;
 
 use anyhow::{Result, bail};
 
-use crate::db::params;
+use crate::db::{Tx, params};
 use crate::chat::{ChatMessage, MSG_COLS, MSG_FROM, msg_row};
 use crate::store::{Store, now};
 
 /// Most channels a site has.
 pub const MAX_CHANNELS: i64 = 50;
+
+/// The channels of someone's sites (`?1`) that they aren't in yet.
+const MISSING: &str = "FROM site_channels s JOIN site_members m ON m.site_id = s.site_id AND m.user_id = ?1 \
+     WHERE NOT EXISTS (SELECT 1 FROM chat_members c WHERE c.chat_id = s.chat_id AND c.user_id = ?1)";
+
+/// The channels someone is in without being in the site.
+const LEFT: &str = "FROM chat_members WHERE user_id = ?1 AND chat_id IN \
+     (SELECT s.chat_id FROM site_channels s WHERE NOT EXISTS (SELECT 1 FROM site_members m WHERE m.site_id = s.site_id AND m.user_id = ?1))";
+
+/// Puts someone into the channels of their sites and takes them out of all
+/// others, as part of `tx`. Whether that changed anything.
+pub(crate) fn settle_channels(tx: &Tx, user_id: i64) -> Result<bool> {
+    let added = tx.execute(
+        &format!(
+            "INSERT INTO chat_members (chat_id, user_id, last_read, joined) \
+             SELECT s.chat_id, ?1, COALESCE((SELECT MAX(x.id) FROM chat_messages x WHERE x.chat_id = s.chat_id), 0), 0 {MISSING}"
+        ),
+        [user_id],
+    )?;
+    let removed = tx.execute(&format!("DELETE {LEFT}"), [user_id])?;
+    Ok(added + removed > 0)
+}
+
+/// How many members a site has, and its channels by name: (conversation, name).
+#[derive(Debug, Default)]
+pub struct SiteChannels {
+    pub members: i64,
+    pub channels: Vec<(i64, String)>,
+}
 
 impl Store {
     pub fn create_site_channel(&self, site_id: i64, by: i64, name: &str) -> Result<i64> {
@@ -21,26 +50,26 @@ impl Store {
             bail!("The channel needs a name.");
         }
         let at = now();
-        let id: i64 = {
-            let db = self.db();
-            let n: i64 = db.query_row("SELECT COUNT(*) FROM site_channels WHERE site_id = ?1", [site_id], |r| r.get(0))?;
-            if n >= MAX_CHANNELS {
-                bail!("A site has at most {MAX_CHANNELS} channels.");
-            }
-            let taken: i64 = db.query_row(
-                "SELECT COUNT(*) FROM site_channels s JOIN chats c ON c.id = s.chat_id WHERE s.site_id = ?1 AND LOWER(c.name) = LOWER(?2)",
-                params![site_id, &name],
-                |r| r.get(0),
-            )?;
-            if taken > 0 {
-                bail!("The site already has a channel with that name.");
-            }
-            let id: i64 = db.query_row("INSERT INTO chats (kind, name, created_by, created) VALUES ('channel', ?1, ?2, ?3) RETURNING id", params![&name, by, at], |r| r.get(0))?;
-            db.execute("INSERT INTO site_channels (chat_id, site_id, created) VALUES (?1, ?2, ?3)", params![id, site_id, at])?;
-            // Everyone in the site sees all of it, from the start.
-            db.execute("INSERT INTO chat_members (chat_id, user_id, last_read, joined) SELECT ?1, user_id, 0, 0 FROM site_members WHERE site_id = ?2", params![id, site_id])?;
-            id
-        };
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let n: i64 = tx.query_row("SELECT COUNT(*) FROM site_channels WHERE site_id = ?1", [site_id], |r| r.get(0))?;
+        if n >= MAX_CHANNELS {
+            bail!("A site has at most {MAX_CHANNELS} channels.");
+        }
+        let taken: i64 = tx.query_row(
+            "SELECT COUNT(*) FROM site_channels s JOIN chats c ON c.id = s.chat_id WHERE s.site_id = ?1 AND LOWER(c.name) = LOWER(?2)",
+            params![site_id, &name],
+            |r| r.get(0),
+        )?;
+        if taken > 0 {
+            bail!("The site already has a channel with that name.");
+        }
+        let id: i64 = tx.query_row("INSERT INTO chats (kind, name, created_by, created) VALUES ('channel', ?1, ?2, ?3) RETURNING id", params![&name, by, at], |r| r.get(0))?;
+        tx.execute("INSERT INTO site_channels (chat_id, site_id, created) VALUES (?1, ?2, ?3)", params![id, site_id, at])?;
+        // Everyone in the site sees all of it, from the start.
+        tx.execute("INSERT INTO chat_members (chat_id, user_id, last_read, joined) SELECT ?1, user_id, 0, 0 FROM site_members WHERE site_id = ?2", params![id, site_id])?;
+        tx.commit()?;
+        drop(db);
         self.chat_changed();
         Ok(id)
     }
@@ -52,6 +81,28 @@ impl Store {
         st.query_map([site_id], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
+    /// The channels of all sites someone is in.
+    pub fn channels_of_sites(&self, user_id: i64) -> Result<HashMap<i64, SiteChannels>> {
+        let db = self.db_read();
+        let mut sites: HashMap<i64, SiteChannels> = db
+            .query_all(
+                "SELECT x.site_id, COUNT(*) FROM site_members m JOIN site_members x ON x.site_id = m.site_id WHERE m.user_id = ?1 GROUP BY x.site_id",
+                [user_id],
+                |r| Ok((r.get(0)?, SiteChannels { members: r.get(1)?, channels: Vec::new() })),
+            )?
+            .into_iter()
+            .collect();
+        let channels: Vec<(i64, i64, String)> = db.query_all(
+            "SELECT s.site_id, c.id, c.name FROM site_members m JOIN site_channels s ON s.site_id = m.site_id JOIN chats c ON c.id = s.chat_id WHERE m.user_id = ?1 ORDER BY LOWER(c.name), c.id",
+            [user_id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        for (site, id, name) in channels {
+            sites.entry(site).or_default().channels.push((id, name));
+        }
+        Ok(sites)
+    }
+
     /// The site a channel belongs to.
     pub fn channel_site(&self, chat_id: i64) -> Result<Option<i64>> {
         use crate::db::OptionalExtension;
@@ -61,25 +112,17 @@ impl Store {
     /// Bring someone's channel memberships in line with their sites. New
     /// members start with everything so far read.
     pub fn sync_channels(&self, user_id: i64) -> Result<()> {
-        let changed = {
-            let db = self.db();
-            let added = db.execute(
-                "INSERT INTO chat_members (chat_id, user_id, last_read, joined) \
-                 SELECT s.chat_id, ?1, COALESCE((SELECT MAX(x.id) FROM chat_messages x WHERE x.chat_id = s.chat_id), 0), 0 FROM site_channels s \
-                 JOIN site_members m ON m.site_id = s.site_id AND m.user_id = ?1 \
-                 WHERE NOT EXISTS (SELECT 1 FROM chat_members c WHERE c.chat_id = s.chat_id AND c.user_id = ?1)",
-                [user_id],
-            )?;
-            let removed = db.execute(
-                "DELETE FROM chat_members WHERE user_id = ?1 AND chat_id IN \
-                 (SELECT s.chat_id FROM site_channels s WHERE NOT EXISTS (SELECT 1 FROM site_members m WHERE m.site_id = s.site_id AND m.user_id = ?1))",
-                [user_id],
-            )?;
-            added + removed > 0
-        };
-        if changed {
-            self.chat_changed();
+        // Asked with every look at the chats; mostly there is nothing to do.
+        let differ: i64 = self.db_read().query_row(&format!("SELECT (SELECT COUNT(*) {MISSING}) + (SELECT COUNT(*) {LEFT})"), [user_id], |r| r.get(0))?;
+        if differ == 0 {
+            return Ok(());
         }
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        settle_channels(&tx, user_id)?;
+        tx.commit()?;
+        drop(db);
+        self.chat_changed();
         Ok(())
     }
 

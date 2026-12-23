@@ -143,7 +143,8 @@ impl Store {
 
     pub fn room_info(&self, user_id: i64) -> Result<RoomInfo> {
         let data: Option<String> = self.db_read().query_row("SELECT data FROM room_info WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?;
-        Ok(data.and_then(|d| serde_json::from_str(&d).ok()).unwrap_or_default())
+        // (Details that can't be read aren't those of a room anybody may book.)
+        Ok(data.map(|d| serde_json::from_str(&d)).transpose()?.unwrap_or_default())
     }
 
     /// Details of every room that has any, by account id.
@@ -151,7 +152,14 @@ impl Store {
         let db = self.db_read();
         let st = db.prepare("SELECT user_id, data FROM room_info")?;
         let rows: Vec<(i64, String)> = st.query_map(params![], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        Ok(rows.into_iter().filter_map(|(id, d)| serde_json::from_str(&d).ok().map(|i| (id, i))).collect())
+        let read = |(id, d): (i64, String)| match serde_json::from_str(&d) {
+            Ok(info) => Some((id, info)),
+            Err(e) => {
+                tracing::warn!("the details of room {id} can't be read: {e}");
+                None
+            }
+        };
+        Ok(rows.into_iter().filter_map(read).collect())
     }
 
     pub fn set_room_info(&self, user_id: i64, info: &RoomInfo) -> Result<()> {
@@ -168,6 +176,16 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn unreadable_details_are_not_those_of_an_open_room() {
+        let (s, user) = crate::store::test_store();
+        assert_eq!(s.room_info(user.id).unwrap().capacity, 0);
+        s.set_room_info(user.id, &RoomInfo { bookers: vec!["chef@example.com".into()], ..Default::default() }).unwrap();
+        s.db().execute("UPDATE room_info SET data = '{\"bookers\":7}' WHERE user_id = ?1", [user.id]).unwrap();
+        assert!(s.room_info(user.id).is_err());
+        assert!(s.room_infos().unwrap().is_empty());
+    }
 
     #[test]
     fn room_details_are_cleaned_and_matched() {

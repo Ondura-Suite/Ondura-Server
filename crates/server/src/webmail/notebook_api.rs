@@ -62,7 +62,7 @@ pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
     enabled(app)?;
     let id: i64 = query_param(query, "id").and_then(|v| v.parse().ok()).ok_or_else(|| bad("id required"))?;
     let (nb, role) = open(app, user, id)?;
-    let entry = app.store.notebooks_for(user.id).map_err(internal)?.into_iter().find(|e| e.notebook.id == id).ok_or_else(not_found)?;
+    let entry = app.store.notebook_for(user.id, id).map_err(internal)?.ok_or_else(not_found)?;
     let members = if nb.site_id == 0 { app.store.notebook_members(id).map_err(internal)? } else { Vec::new() };
     Ok(json!({ "notebook": entry, "role": role.as_str(), "pages": app.store.notebook_pages(id).map_err(internal)?, "members": members, "me": user.id }))
 }
@@ -248,11 +248,12 @@ pub fn from_notes(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     let folder = app.store.folder_by_role(user.id, "notes").map_err(internal)?.ok_or_else(not_found)?;
-    let notes: Vec<_> = app
+    let theirs = |i: &crate::store::Item| i.note().filter(|n| n.notebook == b.notebook.trim() && !b.notebook.trim().is_empty());
+    let notes: Vec<i64> = app
         .store
         .items_of_kind(folder.id, ItemKind::Note, 5000)
         .map_err(internal)?
-        .filter_map(|i| i.map(|i| i.note().filter(|n| n.notebook == b.notebook.trim() && !b.notebook.trim().is_empty()).map(|n| (i.id, n))).transpose())
+        .filter_map(|i| i.map(|i| theirs(&i).map(|_| i.id)).transpose())
         .collect::<anyhow::Result<_>>()
         .map_err(internal)?;
     if notes.is_empty() {
@@ -269,7 +270,8 @@ pub fn from_notes(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         }
     };
     let mut moved = 0;
-    for (item, note) in notes {
+    for item in notes {
+        let Some(note) = app.store.item(item).map_err(internal)?.and_then(|i| theirs(&i)) else { continue };
         let page = app.store.add_notebook_page(target, &note.section, &note.subject, &note_text(&note), user.id).map_err(internal)?;
         if note.pinned {
             app.store.update_notebook_page(page.id, None, None, Some(true), None).map_err(internal)?;
@@ -303,10 +305,12 @@ pub fn note_to_notebook(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// GET /page-templates?notebook= — the caller's own page templates and,
 /// with a notebook, that notebook's.
 pub fn page_templates(app: &Shared, user: &User, query: &str) -> ApiResult {
+    let notebook = query_param(query, "notebook").and_then(|v| v.parse::<i64>().ok()).filter(|id| *id > 0);
+    let _room = crate::http::room_for_list(app.store.page_templates_size(user.id, notebook.unwrap_or(0)).map_err(internal)?).map_err(internal)?;
     let mine = app.store.personal_page_templates(user.id).map_err(internal)?;
     let mut shared = Vec::new();
     let mut can_add = false;
-    if let Some(id) = query_param(query, "notebook").and_then(|v| v.parse::<i64>().ok()).filter(|id| *id > 0) {
+    if let Some(id) = notebook {
         enabled(app)?;
         let (nb, role) = open(app, user, id)?;
         can_add = role.can_write();

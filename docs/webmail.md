@@ -1017,7 +1017,9 @@ or video call with its people (groups of up to 8 ring everyone; in larger
 groups people join from the conversation). It rings in every open Ondura window
 of the others, with *Answer*, *Answer with video* and *Decline*, and on their
 phones and closed tabs through push notifications; after 45 seconds it stops
-ringing, and a call nobody answered shows as a missed call in the bell. An
+ringing, and a call nobody answered shows as a missed call in the bell.
+Somebody who blocked the caller isn't rung, neither by a group's call nor by
+being added to a running one; a group's call they can still join. An
 incoming call plays a ring tone, and the caller hears a quiet ringback until
 someone answers; entering a meeting or a running call plays a short chime,
 and in meetings and group calls soft tones say when someone comes or goes;
@@ -1159,14 +1161,16 @@ audience). Attendees come in without the lobby once a presenter is there
 see "n watching" instead of a picture per attendee, attendees don't learn who
 else watches, and one a presenter took out stays out until the webinar is
 over. With registration on,
-people outside give name and address on the webinar's page and get a
+people outside give name (at most 80 characters, no web address, since it
+stands in the mail) and address on the webinar's page and get a
 personal link by mail from the organiser (`?r=<token>`; joining without one
 isn't possible); people with an account here join without registering.
 Registering an address that is registered already doesn't show its link on
 the page: the mail with it goes out again (at most every ten minutes).
 The owner's list of webinars has the link and the registrations as CSV.
 **Q&A** (questions kept on the server, refreshed every few seconds while
-open): everyone asks (at most 50 questions each) and votes; presenters mark
+open): everyone asks (at most 50 questions each) and votes (up to 1,000
+votes a question); presenters mark
 questions as answered or
 hide them (hidden ones stay visible to the asker). Endpoints: `POST
 /mail/api/meet/webinar` (`{ title, start, end, description, presenters,
@@ -1306,8 +1310,11 @@ task that still waits for open tasks shows ⛓ with their number. Clicking a tas
 (not started, in progress, late, completed), per bucket, per person and by
 priority. Plan tasks assigned to you that are due today or overdue also appear
 in **My Day** under *From plans*, where they can be completed or opened. The
-plan overview shows each plan's open and late tasks and everything assigned to
-you; a person gets a notice when assigned.
+plan overview shows each plan's open and late tasks and what is assigned to
+you (up to 1,000 tasks, the ones due first); a person gets a notice when
+assigned. Somebody who has left the library drops out of a task the next time
+it is saved. At most 200 plans per library, 5,000 tasks with 20 MB of text per
+plan and 500 comments per task.
 
 *New plan* can start from a template: three come with the server (project,
 event, onboarding, in the language of the web app) and editors save any plan
@@ -1316,7 +1323,7 @@ library can use it (editors delete it). A template keeps buckets, labels and
 tasks with title, notes, labels, priority, checklist, dates and what they wait for — not people,
 progress, comments or attachments. Dates count in days from the plan's earliest
 date and are moved to the start day chosen for the new plan. At most 30 buckets,
-300 tasks, dates up to three years ahead and 100 templates per library.
+300 tasks, 2 MB, dates up to three years ahead and 100 templates per library.
 
 A plan has its own address
 (`/tasks#plan=<id>`). Endpoints: `GET /mail/api/plans`, `GET
@@ -1487,9 +1494,13 @@ server checks the time is still free under a lock (otherwise 409), makes a
 meeting in the owner's default calendar (organizer the owner, the person who
 booked as accepted attendee, the note and a cancel link in the description,
 the Meet link as place and online-meeting link when wanted), sends the
-invitation by mail and leaves a bell notice (`act_booking`). The cancel link
+invitation by mail and leaves a bell notice (`act_booking`). Nobody checks
+whether the address belongs to whoever typed it, and the mail goes out in the
+owner's name. So it says what was booked and under which name (at most 100
+characters, no web address), but not the note: that stands only in the
+owner's calendar. The cancel link
 (`/book/c/<32 hex>`) shows the appointment and cancels it: the meeting goes,
-a cancellation is mailed and the owner gets a notice
+its Meet link too, a cancellation is mailed and the owner gets a notice
 (`act_booking_cancel`). The owner sees the upcoming bookings under each page
 and can cancel them too. One address can hold three open bookings per page;
 a page takes up to 1,000 open bookings, a person up to 50 pages. Deleting a

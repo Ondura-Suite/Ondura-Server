@@ -32,6 +32,13 @@ fn call_for(app: &Shared, user: &User, id: i64) -> Result<crate::calls::Call, (S
     Ok(c)
 }
 
+/// Whether someone lets `caller` call them (hasn't blocked them).
+fn takes_calls(app: &Shared, id: i64, caller: i64) -> Result<bool, (StatusCode, String)> {
+    Ok(!app.store.settings(id).map_err(internal)?.meet.blocked.contains(&caller))
+}
+
+const NOT_FROM_YOU: &str = "This person doesn't take calls from you.";
+
 /// A meeting room's token and title for a call in it (`None` for a
 /// conversation's call).
 fn room_of(app: &Shared, c: &crate::calls::Call) -> Option<(String, String)> {
@@ -202,7 +209,7 @@ pub async fn start(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err(bad("Calls with people from other organisations aren't available yet."));
     }
     if super::chat_api::blocked_by_other(app, user, &c).map_err(internal)? {
-        return Err(bad("This person doesn't take calls from you."));
+        return Err(bad(NOT_FROM_YOU));
     }
     let members: Vec<i64> = app.store.chat_members(b.chat).map_err(internal)?.into_iter().map(|m| m.user_id).collect();
     if (members.len() > crate::calls::RING_UP_TO || c.kind == "channel") && app.calls.active(b.chat).is_none() {
@@ -216,7 +223,14 @@ pub async fn start(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         }
         return Ok(json!({ "call": call_json(app, &call, user.id) }));
     }
-    let (call, new) = app.calls.start(b.chat, user.id, &members, b.video, crate::store::now()).map_err(internal)?;
+    // In a group, whoever blocked the caller isn't rung either (and can join).
+    let mut rung = Vec::new();
+    for m in members {
+        if m <= 0 || m == user.id || takes_calls(app, m, user.id)? {
+            rung.push(m);
+        }
+    }
+    let (call, new) = app.calls.start(b.chat, user.id, &rung, b.video, crate::store::now()).map_err(internal)?;
     let now = crate::store::now();
     log(app, &call, |s| {
         if !new {
@@ -284,6 +298,8 @@ pub async fn invite(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     for e in b.emails.iter().map(|e| e.trim()).filter(|e| !e.is_empty()).take(crate::calls::MAX_IN_CALL) {
         let u = if e.contains('@') { app.store.user_for_login(e).map_err(internal)? } else { None };
         match u.filter(|u| u.kind == "user" && u.enabled) {
+            Some(u) if people.contains(&u.id) => {}
+            Some(u) if !takes_calls(app, u.id, user.id)? => return Err(bad(NOT_FROM_YOU)),
             Some(u) => people.push(u.id),
             None if crate::federation::is_external(app, e).map_err(internal)? => return Err(bad(format!("{e} is in another organisation; calls with people from other organisations aren't available yet."))),
             None => return Err(bad(format!("There is no account for {e}."))),

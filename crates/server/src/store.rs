@@ -648,7 +648,8 @@ CREATE TABLE IF NOT EXISTS plan_templates (
     name TEXT NOT NULL,
     data TEXT NOT NULL,
     created INTEGER NOT NULL,
-    created_by INTEGER NOT NULL
+    created_by INTEGER NOT NULL,
+    counts TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS smime_roots (
     id INTEGER PRIMARY KEY,
@@ -703,7 +704,8 @@ CREATE TABLE IF NOT EXISTS site_templates (
     description TEXT NOT NULL,
     data TEXT NOT NULL,
     created_by INTEGER NOT NULL,
-    created INTEGER NOT NULL
+    created INTEGER NOT NULL,
+    counts TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS smime_ocsp (
     url TEXT PRIMARY KEY,
@@ -1512,6 +1514,45 @@ CREATE TABLE IF NOT EXISTS client_devices (
     push_by TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (user_id, device_id)
 );
+-- When a row is deleted, the database looks for what hangs on it in every
+-- table that refers to it. Without an index it reads all of such a table for
+-- each row: deleting a list with thousands of entries took minutes, and
+-- nobody else can write meanwhile.
+CREATE INDEX IF NOT EXISTS aliases_user ON aliases(user_id);
+CREATE INDEX IF NOT EXISTS permissions_grantee ON permissions(grantee_id);
+CREATE INDEX IF NOT EXISTS calendar_shares_grantee ON calendar_shares(grantee_id);
+CREATE INDEX IF NOT EXISTS sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS collab_comments_user ON collab_comments(user_id);
+CREATE INDEX IF NOT EXISTS drive_checkouts_user ON drive_checkouts(user_id);
+CREATE INDEX IF NOT EXISTS drive_item_fields_column ON drive_item_fields(column_id);
+CREATE INDEX IF NOT EXISTS plan_tasks_bucket ON plan_tasks(bucket_id);
+CREATE INDEX IF NOT EXISTS plan_comments_user ON plan_comments(user_id);
+CREATE INDEX IF NOT EXISTS plan_attachments_item ON plan_attachments(item_id);
+CREATE INDEX IF NOT EXISTS send_on_behalf_grantee ON send_on_behalf(grantee_id);
+CREATE INDEX IF NOT EXISTS room_requests_room ON room_requests(room_id);
+CREATE INDEX IF NOT EXISTS push_subscriptions_user ON push_subscriptions(user_id);
+CREATE INDEX IF NOT EXISTS library_views_drive ON library_views(drive_id);
+CREATE INDEX IF NOT EXISTS library_views_owner ON library_views(owner_id);
+CREATE INDEX IF NOT EXISTS site_members_user ON site_members(user_id);
+CREATE INDEX IF NOT EXISTS site_drives_site ON site_drives(site_id);
+CREATE INDEX IF NOT EXISTS site_lists_site ON site_lists(site_id);
+CREATE INDEX IF NOT EXISTS site_list_items_list ON site_list_items(list_id);
+CREATE INDEX IF NOT EXISTS site_pages_site ON site_pages(site_id);
+CREATE INDEX IF NOT EXISTS site_list_comments_item ON site_list_comments(item_id);
+CREATE INDEX IF NOT EXISTS site_list_history_item ON site_list_history(item_id);
+CREATE INDEX IF NOT EXISTS site_list_views_list ON site_list_views(list_id);
+CREATE INDEX IF NOT EXISTS site_list_views_owner ON site_list_views(owner_id);
+CREATE INDEX IF NOT EXISTS site_feeds_user ON site_feeds(user_id);
+CREATE INDEX IF NOT EXISTS site_feeds_site ON site_feeds(site_id);
+CREATE INDEX IF NOT EXISTS plan_templates_drive ON plan_templates(drive_id);
+CREATE INDEX IF NOT EXISTS notebooks_owner ON notebooks(owner_id);
+CREATE INDEX IF NOT EXISTS notebook_members_user ON notebook_members(user_id);
+CREATE INDEX IF NOT EXISTS notebook_pages_notebook ON notebook_pages(notebook_id);
+CREATE INDEX IF NOT EXISTS admin_role_members_user ON admin_role_members(user_id);
+CREATE INDEX IF NOT EXISTS scheduled_mail_user ON scheduled_mail(user_id);
+CREATE INDEX IF NOT EXISTS snoozed_mail_user ON snoozed_mail(user_id);
+CREATE INDEX IF NOT EXISTS drive_favorites_item ON drive_favorites(item_id);
+CREATE INDEX IF NOT EXISTS notebooks_site ON notebooks(site_id);
 "#;
 
 pub fn now() -> i64 {
@@ -2889,35 +2930,57 @@ impl Store {
     }
 
     /// Before an account goes: what it holds for others passes on, so it
-    /// isn't deleted with the account. Libraries it owns go to another
-    /// member (an owner first, else an editor or viewer, who becomes owner);
+    /// isn't deleted with the account. Sites and libraries nobody else owns
+    /// go to another member (an editor first, else a viewer, who becomes owner);
     /// its documents in libraries that stay go to the library's owner; its
     /// site notebooks stay with the site, and its pictures that such content
     /// shows go to that content's owner. A library without other members,
     /// and the personal drive, go with the account.
     pub fn hand_over(&self, user_id: i64) -> Result<()> {
-        {
-            let db = self.db();
-            let libs: Vec<i64> = db.prepare("SELECT id FROM drives WHERE owner_id = ?1 AND kind = 'library'")?.query_map([user_id], |r| r.get(0))?;
-            for lib in libs {
-                let heir: Option<i64> = db
-                    .query_row(
-                        "SELECT user_id FROM drive_members WHERE drive_id = ?1 AND user_id <> ?2 ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, user_id LIMIT 1",
-                        params![lib, user_id],
-                        |r| r.get(0),
-                    )
-                    .optional()?;
-                let Some(heir) = heir else { continue };
-                db.execute("UPDATE drives SET owner_id = ?2 WHERE id = ?1", params![lib, heir])?;
-                db.execute("UPDATE drive_members SET role = 'owner' WHERE drive_id = ?1 AND user_id = ?2", params![lib, heir])?;
-                crate::drive_changes::bump(lib);
+        // Who comes next in a site or library.
+        let next = |tx: &crate::db::Tx, members: &str, column: &str, id: i64| -> Result<Option<i64>> {
+            tx.query_opt(
+                &format!(
+                    "SELECT m.user_id FROM {members} m JOIN users u ON u.id = m.user_id WHERE m.{column} = ?1 AND m.user_id <> ?2 \
+                     ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, u.enabled DESC, m.user_id LIMIT 1"
+                ),
+                params![id, user_id],
+                |r| r.get(0),
+            )
+        };
+        let mut changed = Vec::new();
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let sites: Vec<i64> = tx.query_all(
+            "SELECT m.site_id FROM site_members m WHERE m.user_id = ?1 AND m.role = 'owner' \
+             AND NOT EXISTS (SELECT 1 FROM site_members o WHERE o.site_id = m.site_id AND o.role = 'owner' AND o.user_id <> ?1)",
+            [user_id],
+            |r| r.get(0),
+        )?;
+        for site in sites {
+            if let Some(heir) = next(&tx, "site_members", "site_id", site)? {
+                changed.extend(crate::sites::place_member(&tx, site, heir, crate::cloud::Role::Owner)?);
             }
-            db.execute(
-                "UPDATE collab_docs SET owner_id = (SELECT d.owner_id FROM drive_items i JOIN drives d ON d.id = i.drive_id WHERE i.doc_id = collab_docs.id LIMIT 1)
-                 WHERE owner_id = ?1 AND EXISTS (SELECT 1 FROM drive_items i JOIN drives d ON d.id = i.drive_id WHERE i.doc_id = collab_docs.id AND d.owner_id <> ?1)",
-                [user_id],
-            )?;
         }
+        let libs: Vec<i64> = tx.query_all(
+            "SELECT d.id FROM drives d WHERE d.kind = 'library' AND (d.owner_id = ?1 OR EXISTS (SELECT 1 FROM drive_members m WHERE m.drive_id = d.id AND m.user_id = ?1 AND m.role = 'owner'))",
+            [user_id],
+            |r| r.get(0),
+        )?;
+        for lib in libs {
+            let Some(heir) = next(&tx, "drive_members", "drive_id", lib)? else { continue };
+            tx.execute("UPDATE drives SET owner_id = ?2 WHERE id = ?1 AND owner_id = ?3", params![lib, heir, user_id])?;
+            tx.execute("UPDATE drive_members SET role = 'owner' WHERE drive_id = ?1 AND user_id = ?2", params![lib, heir])?;
+            changed.push(lib);
+        }
+        tx.execute(
+            "UPDATE collab_docs SET owner_id = (SELECT d.owner_id FROM drive_items i JOIN drives d ON d.id = i.drive_id WHERE i.doc_id = collab_docs.id LIMIT 1)
+             WHERE owner_id = ?1 AND EXISTS (SELECT 1 FROM drive_items i JOIN drives d ON d.id = i.drive_id WHERE i.doc_id = collab_docs.id AND d.owner_id <> ?1)",
+            [user_id],
+        )?;
+        tx.commit()?;
+        drop(db);
+        changed.into_iter().for_each(crate::drive_changes::bump);
         self.hand_over_notebooks(user_id)?;
         self.hand_over_images(user_id)?;
         Ok(())
@@ -2967,6 +3030,12 @@ impl Store {
     /// the image. `None` means no avatar.
     pub fn avatar_updated(&self, user_id: i64) -> Result<Option<i64>> {
         self.db_read().query_row("SELECT updated FROM avatars WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()
+    }
+
+    /// The same for all members of a library who have one.
+    pub fn member_avatars(&self, drive_id: i64) -> Result<HashMap<i64, i64>> {
+        let list = self.db_read().query_all("SELECT a.user_id, a.updated FROM drive_members m JOIN avatars a ON a.user_id = m.user_id WHERE m.drive_id = ?1", [drive_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(list.into_iter().collect())
     }
 
     pub fn delete_avatar(&self, user_id: i64) -> Result<()> {
@@ -5063,11 +5132,12 @@ fn postgres_backend_smoke() {
     s.delete_list_view(lv).unwrap();
     let tpl = crate::plans::Template { labels: vec![], buckets: vec![crate::plans::TemplateBucket { name: "B".into(), cards: vec![crate::plans::TemplateCard { title: "C".into(), due_day: Some(2), ..Default::default() }] }] };
     let tid = s.save_plan_template(lib, "T", &tpl, u.id).unwrap();
-    assert_eq!(s.plan_templates(&[lib]).unwrap()[0].template, tpl);
+    assert_eq!(s.plan_template(tid).unwrap().unwrap().template, tpl);
+    assert_eq!(s.plan_templates(u.id).unwrap()[0].counts, crate::plans::TemplateCounts { buckets: 1, tasks: 1, has_dates: true });
     let tp = s.create_plan_from_template(lib, "P", &tpl, 1000, u.id).unwrap();
     assert_eq!(s.cards(tp).unwrap()[0].due, Some(1000 + 2 * 86_400));
     assert_eq!(s.plan_as_template(tp).unwrap().buckets[0].cards[0].due_day, Some(0));
-    assert_eq!(s.plans_libraries(u.id).unwrap().len(), 1);
+    assert_eq!(s.plans_for(u.id).unwrap().iter().map(|p| (p.plan.name.as_str(), p.total, p.open, p.late)).collect::<Vec<_>>(), [("P", 1, 1, 1)]);
     s.delete_plan_template(tid).unwrap();
     let pc = s.cards(tp).unwrap()[0].clone();
     let pc2 = s.save_card(&crate::plans::Card { id: 0, title: "D".into(), depends_on: vec![pc.id], ..pc.clone() }, u.id).unwrap();
@@ -5232,7 +5302,7 @@ fn postgres_backend_smoke() {
     assert!(s.site_calendar_mirror_users().unwrap().is_empty());
     assert!(s.is_mirror_folder(mf).unwrap());
     assert!(s.site_calendar_mirror_folders(u.id).unwrap().is_empty());
-    let _ = s.cards_for_copies(u.id, 0).unwrap();
+    let _ = s.cards_assigned_to(u.id, Some(0)).unwrap();
     assert!(s.plan_mirror_folder(u.id).unwrap().is_none());
     assert!(s.plan_mirror_users().unwrap().is_empty());
     s.set_digest_sent(u.id, 100).unwrap();
@@ -5262,8 +5332,6 @@ fn postgres_backend_smoke() {
     assert_eq!(s.proposal_answer(4242).unwrap().as_deref(), Some("accepted"));
     let pdf_folder = s.create_drive_folder(lib, None, "Pläne", u.id).unwrap();
     s.create_drive_file(lib, Some(pdf_folder), "Lageplan.PDF", 3, "application/octet-stream", u.id).unwrap();
-    let emb = s.embeddable_items(lib).unwrap();
-    assert_eq!(emb.iter().map(|(i, p)| (i.name.as_str(), p.as_str())).collect::<Vec<_>>(), [("Bleibt", ""), ("Lageplan.PDF", "Pläne")]);
     let page = s.save_site_page(site, None, &crate::sites::PageInput { title: "News", body: "Hello", news: true, layout: None }, "PG").unwrap();
     s.save_site_page(site, Some(page), &crate::sites::PageInput { title: "News 2", body: "Hello again", news: true, layout: None }, "PG").unwrap();
     let mut part = crate::sites::WebPart { kind: "text".into(), text: "Laid out".into(), ..Default::default() };
@@ -5311,6 +5379,26 @@ mod tests {
         for a in ["a\r\nb@example.com", "a\tb@example.com", "a\u{a0}b@example.com", "anna@example.com@other.org", "a;b@example.com", "a\\b@example.com", "@example.com", "a@b", "a@exa mple.com"] {
             assert!(normalize_address(a).is_err(), "{a:?}");
         }
+    }
+
+    /// Deleting a row looks for the rows that point to it. Without an index
+    /// that reads their whole table, for each row deleted.
+    #[test]
+    fn every_reference_has_an_index() {
+        let s = Store::open(Path::new(":memory:")).unwrap();
+        let db = s.db();
+        let list = |sql: &str, of: &str| db.query_all(&sql.replace("{}", of), params![], |r| r.get::<_, String>(0)).unwrap();
+        let mut missing = Vec::new();
+        for (table, _) in schema_tables(SCHEMA) {
+            // The first column of the primary key and of each index.
+            let mut first = list("SELECT name FROM pragma_table_info('{}') WHERE pk = 1", table);
+            for index in list("SELECT name FROM pragma_index_list('{}')", table) {
+                first.extend(list("SELECT name FROM pragma_index_info('{}') WHERE seqno = 0 AND name IS NOT NULL", &index));
+            }
+            let points = list("SELECT \"from\" FROM pragma_foreign_key_list('{}')", table);
+            missing.extend(points.into_iter().filter(|c| !first.contains(c)).map(|c| format!("{table}.{c}")));
+        }
+        assert!(missing.is_empty(), "no index for {missing:?}");
     }
 
     #[test]

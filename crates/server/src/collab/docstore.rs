@@ -3,7 +3,7 @@
 use anyhow::{bail, Result};
 use serde_json::Value;
 
-use crate::db::{params, OptionalExtension};
+use crate::db::{params, OptionalExtension, Tx};
 
 use super::ot::{to_u16, Parts, TextOp};
 use crate::store::{now, sql_list, Portions, Store};
@@ -101,15 +101,10 @@ pub struct Access {
 
 impl Store {
     pub fn create_doc(&self, owner_id: i64, name: &str) -> Result<i64> {
-        let name = name.trim();
-        let name = if name.is_empty() { "Untitled" } else { name };
-        let ts = now();
-        let db = self.db();
-        let id: i64 = db.query_row(
-            "INSERT INTO collab_docs (owner_id, name, content, revision, created, updated) VALUES (?1, ?2, '', 0, ?3, ?3) RETURNING id",
-            params![owner_id, name, ts],
-            |r| r.get(0),
-        )?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let id = new_doc(&tx, owner_id, name)?;
+        tx.commit()?;
         Ok(id)
     }
 
@@ -476,108 +471,125 @@ impl Store {
     /// broadcast to the other participants. Runs under the store lock, so
     /// concurrent submissions are serialised and can't race.
     pub fn apply_op(&self, doc_id: i64, user_id: i64, base_rev: i64, op_json: &Value) -> Result<(i64, Value)> {
-        if op_json.as_array().is_some_and(|parts| parts.len() > MOST_PARTS) {
-            bail!("the operation has too many parts");
-        }
         let mut db = self.db();
         let tx = db.transaction()?;
-        let cur_rev: i64 = tx.query_row("SELECT revision FROM collab_docs WHERE id = ?1", [doc_id], |r| r.get(0))?;
-        if base_rev > cur_rev || base_rev < 0 {
-            bail!("base revision {base_rev} out of range (current {cur_rev})");
-        }
-        if cur_rev - base_rev > MOST_BEHIND {
-            bail!("base revision {base_rev} too far behind (current {cur_rev})");
-        }
-        let (content, log): (String, i64) = tx.query_row("SELECT content, log_size FROM collab_docs WHERE id = ?1", [doc_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        let doc_u16 = to_u16(&content);
-
-        // The document length the client built its operation against.
-        let base_len: u32 = if base_rev == cur_rev {
-            doc_u16.len() as u32
-        } else {
-            // The first concurrent op records the length it applied to.
-            tx.query_row(
-                "SELECT base_len FROM collab_ops WHERE doc_id = ?1 AND revision = ?2",
-                params![doc_id, base_rev + 1],
-                |r| r.get(0),
-            )?
-        };
-
-        let mut incoming = TextOp::from_json(op_json, base_len).map_err(|e| anyhow::anyhow!(e))?;
-
-        // Transform the incoming op forward over each already-committed op.
-        let (mut at, mut work) = (base_rev, 0);
-        while at < cur_rev {
-            let page: Vec<(i64, String, u32)> = tx.query_all(
-                "SELECT revision, op, base_len FROM collab_ops WHERE doc_id = ?1 AND revision > ?2 ORDER BY revision LIMIT 20",
-                params![doc_id, at],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )?;
-            let Some(last) = page.last() else { bail!("the changes since revision {base_rev} are missing") };
-            at = last.0;
-            for (_, op, server_base_len) in &page {
-                work += op.len() + incoming.inserted();
-                if work > MOST_WORK {
-                    bail!("base revision {base_rev} too far behind (current {cur_rev})");
-                }
-                let server_op = TextOp::from_json(&serde_json::from_str(op)?, *server_base_len).map_err(|e| anyhow::anyhow!(e))?;
-                // incoming and server_op share the same base here.
-                let (incoming_prime, _server_prime) = TextOp::transform(&incoming, &server_op).map_err(|e| anyhow::anyhow!(e))?;
-                incoming = incoming_prime;
-            }
-        }
-
-        // Now incoming applies to the current content.
-        if incoming.base_len() != doc_u16.len() as u32 {
-            bail!("reconciled operation does not fit the current document");
-        }
-        if incoming.target_len() > MAX_DOC_LEN {
-            bail!("document would exceed the size limit");
-        }
-        let content = super::ot::from_u16(&incoming.apply(&doc_u16).map_err(|e| anyhow::anyhow!(e))?);
-        let new_rev = cur_rev + 1;
-        let transformed = incoming.to_json();
-        let op = transformed.to_string();
-
-        tx.execute(
-            "INSERT INTO collab_ops (doc_id, revision, user_id, op, base_len, ts) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-            params![doc_id, new_rev, user_id, &op, doc_u16.len() as u32, now()],
-        )?;
-        // Also a change of one letter takes a row.
-        let mut log = log + op.len() as i64 + 100;
-        if log > LOG_KEPT {
-            // The text as it is now, for replays to start from. What was
-            // changed before the one kept last time goes.
-            tx.execute("INSERT INTO collab_snapshots (doc_id, revision, content) VALUES (?1, ?2, ?3)", params![doc_id, new_rev, &content])?;
-            let before: Option<i64> =
-                tx.query_row("SELECT revision FROM collab_snapshots WHERE doc_id = ?1 AND revision < ?2 ORDER BY revision DESC LIMIT 1", params![doc_id, new_rev], |r| r.get(0)).optional()?;
-            if let Some(before) = before {
-                tx.execute("DELETE FROM collab_ops WHERE doc_id = ?1 AND revision <= ?2", params![doc_id, before])?;
-                tx.execute("DELETE FROM collab_snapshots WHERE doc_id = ?1 AND revision < ?2", params![doc_id, before])?;
-            }
-            log = 0;
-        }
-        tx.execute("UPDATE collab_docs SET content = ?1, revision = ?2, updated = ?3, log_size = ?4 WHERE id = ?5", params![content, new_rev, now(), log, doc_id])?;
-        // Comment anchors move with the text: text typed at the start of a
-        // commented range stays outside it, and so does text typed at its end.
-        // Those behind a change all move by the same.
-        let anchors: Vec<(i64, u32, u32)> = tx.query_all(
-            "SELECT id, start_pos, end_pos FROM collab_comments WHERE doc_id = ?1 AND parent_id IS NULL",
-            [doc_id],
-            |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u32, r.get::<_, i64>(2)? as u32)),
-        )?;
-        let mut moves: std::collections::BTreeMap<(i64, i64), Vec<String>> = Default::default();
-        for (cid, start, end) in anchors {
-            let s2 = incoming.transform_index(start, true);
-            let e2 = incoming.transform_index(end, false).max(s2);
-            if (s2, e2) != (start, end) {
-                moves.entry((s2 as i64 - start as i64, e2 as i64 - end as i64)).or_default().push(cid.to_string());
-            }
-        }
-        for ((by, end_by), ids) in moves {
-            tx.execute(&format!("UPDATE collab_comments SET start_pos = start_pos + ?1, end_pos = end_pos + ?2 WHERE id IN ({})", ids.join(",")), params![by, end_by])?;
-        }
+        let done = change_doc(&tx, doc_id, user_id, base_rev, op_json)?;
         tx.commit()?;
-        Ok((new_rev, transformed))
+        Ok(done)
     }
+}
+
+/// Make an empty document as part of `tx`; returns its id.
+pub(crate) fn new_doc(tx: &Tx, owner_id: i64, name: &str) -> Result<i64> {
+    let name = name.trim();
+    let name = if name.is_empty() { "Untitled" } else { name };
+    tx.query_row(
+        "INSERT INTO collab_docs (owner_id, name, content, revision, created, updated) VALUES (?1, ?2, '', 0, ?3, ?3) RETURNING id",
+        params![owner_id, name, now()],
+        |r| r.get(0),
+    )
+}
+
+/// [`Store::apply_op`] as part of `tx`.
+pub(crate) fn change_doc(tx: &Tx, doc_id: i64, user_id: i64, base_rev: i64, op_json: &Value) -> Result<(i64, Value)> {
+    if op_json.as_array().is_some_and(|parts| parts.len() > MOST_PARTS) {
+        bail!("the operation has too many parts");
+    }
+    let cur_rev: i64 = tx.query_row("SELECT revision FROM collab_docs WHERE id = ?1", [doc_id], |r| r.get(0))?;
+    if base_rev > cur_rev || base_rev < 0 {
+        bail!("base revision {base_rev} out of range (current {cur_rev})");
+    }
+    if cur_rev - base_rev > MOST_BEHIND {
+        bail!("base revision {base_rev} too far behind (current {cur_rev})");
+    }
+    let (content, log): (String, i64) = tx.query_row("SELECT content, log_size FROM collab_docs WHERE id = ?1", [doc_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let doc_u16 = to_u16(&content);
+
+    // The document length the client built its operation against.
+    let base_len: u32 = if base_rev == cur_rev {
+        doc_u16.len() as u32
+    } else {
+        // The first concurrent op records the length it applied to.
+        tx.query_row(
+            "SELECT base_len FROM collab_ops WHERE doc_id = ?1 AND revision = ?2",
+            params![doc_id, base_rev + 1],
+            |r| r.get(0),
+        )?
+    };
+
+    let mut incoming = TextOp::from_json(op_json, base_len).map_err(|e| anyhow::anyhow!(e))?;
+
+    // Transform the incoming op forward over each already-committed op.
+    let (mut at, mut work) = (base_rev, 0);
+    while at < cur_rev {
+        let page: Vec<(i64, String, u32)> = tx.query_all(
+            "SELECT revision, op, base_len FROM collab_ops WHERE doc_id = ?1 AND revision > ?2 ORDER BY revision LIMIT 20",
+            params![doc_id, at],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let Some(last) = page.last() else { bail!("the changes since revision {base_rev} are missing") };
+        at = last.0;
+        for (_, op, server_base_len) in &page {
+            work += op.len() + incoming.inserted();
+            if work > MOST_WORK {
+                bail!("base revision {base_rev} too far behind (current {cur_rev})");
+            }
+            let server_op = TextOp::from_json(&serde_json::from_str(op)?, *server_base_len).map_err(|e| anyhow::anyhow!(e))?;
+            // incoming and server_op share the same base here.
+            let (incoming_prime, _server_prime) = TextOp::transform(&incoming, &server_op).map_err(|e| anyhow::anyhow!(e))?;
+            incoming = incoming_prime;
+        }
+    }
+
+    // Now incoming applies to the current content.
+    if incoming.base_len() != doc_u16.len() as u32 {
+        bail!("reconciled operation does not fit the current document");
+    }
+    if incoming.target_len() > MAX_DOC_LEN {
+        bail!("document would exceed the size limit");
+    }
+    let content = super::ot::from_u16(&incoming.apply(&doc_u16).map_err(|e| anyhow::anyhow!(e))?);
+    let new_rev = cur_rev + 1;
+    let transformed = incoming.to_json();
+    let op = transformed.to_string();
+
+    tx.execute(
+        "INSERT INTO collab_ops (doc_id, revision, user_id, op, base_len, ts) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![doc_id, new_rev, user_id, &op, doc_u16.len() as u32, now()],
+    )?;
+    // Also a change of one letter takes a row.
+    let mut log = log + op.len() as i64 + 100;
+    if log > LOG_KEPT {
+        // The text as it is now, for replays to start from. What was
+        // changed before the one kept last time goes.
+        tx.execute("INSERT INTO collab_snapshots (doc_id, revision, content) VALUES (?1, ?2, ?3)", params![doc_id, new_rev, &content])?;
+        let before: Option<i64> =
+            tx.query_row("SELECT revision FROM collab_snapshots WHERE doc_id = ?1 AND revision < ?2 ORDER BY revision DESC LIMIT 1", params![doc_id, new_rev], |r| r.get(0)).optional()?;
+        if let Some(before) = before {
+            tx.execute("DELETE FROM collab_ops WHERE doc_id = ?1 AND revision <= ?2", params![doc_id, before])?;
+            tx.execute("DELETE FROM collab_snapshots WHERE doc_id = ?1 AND revision < ?2", params![doc_id, before])?;
+        }
+        log = 0;
+    }
+    tx.execute("UPDATE collab_docs SET content = ?1, revision = ?2, updated = ?3, log_size = ?4 WHERE id = ?5", params![content, new_rev, now(), log, doc_id])?;
+    // Comment anchors move with the text: text typed at the start of a
+    // commented range stays outside it, and so does text typed at its end.
+    // Those behind a change all move by the same.
+    let anchors: Vec<(i64, u32, u32)> = tx.query_all(
+        "SELECT id, start_pos, end_pos FROM collab_comments WHERE doc_id = ?1 AND parent_id IS NULL",
+        [doc_id],
+        |r| Ok((r.get(0)?, r.get::<_, i64>(1)? as u32, r.get::<_, i64>(2)? as u32)),
+    )?;
+    let mut moves: std::collections::BTreeMap<(i64, i64), Vec<String>> = Default::default();
+    for (cid, start, end) in anchors {
+        let s2 = incoming.transform_index(start, true);
+        let e2 = incoming.transform_index(end, false).max(s2);
+        if (s2, e2) != (start, end) {
+            moves.entry((s2 as i64 - start as i64, e2 as i64 - end as i64)).or_default().push(cid.to_string());
+        }
+    }
+    for ((by, end_by), ids) in moves {
+        tx.execute(&format!("UPDATE collab_comments SET start_pos = start_pos + ?1, end_pos = end_pos + ?2 WHERE id IN ({})", ids.join(",")), params![by, end_by])?;
+    }
+    Ok((new_rev, transformed))
 }

@@ -93,29 +93,6 @@ fn from_app(t: &Task, before: &Card) -> Card {
 }
 
 impl Store {
-    /// Plan tasks assigned to someone for their copies: open ones, and those
-    /// completed since `done_since` (card, plan name).
-    pub fn cards_for_copies(&self, user_id: i64, done_since: i64) -> Result<Vec<(Card, String)>> {
-        let mut list = self.cards_assigned_to(user_id)?;
-        let done: Vec<i64> = {
-            let db = self.db_read();
-            let st = db.prepare(
-                "SELECT t.id FROM plan_tasks t JOIN plan_assignees a ON a.task_id = t.id AND a.user_id = ?1 \
-                 JOIN plans p ON p.id = t.plan_id JOIN drive_members m ON m.drive_id = p.drive_id AND m.user_id = ?1 \
-                 WHERE t.progress = 100 AND t.completed_at >= ?2",
-            )?;
-            st.query_map(params![user_id, done_since], |r| r.get(0))?
-        };
-        for id in done {
-            if let Some(c) = self.card(id)?
-                && let Some(p) = self.plan(c.plan_id)?
-            {
-                list.push((c, p.name));
-            }
-        }
-        Ok(list)
-    }
-
     pub fn plan_mirror_folder(&self, user_id: i64) -> Result<Option<i64>> {
         use crate::db::OptionalExtension;
         self.db_read().query_row("SELECT folder_id FROM plan_mirror_folders WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()
@@ -141,7 +118,7 @@ pub async fn mirror_plan_tasks(app: &Shared, user: &User) -> Result<()> {
         return Ok(());
     }
     let store = &app.store;
-    let cards = store.cards_for_copies(user.id, now() - KEEP_DONE)?;
+    let cards = store.cards_assigned_to(user.id, Some(now() - KEEP_DONE))?;
     let existing = match store.plan_mirror_folder(user.id)? {
         Some(f) => store.folder(f)?.filter(|f| !f.deleted && f.user_id == user.id && f.class == FolderClass::Tasks),
         None => None,
@@ -204,7 +181,7 @@ pub async fn mirror_plan_tasks(app: &Shared, user: &User) -> Result<()> {
     // 2. What changed in the plans.
     let rows = store.plan_rows(folder)?;
     let items: HashMap<i64, crate::store::Item> = store.items(folder, 0, 5000)?.into_iter().filter(|i| i.kind == ItemKind::Task).map(|i| (i.id, i)).collect();
-    let cards = store.cards_for_copies(user.id, now() - KEEP_DONE)?;
+    let cards = store.cards_assigned_to(user.id, Some(now() - KEEP_DONE))?;
     for (card, plan) in &cards {
         let sig = signature(card, plan);
         let row = rows.iter().find(|r| r.task_id == card.id).and_then(|r| items.get(&r.item_id).map(|i| (r, i)));

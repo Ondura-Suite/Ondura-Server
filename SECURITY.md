@@ -281,6 +281,12 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   whole first, six downloads of a 512 MB file held 3 GB.) Handlers that
   must have a whole file in memory (editors, signature check, filing into
   the archive) look at its size first.
+- **Lists people fill.** Lists of a site, plans, notebooks and templates have
+  a limit for their number and for the text in them, and what an overview
+  shows is counted by the database instead of being loaded. Every reference
+  between tables has an index (a test checks it): without one, deleting a list
+  with thousands of entries reads the whole table for each of them, and nobody
+  can write meanwhile.
 - **What the server remembers.** Lists that grow with what clients ask for
   have a bound: EWS notification subscriptions (32 per account, forgotten
   after six idle hours), app passwords (the 100 most recently used per
@@ -465,6 +471,17 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 - **Members of lists and teams.** Who is on a list and what a team's member
   may open change in one transaction, so nobody who was taken out keeps the
   team's mailbox. A deleted account's addresses leave all lists with it.
+- **Members of sites and libraries.** Whoever is taken out of a site leaves
+  its libraries, its channels and the lists of folders with their own
+  permissions in the same transaction, an owner like everybody else. (Such a
+  list begins as a copy of the members; up to 1.1.100 people stayed on it, and
+  owners stayed owners of the site's libraries.) The rule that a site and a
+  library keep at least one owner is checked in that transaction too, so two
+  owners can't take each other out at the same moment.
+- **What strangers type isn't mailed.** Booking pages and webinars send mail
+  to whatever address somebody enters, in the name of the page's owner. It
+  holds what was booked and the name given (short, one line, no web address)
+  and nothing else they typed; a note stands only in the owner's calendar.
 - **Booking pages of a team.** Such a page shows anyone with its link when
   the people in the team are free, puts meetings into their calendars and
   sends the invitations in their name. Who makes the page can name a

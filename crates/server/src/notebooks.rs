@@ -11,7 +11,8 @@ use anyhow::{bail, Result};
 use serde::Serialize;
 
 use crate::cloud::Role;
-use crate::db::{params, OptionalExtension};
+use crate::collab::docstore::{change_doc, new_doc};
+use crate::db::{params, OptionalExtension, Tx};
 use crate::store::{now, Store};
 
 /// Most pages per notebook, members per notebook and notebooks per person.
@@ -85,6 +86,10 @@ fn clean_name(name: &str, what: &str) -> Result<String> {
     Ok(name)
 }
 
+fn manages(user_id: i64, nb: &Notebook, role: Option<Role>) -> bool {
+    if nb.site_id > 0 { role == Some(Role::Owner) || (nb.created_by == user_id && role.is_some_and(|r| r.can_write())) } else { nb.owner_id == user_id }
+}
+
 fn clean_section(s: &str) -> String {
     s.trim().chars().filter(|c| !c.is_control()).take(80).collect()
 }
@@ -93,6 +98,35 @@ fn clean_section(s: &str) -> String {
 fn excerpt_of(text: &str) -> String {
     let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     flat.chars().take(200).collect()
+}
+
+/// A page as lists show it, with the beginning of its text only: a notebook
+/// can have thousands of long pages.
+const PAGE: &str = "SELECT p.id, p.notebook_id, p.section, d.name, p.doc_id, p.pinned, substr(d.content, 1, 4000), p.created, COALESCE(NULLIF(u.name, ''), u.email, ''), d.updated \
+     FROM notebook_pages p JOIN collab_docs d ON d.id = p.doc_id LEFT JOIN users u ON u.id = p.created_by";
+
+fn page_row(r: &crate::db::Row) -> Result<NotebookPage> {
+    Ok(NotebookPage {
+        id: r.get(0)?,
+        notebook_id: r.get(1)?,
+        section: r.get(2)?,
+        title: r.get(3)?,
+        doc_id: r.get(4)?,
+        pinned: r.get::<_, i64>(5)? != 0,
+        excerpt: excerpt_of(&r.get::<_, String>(6)?),
+        created: r.get(7)?,
+        created_by: r.get(8)?,
+        updated: r.get(9)?,
+    })
+}
+
+/// Whether one more page fits into a notebook.
+fn check_room(tx: &Tx, notebook_id: i64) -> Result<()> {
+    let n: i64 = tx.query_row("SELECT COUNT(*) FROM notebook_pages WHERE notebook_id = ?1", [notebook_id], |r| r.get(0))?;
+    if n >= MAX_PAGES {
+        bail!("This notebook has too many pages.");
+    }
+    Ok(())
 }
 
 impl Store {
@@ -116,8 +150,7 @@ impl Store {
     /// members): the owner of a shared one; for a site, its owners and the
     /// person who made it while they can still write there.
     pub fn notebook_can_manage(&self, user_id: i64, nb: &Notebook) -> Result<bool> {
-        let role = self.notebook_role(user_id, nb)?;
-        Ok(if nb.site_id > 0 { role == Some(Role::Owner) || (nb.created_by == user_id && role.is_some_and(|r| r.can_write())) } else { nb.owner_id == user_id })
+        Ok(manages(user_id, nb, self.notebook_role(user_id, nb)?))
     }
 
     /// Create a notebook, shared (site 0) or for a site.
@@ -143,16 +176,14 @@ impl Store {
 
     /// Delete a notebook with its pages.
     pub fn delete_notebook(&self, id: i64) -> Result<()> {
-        let db = self.db();
-        let docs: Vec<i64> = db.prepare("SELECT doc_id FROM notebook_pages WHERE notebook_id = ?1")?.query_map([id], |r| r.get(0))?;
-        db.execute("DELETE FROM notebook_pages WHERE notebook_id = ?1", [id])?;
-        db.execute("DELETE FROM notebook_members WHERE notebook_id = ?1", [id])?;
-        db.execute("DELETE FROM page_templates WHERE notebook_id = ?1", [id])?;
-        db.execute("DELETE FROM notebooks WHERE id = ?1", [id])?;
-        for d in docs {
-            db.execute("DELETE FROM collab_docs WHERE id = ?1", [d])?;
-        }
-        Ok(())
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM collab_docs WHERE id IN (SELECT doc_id FROM notebook_pages WHERE notebook_id = ?1)", [id])?;
+        tx.execute("DELETE FROM notebook_pages WHERE notebook_id = ?1", [id])?;
+        tx.execute("DELETE FROM notebook_members WHERE notebook_id = ?1", [id])?;
+        tx.execute("DELETE FROM page_templates WHERE notebook_id = ?1", [id])?;
+        tx.execute("DELETE FROM notebooks WHERE id = ?1", [id])?;
+        tx.commit()
     }
 
     pub fn site_notebook_ids(&self, site_id: i64) -> Result<Vec<i64>> {
@@ -161,8 +192,7 @@ impl Store {
 
     /// Remove the notebooks of a site (when the site goes).
     pub fn delete_site_notebooks(&self, site_id: i64) -> Result<()> {
-        let ids: Vec<i64> = self.db_read().prepare("SELECT id FROM notebooks WHERE site_id = ?1")?.query_map([site_id], |r| r.get(0))?;
-        for id in ids {
+        for id in self.site_notebook_ids(site_id)? {
             self.delete_notebook(id)?;
         }
         Ok(())
@@ -171,44 +201,47 @@ impl Store {
     /// The notebooks someone can open: their own, those shared with them and
     /// those of their sites.
     pub fn notebooks_for(&self, user_id: i64) -> Result<Vec<NotebookEntry>> {
-        let db = self.db_read();
-        let st = db.prepare(&format!(
-            "SELECT {NB_COLS} FROM notebooks n WHERE n.owner_id = ?1 AND n.site_id = 0
-             OR n.id IN (SELECT notebook_id FROM notebook_members WHERE user_id = ?1)
-             OR n.site_id IN (SELECT site_id FROM site_members WHERE user_id = ?1)"
-        ))?;
-        let list: Vec<Notebook> = st.query_map([user_id], nb_row)?;
-        drop(db);
-        let mut out = Vec::new();
-        for nb in list {
-            let Some(role) = self.notebook_role(user_id, &nb)? else { continue };
-            let can_manage = self.notebook_can_manage(user_id, &nb)?;
-            let db = self.db_read();
-            let owner_name: String = db
-                .query_row("SELECT COALESCE(NULLIF(name, ''), email) FROM users WHERE id = ?1", [nb.owner_id], |r| r.get(0))
-                .optional()?
-                .unwrap_or_default();
-            let site_name: String = if nb.site_id > 0 { db.query_row("SELECT name FROM sites WHERE id = ?1", [nb.site_id], |r| r.get(0)).optional()?.unwrap_or_default() } else { String::new() };
-            let (pages, updated): (i64, i64) = db.query_row(
-                "SELECT COUNT(*), CAST(COALESCE(MAX(d.updated), 0) AS BIGINT) FROM notebook_pages p JOIN collab_docs d ON d.id = p.doc_id WHERE p.notebook_id = ?1",
-                [nb.id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?;
-            let updated = updated.max(nb.created);
-            out.push(NotebookEntry { notebook: nb, role: role.as_str(), can_manage, owner_name, site_name, pages, updated });
-        }
-        out.sort_by_key(|e| (e.notebook.site_id > 0, e.site_name.to_lowercase(), e.notebook.name.to_lowercase()));
+        let mut out = self.notebook_entries(user_id, None)?;
+        out.sort_by_cached_key(|e| (e.notebook.site_id > 0, e.site_name.to_lowercase(), e.notebook.name.to_lowercase()));
         Ok(out)
+    }
+
+    /// One notebook as someone who can open it sees it.
+    pub fn notebook_for(&self, user_id: i64, id: i64) -> Result<Option<NotebookEntry>> {
+        Ok(self.notebook_entries(user_id, Some(id))?.pop())
+    }
+
+    fn notebook_entries(&self, user_id: i64, only: Option<i64>) -> Result<Vec<NotebookEntry>> {
+        // (The roles are those of [`Store::notebook_role`].)
+        let list = self.db_read().query_all(
+            "SELECT n.id, n.name, n.owner_id, n.site_id, n.created, n.created_by, \
+                CASE WHEN n.site_id > 0 THEN sm.role WHEN n.owner_id = ?1 THEN 'owner' WHEN nm.role = 'viewer' THEN 'viewer' ELSE 'editor' END, \
+                COALESCE(NULLIF(u.name, ''), u.email, ''), COALESCE(s.name, ''), \
+                (SELECT COUNT(*) FROM notebook_pages p WHERE p.notebook_id = n.id), \
+                (SELECT CAST(COALESCE(MAX(d.updated), 0) AS BIGINT) FROM notebook_pages p JOIN collab_docs d ON d.id = p.doc_id WHERE p.notebook_id = n.id) \
+             FROM notebooks n LEFT JOIN users u ON u.id = n.owner_id LEFT JOIN sites s ON s.id = n.site_id \
+                LEFT JOIN site_members sm ON sm.site_id = n.site_id AND sm.user_id = ?1 LEFT JOIN notebook_members nm ON nm.notebook_id = n.id AND nm.user_id = ?1 \
+             WHERE (n.owner_id = ?1 AND n.site_id = 0 OR n.id IN (SELECT notebook_id FROM notebook_members WHERE user_id = ?1) \
+                OR n.site_id IN (SELECT site_id FROM site_members WHERE user_id = ?1)) AND (?2 = 0 OR n.id = ?2)",
+            params![user_id, only.unwrap_or(0)],
+            |r| Ok((nb_row(r)?, r.get::<_, Option<String>>(6)?, r.get(7)?, r.get(8)?, r.get(9)?, r.get::<_, i64>(10)?)),
+        )?;
+        let entry = |(nb, role, owner_name, site_name, pages, updated): (Notebook, Option<String>, String, String, i64, i64)| {
+            let role = Role::parse(&role?);
+            Some(NotebookEntry { role: role.as_str(), can_manage: manages(user_id, &nb, Some(role)), owner_name, site_name, pages, updated: updated.max(nb.created), notebook: nb })
+        };
+        Ok(list.into_iter().filter_map(entry).collect())
     }
 
     /// Before an account goes: its site notebooks pass to another owner of
     /// the site (or another member), so they stay with the site. Its own
     /// shared notebooks go with it.
     pub fn hand_over_notebooks(&self, user_id: i64) -> Result<()> {
-        let db = self.db();
-        let books: Vec<(i64, i64)> = db.prepare("SELECT id, site_id FROM notebooks WHERE owner_id = ?1 AND site_id > 0")?.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let books: Vec<(i64, i64)> = tx.query_all("SELECT id, site_id FROM notebooks WHERE owner_id = ?1 AND site_id > 0", [user_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
         for (id, site) in books {
-            let heir: Option<i64> = db
+            let heir: Option<i64> = tx
                 .query_row(
                     "SELECT user_id FROM site_members WHERE site_id = ?1 AND user_id <> ?2 ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END, user_id LIMIT 1",
                     params![site, user_id],
@@ -216,10 +249,10 @@ impl Store {
                 )
                 .optional()?;
             let Some(heir) = heir else { continue };
-            db.execute("UPDATE notebooks SET owner_id = ?2 WHERE id = ?1", params![id, heir])?;
-            db.execute("UPDATE collab_docs SET owner_id = ?2 WHERE id IN (SELECT doc_id FROM notebook_pages WHERE notebook_id = ?1)", params![id, heir])?;
+            tx.execute("UPDATE notebooks SET owner_id = ?2 WHERE id = ?1", params![id, heir])?;
+            tx.execute("UPDATE collab_docs SET owner_id = ?2 WHERE id IN (SELECT doc_id FROM notebook_pages WHERE notebook_id = ?1)", params![id, heir])?;
         }
-        Ok(())
+        tx.commit()
     }
 
     // -------------------------------------------------------------- members
@@ -253,32 +286,11 @@ impl Store {
 
     /// A notebook's pages: by section, pinned first, newest change first.
     pub fn notebook_pages(&self, id: i64) -> Result<Vec<NotebookPage>> {
-        let db = self.db_read();
-        let st = db.prepare(
-            "SELECT p.id, p.notebook_id, p.section, d.name, p.doc_id, p.pinned, d.content, p.created, COALESCE(NULLIF(u.name, ''), u.email, ''), d.updated
-             FROM notebook_pages p JOIN collab_docs d ON d.id = p.doc_id LEFT JOIN users u ON u.id = p.created_by
-             WHERE p.notebook_id = ?1 ORDER BY LOWER(p.section), p.pinned DESC, d.updated DESC",
-        )?;
-        st.query_map([id], |r| {
-            Ok(NotebookPage {
-                id: r.get(0)?,
-                notebook_id: r.get(1)?,
-                section: r.get(2)?,
-                title: r.get(3)?,
-                doc_id: r.get(4)?,
-                pinned: r.get::<_, i64>(5)? != 0,
-                excerpt: excerpt_of(&r.get::<_, String>(6)?),
-                created: r.get(7)?,
-                created_by: r.get(8)?,
-                updated: r.get(9)?,
-            })
-        })
+        self.db_read().query_all(&format!("{PAGE} WHERE p.notebook_id = ?1 ORDER BY LOWER(p.section), p.pinned DESC, d.updated DESC, p.id DESC"), [id], page_row)
     }
 
     pub fn notebook_page(&self, id: i64) -> Result<Option<NotebookPage>> {
-        let nb: Option<i64> = self.db_read().query_row("SELECT notebook_id FROM notebook_pages WHERE id = ?1", [id], |r| r.get(0)).optional()?;
-        let Some(nb) = nb else { return Ok(None) };
-        Ok(self.notebook_pages(nb)?.into_iter().find(|p| p.id == id))
+        self.db_read().query_opt(&format!("{PAGE} WHERE p.id = ?1"), [id], page_row)
     }
 
     /// The notebook a page document belongs to.
@@ -289,48 +301,49 @@ impl Store {
     /// Add a page; `body` becomes the document's first text.
     pub fn add_notebook_page(&self, notebook_id: i64, section: &str, title: &str, body: &str, by: i64) -> Result<NotebookPage> {
         let title = clean_name(title, "page").unwrap_or_else(|_| "Untitled".into());
-        {
-            let db = self.db();
-            let n: i64 = db.query_row("SELECT COUNT(*) FROM notebook_pages WHERE notebook_id = ?1", [notebook_id], |r| r.get(0))?;
-            if n >= MAX_PAGES {
-                bail!("This notebook has too many pages.");
-            }
-        }
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        check_room(&tx, notebook_id)?;
         // The document belongs to the notebook's owner, so it lives as long as
         // the notebook; edits are recorded under the person writing.
-        let owner: i64 = self.db().query_row("SELECT owner_id FROM notebooks WHERE id = ?1", [notebook_id], |r| r.get(0))?;
-        let doc = self.create_doc(owner, &title)?;
+        let Some(owner) = tx.query_opt("SELECT owner_id FROM notebooks WHERE id = ?1", [notebook_id], |r| r.get(0))? else { bail!("The notebook no longer exists.") };
+        let doc = new_doc(&tx, owner, &title)?;
         if !body.is_empty() {
-            self.apply_op(doc, by, 0, &serde_json::json!([body]))?;
+            change_doc(&tx, doc, by, 0, &serde_json::json!([body]))?;
         }
-        let id: i64 = self.db().query_row(
+        let id: i64 = tx.query_row(
             "INSERT INTO notebook_pages (notebook_id, section, doc_id, pinned, created, created_by) VALUES (?1, ?2, ?3, 0, ?4, ?5) RETURNING id",
             params![notebook_id, clean_section(section), doc, now(), by],
             |r| r.get(0),
         )?;
+        tx.commit()?;
+        drop(db);
         self.notebook_page(id)?.ok_or_else(|| anyhow::anyhow!("page missing"))
     }
 
     /// Change a page's title, section, pin or notebook (a notebook the caller
     /// checked).
     pub fn update_notebook_page(&self, id: i64, title: Option<&str>, section: Option<&str>, pinned: Option<bool>, notebook: Option<i64>) -> Result<()> {
-        let Some(page) = self.notebook_page(id)? else { bail!("no such page") };
+        let title = title.map(|t| clean_name(t, "page")).transpose()?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let page: Option<(i64, i64)> = tx.query_opt("SELECT doc_id, notebook_id FROM notebook_pages WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let Some((doc, from)) = page else { bail!("no such page") };
         if let Some(t) = title {
-            let t = clean_name(t, "page")?;
-            self.db().execute("UPDATE collab_docs SET name = ?2 WHERE id = ?1", params![page.doc_id, &t])?;
+            tx.execute("UPDATE collab_docs SET name = ?2 WHERE id = ?1", params![doc, &t])?;
         }
-        let db = self.db();
         if let Some(s) = section {
-            db.execute("UPDATE notebook_pages SET section = ?2 WHERE id = ?1", params![id, clean_section(s)])?;
+            tx.execute("UPDATE notebook_pages SET section = ?2 WHERE id = ?1", params![id, clean_section(s)])?;
         }
         if let Some(p) = pinned {
-            db.execute("UPDATE notebook_pages SET pinned = ?2 WHERE id = ?1", params![id, p as i64])?;
+            tx.execute("UPDATE notebook_pages SET pinned = ?2 WHERE id = ?1", params![id, p as i64])?;
         }
-        if let Some(n) = notebook {
-            db.execute("UPDATE notebook_pages SET notebook_id = ?2 WHERE id = ?1", params![id, n])?;
-            db.execute("UPDATE collab_docs SET owner_id = (SELECT owner_id FROM notebooks WHERE id = ?2) WHERE id = ?1", params![page.doc_id, n])?;
+        if let Some(n) = notebook.filter(|n| *n != from) {
+            check_room(&tx, n)?;
+            tx.execute("UPDATE notebook_pages SET notebook_id = ?2 WHERE id = ?1", params![id, n])?;
+            tx.execute("UPDATE collab_docs SET owner_id = (SELECT owner_id FROM notebooks WHERE id = ?2) WHERE id = ?1", params![doc, n])?;
         }
-        Ok(())
+        tx.commit()
     }
 
     /// Rename a section: every page in it moves to the new name.
@@ -339,13 +352,11 @@ impl Store {
     }
 
     pub fn delete_notebook_page(&self, id: i64) -> Result<()> {
-        let db = self.db();
-        let doc: Option<i64> = db.query_row("SELECT doc_id FROM notebook_pages WHERE id = ?1", [id], |r| r.get(0)).optional()?;
-        db.execute("DELETE FROM notebook_pages WHERE id = ?1", [id])?;
-        if let Some(d) = doc {
-            db.execute("DELETE FROM collab_docs WHERE id = ?1", [d])?;
-        }
-        Ok(())
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM collab_docs WHERE id = (SELECT doc_id FROM notebook_pages WHERE id = ?1)", [id])?;
+        tx.execute("DELETE FROM notebook_pages WHERE id = ?1", [id])?;
+        tx.commit()
     }
 }
 
@@ -401,6 +412,22 @@ mod tests {
         s.delete_notebook(nb).unwrap();
         assert!(s.doc(p.doc_id).unwrap().is_none());
         assert!(s.notebooks_for(anna).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_full_notebook_takes_no_more_pages() {
+        let (s, owner) = crate::store::test_store();
+        let (from, full) = (s.create_notebook(owner.id, "Klein", 0).unwrap(), s.create_notebook(owner.id, "Voll", 0).unwrap());
+        let page = s.add_notebook_page(from, "", "Idee", "Text", owner.id).unwrap();
+        let fill = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?4) SELECT ?1, '', ?2, 0, 1, ?3 FROM n";
+        s.db()
+            .execute(&format!("INSERT INTO notebook_pages (notebook_id, section, doc_id, pinned, created, created_by) {fill}"), params![full, page.doc_id, owner.id, MAX_PAGES])
+            .unwrap();
+        assert!(s.add_notebook_page(full, "", "Neu", "", owner.id).is_err());
+        assert!(s.update_notebook_page(page.id, Some("Verschoben"), None, None, Some(full)).is_err());
+        // Nothing of it was done.
+        let p = s.notebook_page(page.id).unwrap().unwrap();
+        assert_eq!((p.notebook_id, p.title.as_str()), (from, "Idee"));
     }
 
     #[test]

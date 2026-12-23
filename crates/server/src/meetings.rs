@@ -5,11 +5,11 @@
 use anyhow::{Result, bail};
 use serde::Serialize;
 
-use crate::db::{OptionalExtension, params};
+use crate::db::params;
 use crate::store::{Store, now};
 
-/// Most rooms one person has.
-pub const MAX_ROOMS: i64 = 5_000;
+/// Most rooms one person has. (Each booking through a page can make one.)
+pub const MAX_ROOMS: i64 = 20_000;
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -39,16 +39,23 @@ pub fn is_token(t: &str) -> bool {
     t.len() == 32 && t.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
+const ROOM: &str = "SELECT id, token, owner_id, title, created FROM meeting_rooms";
+
+pub(crate) fn room_row(r: &crate::db::Row) -> Result<MeetingRoom> {
+    Ok(MeetingRoom { id: r.get(0)?, token: r.get(1)?, owner_id: r.get(2)?, title: r.get(3)?, created: r.get(4)? })
+}
+
 impl Store {
     pub fn create_meeting_room(&self, owner: i64, title: &str) -> Result<MeetingRoom> {
         let title: String = title.trim().chars().filter(|c| !c.is_control()).take(200).collect();
-        let n: i64 = self.db().query_row("SELECT COUNT(*) FROM meeting_rooms WHERE owner_id = ?1", [owner], |r| r.get(0))?;
+        let db = self.db();
+        let n: i64 = db.query_row("SELECT COUNT(*) FROM meeting_rooms WHERE owner_id = ?1", [owner], |r| r.get(0))?;
         if n >= MAX_ROOMS {
             bail!("You have too many meeting links.");
         }
         let token = new_token();
         let at = now();
-        let id: i64 = self.db().query_row("INSERT INTO meeting_rooms (token, owner_id, title, created) VALUES (?1, ?2, ?3, ?4) RETURNING id", params![token.clone(), owner, title.clone(), at], |r| r.get(0))?;
+        let id: i64 = db.query_row("INSERT INTO meeting_rooms (token, owner_id, title, created) VALUES (?1, ?2, ?3, ?4) RETURNING id", params![token.clone(), owner, title.clone(), at], |r| r.get(0))?;
         Ok(MeetingRoom { id, token, owner_id: owner, title, created: at })
     }
 
@@ -56,19 +63,11 @@ impl Store {
         if !is_token(token) {
             return Ok(None);
         }
-        self.db_read()
-            .query_row("SELECT id, token, owner_id, title, created FROM meeting_rooms WHERE token = ?1", [token], |r| {
-                Ok(MeetingRoom { id: r.get(0)?, token: r.get(1)?, owner_id: r.get(2)?, title: r.get(3)?, created: r.get(4)? })
-            })
-            .optional()
+        self.db_read().query_opt(&format!("{ROOM} WHERE token = ?1"), [token], room_row)
     }
 
     pub fn meeting_room_by_id(&self, id: i64) -> Result<Option<MeetingRoom>> {
-        self.db_read()
-            .query_row("SELECT id, token, owner_id, title, created FROM meeting_rooms WHERE id = ?1", [id], |r| {
-                Ok(MeetingRoom { id: r.get(0)?, token: r.get(1)?, owner_id: r.get(2)?, title: r.get(3)?, created: r.get(4)? })
-            })
-            .optional()
+        self.db_read().query_opt(&format!("{ROOM} WHERE id = ?1"), [id], room_row)
     }
 
     pub fn rename_meeting_room(&self, id: i64, title: &str) -> Result<()> {
@@ -78,9 +77,11 @@ impl Store {
     }
 
     pub fn delete_meeting_room(&self, id: i64) -> Result<()> {
-        self.delete_webinar(id)?;
-        self.db().execute("DELETE FROM meeting_rooms WHERE id = ?1", [id])?;
-        Ok(())
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        crate::webinars::forget_webinar(&tx, id)?;
+        tx.execute("DELETE FROM meeting_rooms WHERE id = ?1", [id])?;
+        tx.commit()
     }
 }
 

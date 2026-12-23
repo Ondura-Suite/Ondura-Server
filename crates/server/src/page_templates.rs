@@ -57,6 +57,16 @@ impl Store {
         )
     }
 
+    /// How long the texts of a person's own templates and those of a notebook
+    /// (0 for none) are together.
+    pub fn page_templates_size(&self, owner: i64, notebook: i64) -> Result<i64> {
+        self.db_read().query_row(
+            "SELECT CAST(COALESCE(SUM(LENGTH(body)), 0) AS BIGINT) FROM page_templates WHERE (owner_id = ?1 AND notebook_id = 0) OR (notebook_id = ?2 AND notebook_id > 0)",
+            params![owner, notebook],
+            |r| r.get(0),
+        )
+    }
+
     /// The person's own templates.
     pub fn personal_page_templates(&self, owner: i64) -> Result<Vec<PageTemplate>> {
         let db = self.db_read();

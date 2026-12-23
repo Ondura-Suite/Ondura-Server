@@ -14,14 +14,22 @@ use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::cloud::Role;
-use crate::db::{params, OptionalExtension};
-use crate::store::{now, sql_list, Portions, Store};
+use crate::cloud::{Role, leave_library, owners_besides};
+use crate::db::{params, OptionalExtension, Tx};
+use crate::store::{now, sql_list, Portions, Refused, Store};
 
+/// Most sites one person makes, and most libraries in a site.
+const MAX_SITES: i64 = 500;
+const MAX_LIBRARIES: i64 = 200;
+const NO_OWNER: Refused = Refused("A site needs at least one owner.");
 /// Lists per site, columns per list and items per list.
 pub const MAX_LISTS: i64 = 100;
 pub const MAX_COLUMNS: usize = 30;
 pub const MAX_ITEMS: i64 = 5000;
+/// How long the values of one item can be, and those of all items of a list
+/// together: a look at the list loads them all.
+const MAX_ITEM_BYTES: usize = 100 * 1024;
+const MAX_LIST_BYTES: i64 = if cfg!(test) { 300 * 1024 } else { 20 << 20 };
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -172,19 +180,28 @@ pub const MAX_HISTORY: i64 = 200;
 
 /// What changed between two versions of an item, in column order; values of
 /// columns that no longer exist are left out.
-pub fn diff_item(cols: &[ListColumn], old_title: &str, old: &BTreeMap<String, Value>, new_title: &str, new: &BTreeMap<String, Value>) -> Vec<FieldChange> {
+pub fn diff_item<'a>(cols: &[ListColumn], old_title: &str, old: &'a BTreeMap<String, Value>, new_title: &str, new: &'a BTreeMap<String, Value>) -> Vec<FieldChange> {
     let mut out = Vec::new();
     if old_title != new_title {
         out.push(FieldChange { field: "Title".into(), from: Some(Value::from(old_title)), to: Some(Value::from(new_title)) });
     }
-    let empty = |v: Option<&Value>| v.filter(|v| !v.is_null() && v.as_str() != Some("")).cloned();
+    let given = |v: Option<&'a Value>| v.filter(|v| !v.is_null() && v.as_str() != Some(""));
     for c in cols {
-        let (a, b) = (empty(old.get(&c.id)), empty(new.get(&c.id)));
+        let (a, b) = (given(old.get(&c.id)), given(new.get(&c.id)));
         if a != b {
-            out.push(FieldChange { field: c.name.clone(), from: a, to: b });
+            out.push(FieldChange { field: c.name.clone(), from: a.map(beginning), to: b.map(beginning) });
         }
     }
     out
+}
+
+/// A value as the history of an item keeps it: hundreds of versions of a long
+/// text would be megabytes for each item.
+fn beginning(v: &Value) -> Value {
+    match v.as_str().map(|s| (s, s.char_indices().nth(1000))) {
+        Some((s, Some((end, _)))) => Value::from(format!("{}…", &s[..end])),
+        _ => v.clone(),
+    }
 }
 
 const KINDS: &[&str] = &["text", "note", "number", "date", "choice", "person", "yesno"];
@@ -263,7 +280,7 @@ pub fn clean_values(cols: &[ListColumn], values: BTreeMap<String, Value>) -> Res
             continue;
         }
         let v = match c.kind.as_str() {
-            "text" | "person" => Value::String(v.as_str().map(|s| s.trim().chars().take(255).collect()).unwrap_or_else(|| v.to_string())),
+            "text" | "person" => Value::String(v.as_str().map_or_else(|| v.to_string(), str::to_string).trim().chars().take(255).collect()),
             "note" => Value::String(v.as_str().map(|s| s.chars().take(10_000).collect()).unwrap_or_default()),
             "number" => {
                 let n = v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().replace(',', ".").parse().ok()));
@@ -668,6 +685,13 @@ pub const MAX_EVENT_DAYS: i64 = 366;
 const EVENT_COLS: &str = "e.id, e.site_id, e.title, e.location, e.notes, e.start_at, e.end_at, e.all_day, e.created_by, e.updated, e.updated_by, r.data, x.data, i.data";
 const EVENT_FROM: &str = "site_events e LEFT JOIN site_event_rules r ON r.event_id = e.id LEFT JOIN site_event_exceptions x ON x.event_id = e.id LEFT JOIN site_event_invites i ON i.event_id = e.id";
 
+pub(crate) const NO_DATE: Refused = Refused("The date is out of range.");
+
+/// Whether an event can be at this time: from 1900 to 9999.
+pub(crate) fn can_be(t: i64) -> bool {
+    (-2_208_988_800..253_402_300_800).contains(&t)
+}
+
 /// A series as a calendar event, to expand it the calendar's way.
 pub fn series_model(e: &SiteEvent, rule: crate::model::Recurrence) -> crate::model::Event {
     crate::model::Event {
@@ -714,6 +738,8 @@ fn event_row(r: &crate::db::Row) -> Result<SiteEvent> {
 pub fn excerpt(body: &str, max: usize) -> String {
     let mut words = Vec::new();
     for line in body.lines() {
+        // (A line can be the whole page.)
+        let line = line.char_indices().nth(2000).map_or(line, |(end, _)| &line[..end]);
         let l = line.trim();
         if l.is_empty() || l.starts_with('#') || l.starts_with("![") || l.starts_with("```") || l.starts_with('|') {
             continue;
@@ -758,6 +784,8 @@ pub const MAX_PAGES: i64 = 500;
 pub const MAX_PAGE_BYTES: usize = 200 * 1024;
 
 const PAGE_COLS: &str = "id, site_id, title, news, body, created, created_by, updated, updated_by";
+/// The same with only the beginning of the text, for lists.
+const PAGE_HEAD: &str = "id, site_id, title, news, substr(body, 1, 20000), created, created_by, updated, updated_by";
 
 fn page_row(r: &crate::db::Row) -> Result<Page> {
     Ok(Page {
@@ -795,6 +823,38 @@ fn item_row(r: &crate::db::Row) -> Result<ListItem> {
     })
 }
 
+fn libraries(tx: &Tx, site_id: i64) -> Result<Vec<i64>> {
+    tx.query_all("SELECT drive_id FROM site_drives WHERE site_id = ?1", [site_id], |r| r.get(0))
+}
+
+/// Gives someone a role in a site and its libraries (returned), as part of
+/// `tx`.
+pub(crate) fn place_member(tx: &Tx, site_id: i64, user_id: i64, role: Role) -> Result<Vec<i64>> {
+    tx.execute(
+        "INSERT INTO site_members (site_id, user_id, role) VALUES (?1, ?2, ?3) ON CONFLICT (site_id, user_id) DO UPDATE SET role = excluded.role",
+        params![site_id, user_id, role.as_str()],
+    )?;
+    let drives = libraries(tx, site_id)?;
+    for d in &drives {
+        tx.execute(
+            "INSERT INTO drive_members (drive_id, user_id, role) VALUES (?1, ?2, ?3) ON CONFLICT (drive_id, user_id) DO UPDATE SET role = excluded.role",
+            params![d, user_id, role.as_str()],
+        )?;
+    }
+    Ok(drives)
+}
+
+/// Adds a line to the history of an item, as part of `tx`.
+fn keep_history(tx: &Tx, item_id: i64, by: &str, changes: &str) -> Result<()> {
+    tx.execute("INSERT INTO site_list_history (item_id, by_name, at, changes) VALUES (?1, ?2, ?3, ?4)", params![item_id, by, now(), changes])?;
+    // Keep the newest entries and the one that records the creation.
+    tx.execute(
+        "DELETE FROM site_list_history WHERE item_id = ?1 AND changes <> 'created' AND id NOT IN (SELECT id FROM site_list_history WHERE item_id = ?1 ORDER BY id DESC LIMIT ?2)",
+        params![item_id, MAX_HISTORY],
+    )?;
+    Ok(())
+}
+
 impl Store {
     // ----------------------------------------------------------- list views
 
@@ -820,23 +880,30 @@ impl Store {
         }
         let data = serde_json::to_string(spec)?;
         let is_default = is_default && shared;
-        let db = self.db();
+        let mut db = self.db();
+        let tx = db.transaction()?;
         if is_default {
-            db.execute("UPDATE site_list_views SET is_default = 0 WHERE list_id = ?1", [list_id])?;
+            tx.execute("UPDATE site_list_views SET is_default = 0 WHERE list_id = ?1", [list_id])?;
         }
-        if let Some(id) = id {
-            db.execute("UPDATE site_list_views SET name = ?2, shared = ?3, is_default = ?4, data = ?5 WHERE id = ?1", params![id, &name, shared as i64, is_default as i64, &data])?;
-            return Ok(id);
-        }
-        let n: i64 = db.query_row("SELECT COUNT(*) FROM site_list_views WHERE list_id = ?1 AND owner_id = ?2", params![list_id, owner_id], |r| r.get(0))?;
-        if n >= MAX_LIST_VIEWS {
-            bail!("Too many views in this list.");
-        }
-        db.query_row(
-            "INSERT INTO site_list_views (list_id, owner_id, name, shared, is_default, data, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
-            params![list_id, owner_id, &name, shared as i64, is_default as i64, &data, now()],
-            |r| r.get(0),
-        )
+        let id = match id {
+            Some(id) => {
+                tx.execute("UPDATE site_list_views SET name = ?2, shared = ?3, is_default = ?4, data = ?5 WHERE id = ?1", params![id, &name, shared as i64, is_default as i64, &data])?;
+                id
+            }
+            None => {
+                let n: i64 = tx.query_row("SELECT COUNT(*) FROM site_list_views WHERE list_id = ?1 AND owner_id = ?2", params![list_id, owner_id], |r| r.get(0))?;
+                if n >= MAX_LIST_VIEWS {
+                    bail!("Too many views in this list.");
+                }
+                tx.query_row(
+                    "INSERT INTO site_list_views (list_id, owner_id, name, shared, is_default, data, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
+                    params![list_id, owner_id, &name, shared as i64, is_default as i64, &data, now()],
+                    |r| r.get(0),
+                )?
+            }
+        };
+        tx.commit()?;
+        Ok(id)
     }
 
     pub fn delete_list_view(&self, id: i64) -> Result<()> {
@@ -928,6 +995,9 @@ impl Store {
         if title.is_empty() {
             bail!("An event needs a title.");
         }
+        if !can_be(e.start) || !can_be(e.end) {
+            bail!(NO_DATE);
+        }
         if e.end <= e.start {
             bail!("The end is before the start.");
         }
@@ -951,34 +1021,36 @@ impl Store {
             }
             None => None,
         };
+        let mut db = self.db();
+        let tx = db.transaction()?;
         // A series whose time or pattern changes loses its single changes.
-        let reset = e.id > 0
-            && self.site_event(e.id)?.is_some_and(|old| old.start != e.start || old.end != e.end || old.recurrence.as_ref().map(serde_json::to_string).transpose().ok().flatten() != rule);
-        let db = self.db();
+        let old = tx.query_opt(&format!("SELECT {EVENT_COLS} FROM {EVENT_FROM} WHERE e.id = ?1"), [e.id], event_row)?;
+        let reset = old.is_some_and(|old| old.start != e.start || old.end != e.end || old.recurrence.as_ref().map(serde_json::to_string).transpose().ok().flatten() != rule);
         if reset || rule.is_none() {
-            db.execute("DELETE FROM site_event_exceptions WHERE event_id = ?1", [e.id])?;
+            tx.execute("DELETE FROM site_event_exceptions WHERE event_id = ?1", [e.id])?;
         }
         let id = if e.id > 0 {
-            db.execute(
+            tx.execute(
                 "UPDATE site_events SET title = ?3, location = ?4, notes = ?5, start_at = ?6, end_at = ?7, all_day = ?8, updated = ?9, updated_by = ?10 WHERE id = ?1 AND site_id = ?2",
                 params![e.id, site_id, &title, &location, &notes, e.start, e.end, e.all_day as i64, now(), by],
             )?;
             e.id
         } else {
-            let n: i64 = db.query_row("SELECT COUNT(*) FROM site_events WHERE site_id = ?1", [site_id], |r| r.get(0))?;
+            let n: i64 = tx.query_row("SELECT COUNT(*) FROM site_events WHERE site_id = ?1", [site_id], |r| r.get(0))?;
             if n >= MAX_EVENTS {
                 bail!("This site's calendar is full.");
             }
-            db.query_row(
+            tx.query_row(
                 "INSERT INTO site_events (site_id, title, location, notes, start_at, end_at, all_day, created_by, updated, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?8) RETURNING id",
                 params![site_id, &title, &location, &notes, e.start, e.end, e.all_day as i64, by, now()],
                 |r| r.get(0),
             )?
         };
-        db.execute("DELETE FROM site_event_rules WHERE event_id = ?1", [id])?;
+        tx.execute("DELETE FROM site_event_rules WHERE event_id = ?1", [id])?;
         if let Some(rule) = rule {
-            db.execute("INSERT INTO site_event_rules (event_id, data) VALUES (?1, ?2)", params![id, rule])?;
+            tx.execute("INSERT INTO site_event_rules (event_id, data) VALUES (?1, ?2)", params![id, rule])?;
         }
+        tx.commit()?;
         Ok(id)
     }
 
@@ -993,18 +1065,18 @@ impl Store {
     pub fn set_site_occurrences(&self, id: i64, changes: Vec<(i64, Option<crate::model::Exception>)>) -> Result<()> {
         let Some(mut e) = self.site_event(id)? else { bail!("The event no longer exists.") };
         let Some(rule) = e.recurrence.clone() else { bail!("This event doesn't repeat.") };
-        let mut list: BTreeMap<i64, crate::model::Exception> = std::mem::take(&mut e.exceptions).into_iter().map(|x| (x.original_start, x)).collect();
+        e.exceptions.clear();
         let plain = series_model(&e, rule);
-        let mut change = |original_start: i64, change: Option<crate::model::Exception>| {
+        let checked = |original_start: i64, change: Option<crate::model::Exception>| {
             // The occurrence must be one the pattern makes.
             if !plain.occurrences(original_start.saturating_sub(1), original_start.saturating_add(1)).iter().any(|o| o.original_start == original_start) {
                 bail!("There is no such occurrence.");
             }
-            let Some(mut x) = change else {
-                list.remove(&original_start);
-                return Ok(());
-            };
+            let Some(mut x) = change else { return Ok(None) };
             x.original_start = original_start;
+            if !x.start.is_none_or(can_be) || !x.end.is_none_or(can_be) {
+                bail!(NO_DATE);
+            }
             if let (Some(s), Some(en)) = (x.start, x.end)
                 && en <= s
             {
@@ -1013,18 +1085,38 @@ impl Store {
             x.subject = x.subject.map(|t| t.trim().chars().take(255).collect::<String>()).filter(|t| !t.is_empty());
             x.location = x.location.map(|t| t.trim().chars().take(255).collect());
             x.body = x.body.map(|t| t.chars().take(10_000).collect());
-            if list.len() >= MAX_EXCEPTIONS && !list.contains_key(&original_start) {
-                bail!("This series has too many changed occurrences.");
-            }
-            list.insert(original_start, x);
-            Ok(())
+            Ok(Some(x))
         };
-        let (mut done, mut refused) = (false, None);
+        let (mut wanted, mut refused) = (Vec::new(), None);
         for (original_start, x) in changes {
-            match change(original_start, x) {
-                Ok(()) => done = true,
+            match checked(original_start, x) {
+                Ok(x) => wanted.push((original_start, x)),
                 Err(e) => refused = Some(e),
             }
+        }
+        // Together with what others change at the same moment.
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let Some(now) = tx.query_opt(&format!("SELECT {EVENT_COLS} FROM {EVENT_FROM} WHERE e.id = ?1"), [id], event_row)? else { bail!("The event no longer exists.") };
+        if (now.start, now.end, &now.recurrence) != (e.start, e.end, &e.recurrence) {
+            bail!("The event was changed meanwhile. Please try again.");
+        }
+        let mut list: BTreeMap<i64, crate::model::Exception> = now.exceptions.into_iter().map(|x| (x.original_start, x)).collect();
+        let mut done = false;
+        for (original_start, x) in wanted {
+            match x {
+                None => {
+                    list.remove(&original_start);
+                }
+                Some(_) if list.len() >= MAX_EXCEPTIONS && !list.contains_key(&original_start) => {
+                    refused = Some(anyhow::anyhow!("This series has too many changed occurrences."));
+                    continue;
+                }
+                Some(x) => {
+                    list.insert(original_start, x);
+                }
+            }
+            done = true;
         }
         if let Some(e) = refused.filter(|_| !done) {
             return Err(e);
@@ -1034,12 +1126,11 @@ impl Store {
         if text.len() > 1 << 20 {
             bail!("The changed occurrences of this series are too long.");
         }
-        let db = self.db();
-        db.execute("DELETE FROM site_event_exceptions WHERE event_id = ?1", [id])?;
+        tx.execute("DELETE FROM site_event_exceptions WHERE event_id = ?1", [id])?;
         if !list.is_empty() {
-            db.execute("INSERT INTO site_event_exceptions (event_id, data) VALUES (?1, ?2)", params![id, text])?;
+            tx.execute("INSERT INTO site_event_exceptions (event_id, data) VALUES (?1, ?2)", params![id, text])?;
         }
-        Ok(())
+        tx.commit()
     }
 
     pub fn site_invite(&self, event_id: i64) -> Result<Option<SiteInvite>> {
@@ -1049,22 +1140,40 @@ impl Store {
 
     /// Keep (or with `None` drop) a site event's invitations.
     pub fn set_site_invite(&self, event_id: i64, invite: Option<&SiteInvite>) -> Result<()> {
-        let db = self.db();
-        db.execute("DELETE FROM site_event_invites WHERE event_id = ?1", [event_id])?;
-        if let Some(i) = invite {
-            db.execute("INSERT INTO site_event_invites (event_id, data) VALUES (?1, ?2)", params![event_id, serde_json::to_string(i)?])?;
+        self.change_site_invite(event_id, |_| invite.cloned()).map(|_| ())
+    }
+
+    /// Changes a site event's invitations, also while people answer them:
+    /// `change` gets what there is now and says what is kept (returned).
+    pub fn change_site_invite(&self, event_id: i64, change: impl FnOnce(Option<SiteInvite>) -> Option<SiteInvite>) -> Result<Option<SiteInvite>> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let data: Option<String> = tx.query_opt("SELECT data FROM site_event_invites WHERE event_id = ?1", [event_id], |r| r.get(0))?;
+        let old: Option<SiteInvite> = data.and_then(|d| serde_json::from_str(&d).ok());
+        let new = change(old.clone());
+        if new != old {
+            tx.execute("DELETE FROM site_event_invites WHERE event_id = ?1", [event_id])?;
+            if let Some(i) = &new {
+                tx.execute("INSERT INTO site_event_invites (event_id, data) VALUES (?1, ?2)", params![event_id, serde_json::to_string(i)?])?;
+            }
+            tx.commit()?;
         }
-        Ok(())
+        Ok(new)
     }
 
     /// Record an attendee's answer to a site event's invitation; false when
     /// the address wasn't invited.
     pub fn site_invite_reply(&self, event_id: i64, email: &str, status: crate::model::Response) -> Result<bool> {
-        let Some(mut inv) = self.site_invite(event_id)? else { return Ok(false) };
-        let Some(a) = inv.attendees.iter_mut().find(|a| a.person.email.eq_ignore_ascii_case(email)) else { return Ok(false) };
-        a.status = status;
-        self.set_site_invite(event_id, Some(&inv))?;
-        Ok(true)
+        let mut invited = false;
+        self.change_site_invite(event_id, |inv| {
+            let mut inv = inv?;
+            if let Some(a) = inv.attendees.iter_mut().find(|a| a.person.email.eq_ignore_ascii_case(email)) {
+                a.status = status;
+                invited = true;
+            }
+            Some(inv)
+        })?;
+        Ok(invited)
     }
 
     pub fn delete_site_event(&self, id: i64) -> Result<()> {
@@ -1100,11 +1209,19 @@ impl Store {
 
     // ---------------------------------------------------------------- pages
 
-    /// A site's pages, newest change first.
+    /// A site's pages, newest change first, each with the beginning of its
+    /// text.
     pub fn site_pages(&self, site_id: i64) -> Result<Vec<Page>> {
-        let db = self.db_read();
-        let st = db.prepare(&format!("SELECT {PAGE_COLS} FROM site_pages WHERE site_id = ?1 ORDER BY updated DESC"))?;
-        st.query_map([site_id], page_row)
+        self.db_read().query_all(&format!("SELECT {PAGE_HEAD} FROM site_pages WHERE site_id = ?1 ORDER BY updated DESC, id DESC"), [site_id], page_row)
+    }
+
+    /// The newest news of a site made after `since` until `at`, at most ten.
+    pub fn site_news(&self, site_id: i64, since: i64, at: i64) -> Result<Vec<Page>> {
+        self.db_read().query_all(
+            &format!("SELECT {PAGE_HEAD} FROM site_pages WHERE site_id = ?1 AND news <> 0 AND created > ?2 AND created <= ?3 ORDER BY id DESC LIMIT 10"),
+            params![site_id, since, at],
+            page_row,
+        )
     }
 
     pub fn site_page(&self, id: i64) -> Result<Option<Page>> {
@@ -1136,31 +1253,33 @@ impl Store {
         if body.len() > MAX_PAGE_BYTES {
             bail!("The page is too long.");
         }
-        let db = self.db();
+        let mut db = self.db();
+        let tx = db.transaction()?;
         let id = match id {
             Some(id) => {
-                db.execute(
+                tx.execute(
                     "UPDATE site_pages SET title = ?3, body = ?4, news = ?5, updated = ?6, updated_by = ?7 WHERE id = ?1 AND site_id = ?2",
                     params![id, site_id, &title, body, news as i64, now(), by],
                 )?;
                 id
             }
             None => {
-                let n: i64 = db.query_row("SELECT COUNT(*) FROM site_pages WHERE site_id = ?1", [site_id], |r| r.get(0))?;
+                let n: i64 = tx.query_row("SELECT COUNT(*) FROM site_pages WHERE site_id = ?1", [site_id], |r| r.get(0))?;
                 if n >= MAX_PAGES {
                     bail!("This site has too many pages.");
                 }
-                db.query_row(
+                tx.query_row(
                     "INSERT INTO site_pages (site_id, title, body, news, created, created_by, updated, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?5, ?6) RETURNING id",
                     params![site_id, &title, body, news as i64, now(), by],
                     |r| r.get(0),
                 )?
             }
         };
-        db.execute("DELETE FROM site_page_layouts WHERE page_id = ?1", [id])?;
+        tx.execute("DELETE FROM site_page_layouts WHERE page_id = ?1", [id])?;
         if let Some(l) = layout {
-            db.execute("INSERT INTO site_page_layouts (page_id, layout) VALUES (?1, ?2)", params![id, serde_json::to_string(l)?])?;
+            tx.execute("INSERT INTO site_page_layouts (page_id, layout) VALUES (?1, ?2)", params![id, serde_json::to_string(l)?])?;
         }
+        tx.commit()?;
         Ok(id)
     }
 
@@ -1179,13 +1298,19 @@ impl Store {
             bail!("A site needs a name.");
         }
         let description: String = description.trim().chars().take(2000).collect();
-        let db = self.db();
-        let id: i64 = db.query_row(
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let n: i64 = tx.query_row("SELECT COUNT(*) FROM sites WHERE created_by = ?1", [owner], |r| r.get(0))?;
+        if n >= MAX_SITES {
+            bail!("You have too many sites.");
+        }
+        let id: i64 = tx.query_row(
             "INSERT INTO sites (name, description, created_by, created) VALUES (?1, ?2, ?3, ?4) RETURNING id",
             params![&name, &description, owner, now()],
             |r| r.get(0),
         )?;
-        db.execute("INSERT INTO site_members (site_id, user_id, role) VALUES (?1, ?2, 'owner')", params![id, owner])?;
+        tx.execute("INSERT INTO site_members (site_id, user_id, role) VALUES (?1, ?2, 'owner')", params![id, owner])?;
+        tx.commit()?;
         Ok(id)
     }
 
@@ -1239,29 +1364,55 @@ impl Store {
     }
 
     /// Add or change a member; the role carries over to the site's libraries.
+    /// The last owner stays one.
     pub fn set_site_member(&self, site_id: i64, user_id: i64, role: Role) -> Result<()> {
-        self.db().execute(
-            "INSERT INTO site_members (site_id, user_id, role) VALUES (?1, ?2, ?3) ON CONFLICT (site_id, user_id) DO UPDATE SET role = excluded.role",
-            params![site_id, user_id, role.as_str()],
-        )?;
-        for d in self.site_drives(site_id)? {
-            self.set_drive_member(d, user_id, role)?;
-        }
-        self.sync_channels(user_id)?;
-        Ok(())
+        self.change_site_member(site_id, user_id, Some(role))
     }
 
-    /// Remove a member from the site and its libraries. The last owner stays.
+    /// Remove a member from the site, its libraries and its channels. The
+    /// last owner stays.
     pub fn remove_site_member(&self, site_id: i64, user_id: i64) -> Result<()> {
-        let owners: i64 = self.db().query_row("SELECT COUNT(*) FROM site_members WHERE site_id = ?1 AND role = 'owner' AND user_id <> ?2", params![site_id, user_id], |r| r.get(0))?;
+        self.change_site_member(site_id, user_id, None)
+    }
+
+    /// Who is in a site and what they may do in its libraries and channels
+    /// change together: whoever is out of it keeps nothing, an owner of it
+    /// neither.
+    fn change_site_member(&self, site_id: i64, user_id: i64, role: Option<Role>) -> Result<()> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let drives = match role {
+            Some(role) => place_member(&tx, site_id, user_id, role)?,
+            None => {
+                tx.execute("DELETE FROM site_members WHERE site_id = ?1 AND user_id = ?2", params![site_id, user_id])?;
+                let drives = libraries(&tx, site_id)?;
+                for d in &drives {
+                    leave_library(&tx, *d, user_id)?;
+                }
+                drives
+            }
+        };
+        let owners: i64 = tx.query_row("SELECT COUNT(*) FROM site_members WHERE site_id = ?1 AND role = 'owner'", [site_id], |r| r.get(0))?;
         if owners == 0 {
-            bail!("A site needs at least one owner.");
+            bail!(NO_OWNER);
         }
-        self.db().execute("DELETE FROM site_members WHERE site_id = ?1 AND user_id = ?2", params![site_id, user_id])?;
-        for d in self.site_drives(site_id)? {
-            self.remove_drive_member(d, user_id)?;
+        for d in &drives {
+            // It was theirs alone: the site's owners have it now.
+            if owners_besides(&tx, *d, 0)? == 0 {
+                tx.execute(
+                    "INSERT INTO drive_members (drive_id, user_id, role) SELECT ?1, user_id, 'owner' FROM site_members WHERE site_id = ?2 AND role = 'owner' \
+                     ON CONFLICT (drive_id, user_id) DO UPDATE SET role = excluded.role",
+                    params![d, site_id],
+                )?;
+            }
         }
-        self.sync_channels(user_id)?;
+        let channels = crate::channels::settle_channels(&tx, user_id)?;
+        tx.commit()?;
+        drop(db);
+        drives.into_iter().for_each(crate::drive_changes::bump);
+        if channels {
+            self.chat_changed();
+        }
         Ok(())
     }
 
@@ -1281,17 +1432,28 @@ impl Store {
 
     /// Put a library into a site; the site's members become its members.
     pub fn add_site_drive(&self, site_id: i64, drive_id: i64) -> Result<()> {
-        if self.drive_site(drive_id)?.is_some_and(|s| s != site_id) {
-            bail!("This library already belongs to another site.");
-        }
-        let pos: i64 = self.db().query_row("SELECT COALESCE(MAX(pos), 0) + 1 FROM site_drives WHERE site_id = ?1", [site_id], |r| r.get(0))?;
-        self.db().execute("INSERT INTO site_drives (site_id, drive_id, pos) VALUES (?1, ?2, ?3) ON CONFLICT (drive_id) DO NOTHING", params![site_id, drive_id, pos])?;
-        for m in self.site_members(site_id)? {
-            // A library owner stays owner.
-            if self.role_in_drive(m.user_id, drive_id)? != Some(Role::Owner) {
-                self.set_drive_member(drive_id, m.user_id, Role::parse(&m.role))?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        match tx.query_opt("SELECT site_id FROM site_drives WHERE drive_id = ?1", [drive_id], |r| r.get::<_, i64>(0))? {
+            Some(s) if s != site_id => bail!("This library already belongs to another site."),
+            Some(_) => {}
+            None => {
+                let (n, pos): (i64, i64) = tx.query_row("SELECT COUNT(*), COALESCE(MAX(pos), 0) + 1 FROM site_drives WHERE site_id = ?1", [site_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                if n >= MAX_LIBRARIES {
+                    bail!("This site has too many libraries.");
+                }
+                tx.execute("INSERT INTO site_drives (site_id, drive_id, pos) VALUES (?1, ?2, ?3)", params![site_id, drive_id, pos])?;
             }
         }
+        // An owner of the library stays one.
+        tx.execute(
+            "INSERT INTO drive_members (drive_id, user_id, role) SELECT ?1, user_id, role FROM site_members WHERE site_id = ?2 \
+             ON CONFLICT (drive_id, user_id) DO UPDATE SET role = CASE drive_members.role WHEN 'owner' THEN 'owner' ELSE excluded.role END",
+            params![drive_id, site_id],
+        )?;
+        tx.commit()?;
+        drop(db);
+        crate::drive_changes::bump(drive_id);
         Ok(())
     }
 
@@ -1369,35 +1531,38 @@ impl Store {
 
     /// Record a new file; checks the limits. The caller writes the content.
     pub fn add_item_file(&self, item_id: i64, site_id: i64, name: &str, content_type: &str, size: i64, by: &str) -> Result<i64> {
-        let name: String = name.trim().rsplit(['/', '\\']).next().unwrap_or("").chars().filter(|c| !c.is_control()).take(200).collect();
-        let name = if name.is_empty() { "file".to_string() } else { name };
+        let name = crate::cloud::clean_name(name.rsplit(['/', '\\']).next().unwrap_or_default());
         if size as usize > MAX_ITEM_FILE_BYTES {
             bail!("The file is too large (at most 25 MB).");
         }
-        let db = self.db();
-        let n: i64 = db.query_row("SELECT COUNT(*) FROM site_list_files WHERE item_id = ?1", [item_id], |r| r.get(0))?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let n: i64 = tx.query_row("SELECT COUNT(*) FROM site_list_files WHERE item_id = ?1", [item_id], |r| r.get(0))?;
         if n >= MAX_ITEM_FILES {
             bail!("This item has too many files.");
         }
-        let used: i64 = db.query_row("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM site_list_files WHERE site_id = ?1", [site_id], |r| r.get(0))?;
+        let used: i64 = tx.query_row("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM site_list_files WHERE site_id = ?1", [site_id], |r| r.get(0))?;
         if used + size > MAX_SITE_FILE_BYTES {
             bail!("The site has no room for more list files.");
         }
         let ct: String = content_type.chars().filter(|c| !c.is_control()).take(100).collect();
-        let id = db.query_row(
+        let id = tx.query_row(
             "INSERT INTO site_list_files (item_id, site_id, name, content_type, size, created, created_by) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
             params![item_id, site_id, &name, &ct, size, now(), by],
             |r| r.get(0),
         )?;
-        drop(db);
-        self.add_item_history(item_id, by, &serde_json::to_string(&[FieldChange { field: "📎".into(), from: None, to: Some(Value::from(name)) }])?)?;
+        keep_history(&tx, item_id, by, &serde_json::to_string(&[FieldChange { field: "📎".into(), from: None, to: Some(Value::from(name)) }])?)?;
+        tx.commit()?;
         Ok(id)
     }
 
     pub fn delete_item_file(&self, id: i64, by: &str) -> Result<()> {
         if let Some(f) = self.item_file(id)? {
-            self.db().execute("DELETE FROM site_list_files WHERE id = ?1", [id])?;
-            self.add_item_history(f.item_id, by, &serde_json::to_string(&[FieldChange { field: "📎".into(), from: Some(Value::from(f.name)), to: None }])?)?;
+            let mut db = self.db();
+            let tx = db.transaction()?;
+            tx.execute("DELETE FROM site_list_files WHERE id = ?1", [id])?;
+            keep_history(&tx, f.item_id, by, &serde_json::to_string(&[FieldChange { field: "📎".into(), from: Some(Value::from(f.name)), to: None }])?)?;
+            tx.commit()?;
         }
         Ok(())
     }
@@ -1468,17 +1633,6 @@ impl Store {
         })
     }
 
-    fn add_item_history(&self, item_id: i64, by: &str, changes: &str) -> Result<()> {
-        let db = self.db();
-        db.execute("INSERT INTO site_list_history (item_id, by_name, at, changes) VALUES (?1, ?2, ?3, ?4)", params![item_id, by, now(), changes])?;
-        // Keep the newest entries and the one that records the creation.
-        db.execute(
-            "DELETE FROM site_list_history WHERE item_id = ?1 AND changes <> 'created' AND id NOT IN (SELECT id FROM site_list_history WHERE item_id = ?1 ORDER BY id DESC LIMIT ?2)",
-            params![item_id, MAX_HISTORY],
-        )?;
-        Ok(())
-    }
-
     /// The list an item belongs to.
     pub fn list_item_list(&self, item_id: i64) -> Result<Option<i64>> {
         let found = self.db_read().query_row("SELECT list_id FROM site_list_items WHERE id = ?1", [item_id], |r| r.get(0)).optional()?;
@@ -1494,33 +1648,57 @@ impl Store {
         }
         let clean = clean_values(&list.columns, values)?;
         let values = serde_json::to_string(&clean)?;
-        match id {
+        if values.len() > MAX_ITEM_BYTES {
+            bail!("The texts of this item are too long.");
+        }
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let (n, size): (i64, i64) =
+            tx.query_row("SELECT COUNT(*), CAST(COALESCE(SUM(octet_length(data)), 0) AS BIGINT) FROM site_list_items WHERE list_id = ?1", [list.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let (id, changes) = match id {
             Some(id) => {
-                let Some(old) = self.list_item(id)? else { bail!("The item no longer exists.") };
+                let Some(old) = tx.query_opt(&format!("SELECT {ITEM_COLS} FROM site_list_items i WHERE i.id = ?1 AND i.list_id = ?2"), params![id, list.id], item_row)? else {
+                    bail!("The item no longer exists.")
+                };
                 let changes = diff_item(&list.columns, &old.title, &old.values, &title, &clean);
                 if changes.is_empty() {
                     return Ok(id);
                 }
-                self.db().execute(
-                    "UPDATE site_list_items SET title = ?3, data = ?4, updated = ?5, updated_by = ?6 WHERE id = ?1 AND list_id = ?2",
-                    params![id, list.id, &title, &values, now(), by],
-                )?;
-                self.add_item_history(id, by, &serde_json::to_string(&changes)?)?;
-                Ok(id)
-            }
-            None => {
-                if list.items >= MAX_ITEMS {
+                // An item can always get shorter.
+                let was = serde_json::to_string(&old.values)?.len();
+                if values.len() > was && size + (values.len() - was) as i64 > MAX_LIST_BYTES {
                     bail!("This list is full.");
                 }
-                let id: i64 = self.db().query_row(
+                tx.execute(
+                    "UPDATE site_list_items SET title = ?2, data = ?3, updated = ?4, updated_by = ?5 WHERE id = ?1",
+                    params![id, &title, &values, now(), by],
+                )?;
+                (id, serde_json::to_string(&changes)?)
+            }
+            None => {
+                if n >= MAX_ITEMS || size + values.len() as i64 > MAX_LIST_BYTES {
+                    bail!("This list is full.");
+                }
+                let id: i64 = tx.query_row(
                     "INSERT INTO site_list_items (list_id, title, data, created, created_by, updated, updated_by) VALUES (?1, ?2, ?3, ?4, ?5, ?4, ?5) RETURNING id",
                     params![list.id, &title, &values, now(), by],
                     |r| r.get(0),
                 )?;
-                self.add_item_history(id, by, "created")?;
-                Ok(id)
+                (id, "created".to_string())
             }
-        }
+        };
+        keep_history(&tx, id, by, &changes)?;
+        tx.commit()?;
+        Ok(id)
+    }
+
+    /// How many bytes the items of a list are.
+    pub fn list_size(&self, list_id: i64) -> Result<i64> {
+        self.db_read().query_row(
+            "SELECT CAST(COALESCE(SUM(octet_length(title) + octet_length(data) + 100), 0) AS BIGINT) FROM site_list_items WHERE list_id = ?1",
+            [list_id],
+            |r| r.get(0),
+        )
     }
 
     pub fn delete_list_item(&self, id: i64) -> Result<()> {
@@ -1688,6 +1866,85 @@ mod tests {
     }
 
     #[test]
+    fn lists_and_dates_have_limits() {
+        let (s, owner) = crate::store::test_store();
+        let site = s.create_site(owner.id, "Marketing", "").unwrap();
+        let mut columns = vec![col("Notiz", "note"), col("Link", "text")];
+        columns.extend((0..6).map(|n| col(&format!("Text {n}"), "note")));
+        let list = s.site_list(s.save_site_list(site, None, "Themen", clean_columns(columns).unwrap()).unwrap()).unwrap().unwrap();
+        let values = |x: Value| serde_json::from_value::<BTreeMap<String, Value>>(x).unwrap();
+        // Something that isn't text at all is kept as a short one.
+        let id = s.save_list_item(&list, None, "A", values(json!({ "c2": ["x".repeat(1_000), 1, { "a": 2 }] })), "N").unwrap();
+        assert!(s.list_item(id).unwrap().unwrap().values["c2"].as_str().unwrap().chars().count() <= 255);
+        // One entry has a limit, and so have all of them together.
+        let long = "ä".repeat(10_000);
+        let texts: Value = (3..=8).map(|n| (format!("c{n}"), json!(long))).collect::<serde_json::Map<_, _>>().into();
+        assert!(s.save_list_item(&list, None, "B", values(texts), "N").is_err());
+        let note = |n: usize| values(json!({ "c1": "x".repeat(n) }));
+        let mut ids = Vec::new();
+        let full = loop {
+            match s.save_list_item(&list, None, "C", note(9_000), "N") {
+                Ok(id) => ids.push(id),
+                Err(e) => break e.to_string(),
+            }
+        };
+        assert!(full.contains("full") && (20..40).contains(&ids.len()), "{full} {}", ids.len());
+        // A full list can still be tidied up.
+        s.save_list_item(&list, Some(ids[0]), "C", note(8_999), "N").unwrap();
+        assert!(s.save_list_item(&list, Some(ids[1]), "C", note(20_000), "N").is_err());
+        assert!(s.list_size(list.id).unwrap() <= MAX_LIST_BYTES + 100 * 50);
+
+        let event = |start: i64, end: i64| s.save_site_event(site, &serde_json::from_value(json!({ "title": "Fest", "start": start, "end": end })).unwrap(), "N");
+        assert!(event(i64::MAX - 10, i64::MAX).is_err() && event(i64::MIN, i64::MIN + 5).is_err());
+        event(1_900_000_000, 1_900_003_600).unwrap();
+    }
+
+    #[test]
+    fn what_several_change_at_once_is_all_kept() {
+        use crate::model::{Attendee, AttendeeKind, Exception, Person, Response};
+        let (s, owner) = crate::store::test_store();
+        let site = s.create_site(owner.id, "Marketing", "").unwrap();
+        let start = 1_900_000_000;
+        let event = json!({ "title": "Runde", "start": start, "end": start + 600, "recurrence": { "freq": "daily", "count": 40 } });
+        let id = s.save_site_event(site, &serde_json::from_value(event).unwrap(), "N").unwrap();
+        let people: Vec<String> = (0..8).map(|n| format!("p{n}@example.net")).collect();
+        let attendees = people.iter().map(|p| Attendee { person: Person::new("", p.as_str()), kind: AttendeeKind::Required, status: Response::NotResponded }).collect();
+        s.set_site_invite(id, Some(&SiteInvite { organizer: Person::new("N", "n@example.com"), attendees, sequence: 0 })).unwrap();
+        std::thread::scope(|t| {
+            for (n, p) in people.iter().enumerate() {
+                let s = &s;
+                t.spawn(move || {
+                    assert!(s.site_invite_reply(id, p, Response::Accepted).unwrap());
+                    let day = start + n as i64 * 86_400;
+                    s.set_site_occurrences(id, vec![(day, Some(Exception { original_start: day, deleted: true, ..Default::default() }))]).unwrap();
+                });
+            }
+        });
+        assert!(s.site_invite(id).unwrap().unwrap().attendees.iter().all(|a| a.status == Response::Accepted));
+        assert_eq!(s.site_event(id).unwrap().unwrap().exceptions.len(), 8);
+    }
+
+    #[test]
+    fn a_site_always_has_an_owner() {
+        let (s, owner) = crate::store::test_store();
+        let anna = s.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let bob = s.create_user("bob@example.com", "Bob", "pw", "user").unwrap();
+        let site = s.create_site(anna.id, "Marketing", "").unwrap();
+        let lib = s.create_library(anna.id, "Kampagnen").unwrap();
+        s.add_site_drive(site, lib).unwrap();
+        s.set_site_member(site, owner.id, Role::Viewer).unwrap();
+        s.set_site_member(site, bob.id, Role::Editor).unwrap();
+        // A library Anna only owns as a member, not as the one who made it.
+        let other = s.create_library(owner.id, "Verträge").unwrap();
+        s.set_drive_member(other, anna.id, Role::Owner).unwrap();
+        s.set_drive_member(other, owner.id, Role::Viewer).unwrap();
+        s.delete_user(anna.id).unwrap();
+        assert_eq!((s.site_role(site, bob.id).unwrap(), s.site_role(site, owner.id).unwrap()), (Some(Role::Owner), Some(Role::Viewer)));
+        assert_eq!((s.role_in_drive(bob.id, lib).unwrap(), s.role_in_drive(owner.id, lib).unwrap()), (Some(Role::Owner), Some(Role::Viewer)));
+        assert_eq!(s.role_in_drive(owner.id, other).unwrap(), Some(Role::Owner));
+    }
+
+    #[test]
     fn site_members_carry_over_to_libraries() {
         let (app, owner) = crate::app::App::test();
         let s = &app.store;
@@ -1705,9 +1962,30 @@ mod tests {
         // Not in two sites.
         let other = s.create_site(owner.id, "Vertrieb", "").unwrap();
         assert!(s.add_site_drive(other, lib).is_err());
+        // Bob is on the list of a folder that not everybody sees.
+        let folder = s.create_drive_folder(lib, None, "Verträge", owner.id).unwrap();
+        s.set_restricted(folder, true).unwrap();
+        assert_eq!(s.item_role(bob.id, lib, Some(folder)).unwrap(), Some(Role::Editor));
+        let channel = s.create_site_channel(site, owner.id, "Allgemein").unwrap();
         s.remove_site_member(site, bob.id).unwrap();
-        assert_eq!(s.role_in_drive(bob.id, lib).unwrap(), None);
-        assert!(s.remove_site_member(site, owner.id).is_err());
+        let out = |who: i64| s.role_in_drive(who, lib).unwrap().is_none() && s.item_role(who, lib, Some(folder)).unwrap().is_none() && s.chat_joined(channel, who).unwrap().is_none();
+        assert!(out(bob.id));
+        assert!(s.remove_site_member(site, owner.id).is_err() && s.set_site_member(site, owner.id, Role::Editor).is_err());
+        // An owner who leaves keeps nothing either, also not in a library
+        // nobody else owns.
+        s.set_site_member(site, bob.id, Role::Owner).unwrap();
+        let own = s.create_library(bob.id, "Bobs").unwrap();
+        s.add_site_drive(site, own).unwrap();
+        s.db().execute("UPDATE drive_members SET role = 'editor' WHERE drive_id = ?1 AND user_id = ?2", params![own, owner.id]).unwrap();
+        // The rights in the libraries can't be taken away: nothing changes.
+        let away = s.take_away("drive_members");
+        assert!(s.remove_site_member(site, bob.id).is_err());
+        drop(away);
+        assert_eq!(s.site_role(site, bob.id).unwrap(), Some(Role::Owner));
+        s.remove_site_member(site, bob.id).unwrap();
+        assert!(out(bob.id) && s.role_in_drive(bob.id, own).unwrap().is_none());
+        assert_eq!(s.role_in_drive(owner.id, own).unwrap(), Some(Role::Owner));
+        s.remove_site_drive(site, own).unwrap();
         // Deleting the site keeps its libraries.
         s.delete_site(site).unwrap();
         assert!(s.drive_site(lib).unwrap().is_none());

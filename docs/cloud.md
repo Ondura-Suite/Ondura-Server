@@ -48,6 +48,8 @@ Administrators can also switch Files and Sites on and off in the Admin Center
   folder is hidden from everyone not on its list — in listings, search, recent
   files, WebDAV and share links of the library — and appears under **Shared
   with me** for people who were added to it without being library members.
+  Whoever is taken out of the library goes from these lists too; to let them
+  keep one folder, add them to it again afterwards.
   An editor of the library who can't change such a folder can't take it along
   either: the folder above it can be renamed and moved within the library,
   but not be deleted, moved to another library or to one's own files
@@ -1456,17 +1458,26 @@ create a site and becomes its owner.
 - **Members** have the same roles as in libraries (owner, editor, viewer). A
   site's members are kept as members of each of its libraries with the same
   role, so adding someone to the site opens all of its libraries to them;
-  removing them takes that access away again (library owners stay). A library
-  can still have extra members of its own.
+  removing them takes that access away again, also from an owner and for
+  folders with their own permissions. (Up to 1.1.100 owners of a library and
+  people on the list of such a folder kept their access: to take it away, add
+  them to the site again and remove them once more.) A site and a library
+  always keep an owner: the last one can't leave, and a library that would
+  have none left goes to the site's owners. When the account of a site's only
+  owner is deleted, the site goes to its next member, an owner or editor
+  before a viewer. A library can still have extra members of its own, and one
+  that shall stay with a person is taken out of the site first. An account can
+  create at most 500 sites.
 - **Libraries**: owners create a new library in the site or add a library they
-  own that belongs to no other site. A library opened from a site has a link
-  back to it. Deleting a site removes its lists but keeps its libraries.
+  own that belongs to no other site, at most 200 in one site. A library opened
+  from a site has a link back to it. Deleting a site removes its lists but
+  keeps its libraries.
 - **Lists** are tables: every item has a title, owners add columns of the
   types text, long text, number, date, choice (with fixed values), person and
   yes/no, which can be required. Editors add, change and delete items; viewers
   read them. The list view sorts by any column, searches all values and shows
   who changed an item when. At most 30 columns, 5000 items per list and 100
-  lists per site.
+  lists per site, 100 KB of text per item and 20 MB per list.
 - **Form**: in the list settings the columns can be moved up and down (that is
   their order in the list and in the item form), and under *Form* each column
   can start a section with a heading, show a help text below the field, give
@@ -1492,10 +1503,11 @@ create a site and becomes its owner.
   item; when someone comments, the others who commented on that item before
   get a notice that opens the item. Authors delete their own comments, owners
   any. The *History* tab lists each change with who made it, when, and every
-  changed field with its old and new value; saving an item without a change
-  adds nothing. The list shows the number of comments next to an item's title.
-  At most 500 comments of 4000 characters per item; the newest 200 changes are
-  kept, plus the entry that records when the item was created.
+  changed field with its old and new value (of a long text the beginning);
+  saving an item without a change adds nothing. The list shows the number of
+  comments next to an item's title. At most 500 comments of 4000 characters
+  per item; the newest 200 changes are kept, plus the entry that records when
+  the item was created.
 - **Calendar**: a site has a calendar of events (title, place, start and end
   or whole days, description). An event can repeat daily, on
   weekdays, weekly, monthly or yearly, until a date (marked ↻). Opening an
@@ -1613,7 +1625,9 @@ site gets its own copies, and web parts point at the copies (a list part
 keeps its view, a files part starts at the library's top; embedded documents
 are left out, as files don't come along). Only the person
 who saved a template or an admin can delete it; sites made from it are not
-affected. A server keeps at most 200 saved templates of up to 2 MB each.
+affected. A server keeps at most 200 saved templates of up to 2 MB each, 50 of
+them from one person. Folders with their own permissions are left out, since
+everybody on the server can read a template.
 
 Endpoints under `/mail/api`: `GET /sites`, `GET /site?id=`, `POST /site`
 (`{ id?, name, description }`), `POST /site/from-template` (`{ template:

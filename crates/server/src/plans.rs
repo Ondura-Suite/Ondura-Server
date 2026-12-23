@@ -9,12 +9,29 @@ use std::collections::HashMap;
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
-use crate::db::{params, OptionalExtension};
+use crate::db::{params, OptionalExtension, Tx};
 use crate::model::TaskStep;
-use crate::store::{now, Store};
+use crate::sites::{can_be, NO_DATE};
+use crate::store::{now, sql_list, Refused, Store};
 
 /// How many named labels a plan has (colours are fixed by position).
 pub const LABELS: usize = 6;
+
+/// Plans of one library, tasks of one plan, comments on one task.
+pub const MAX_PLANS: i64 = 200;
+pub const MAX_CARDS: i64 = 5_000;
+pub const MAX_COMMENTS: i64 = 500;
+/// The texts of a plan's tasks together, in bytes: a look at the board loads
+/// them all.
+const MAX_PLAN_BYTES: i64 = if cfg!(test) { 300 * 1024 } else { 20 << 20 };
+/// Tasks shown to the person they are assigned to, those due first.
+const MAX_ASSIGNED: i64 = 1_000;
+/// The largest template.
+const MAX_TEMPLATE_BYTES: usize = 2 << 20;
+
+const NO_CARD: Refused = Refused("There is no such task.");
+const OTHER_BUCKET: Refused = Refused("That bucket is not part of the plan.");
+const TOO_LARGE: Refused = Refused("This plan is too large for a template.");
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -61,6 +78,19 @@ pub struct Card {
     pub completed_by: Option<i64>,
     /// Tasks of the same plan this one waits for.
     pub depends_on: Vec<i64>,
+}
+
+/// A plan as the list of all plans shows it.
+#[derive(Debug, Clone)]
+pub struct PlanInfo {
+    pub plan: Plan,
+    pub library: String,
+    /// The reader's role in the library.
+    pub role: String,
+    /// All tasks, the open ones and those past their due date.
+    pub total: i64,
+    pub open: i64,
+    pub late: i64,
 }
 
 /// Most tasks one task can wait for.
@@ -142,15 +172,32 @@ pub struct TemplateCard {
     pub after: Vec<usize>,
 }
 
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
+#[derive(Debug, Clone)]
 pub struct SavedTemplate {
     pub id: i64,
     pub drive_id: i64,
     pub name: String,
     pub template: Template,
-    pub created: i64,
-    pub created_by: i64,
+}
+
+/// A saved template as the list of templates shows it.
+#[derive(Debug, Clone)]
+pub struct TemplateInfo {
+    pub id: i64,
+    pub name: String,
+    pub library: String,
+    pub can_delete: bool,
+    pub counts: TemplateCounts,
+}
+
+/// What a template holds, noted beside it so that a list of templates doesn't
+/// have to load them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateCounts {
+    pub buckets: usize,
+    pub tasks: usize,
+    pub has_dates: bool,
 }
 
 /// Limits for templates: buckets, cards, days ahead, templates per library.
@@ -175,9 +222,10 @@ impl Template {
         Ok(())
     }
 
-    /// Whether any task has a date (the new plan then needs a start day).
-    pub fn has_dates(&self) -> bool {
-        self.buckets.iter().flat_map(|b| &b.cards).any(|c| c.start_day.is_some() || c.due_day.is_some())
+    fn counts(&self) -> TemplateCounts {
+        let cards = || self.buckets.iter().flat_map(|b| &b.cards);
+        // With a date in it, the new plan needs a start day.
+        TemplateCounts { buckets: self.buckets.len(), tasks: cards().count(), has_dates: cards().any(|c| c.start_day.is_some() || c.due_day.is_some()) }
     }
 }
 
@@ -218,51 +266,218 @@ fn clean_name(name: &str, fallback: &str) -> String {
     if n.is_empty() { fallback.to_string() } else { n }
 }
 
+/// How many bytes of text a task is.
+const TEXT: &str = "octet_length(title) + octet_length(notes) + octet_length(checklist)";
+
+/// A new plan with its first bucket: (plan, bucket).
+fn new_plan(tx: &Tx, drive_id: i64, name: &str, first_bucket: &str, by: i64) -> Result<(i64, i64)> {
+    let n: i64 = tx.query_row("SELECT COUNT(*) FROM plans WHERE drive_id = ?1", [drive_id], |r| r.get(0))?;
+    if n >= MAX_PLANS {
+        bail!("This library has too many plans.");
+    }
+    let id: i64 = tx.query_row(
+        "INSERT INTO plans (drive_id, name, labels, created, created_by) VALUES (?1, ?2, '[]', ?3, ?4) RETURNING id",
+        params![drive_id, clean_name(name, "Plan"), now(), by],
+        |r| r.get(0),
+    )?;
+    Ok((id, new_bucket(tx, id, &clean_name(first_bucket, "To do"))?))
+}
+
+fn new_bucket(tx: &Tx, plan_id: i64, name: &str) -> Result<i64> {
+    let (n, pos): (i64, i64) = tx.query_row("SELECT COUNT(*), COALESCE(MAX(pos), -1) + 1 FROM plan_buckets WHERE plan_id = ?1", [plan_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    if n >= MAX_TEMPLATE_BUCKETS as i64 {
+        bail!("A plan can have at most {MAX_TEMPLATE_BUCKETS} buckets.");
+    }
+    tx.query_row("INSERT INTO plan_buckets (plan_id, name, pos) VALUES (?1, ?2, ?3) RETURNING id", params![plan_id, clean_name(name, "Bucket"), pos], |r| r.get(0))
+}
+
+fn put_labels(tx: &Tx, plan_id: i64, labels: &[String]) -> Result<()> {
+    let mut l: Vec<String> = labels.iter().take(LABELS).map(|s| s.trim().chars().take(40).collect()).collect();
+    l.resize(LABELS, String::new());
+    tx.execute("UPDATE plans SET labels = ?1 WHERE id = ?2", params![serde_json::to_string(&l)?, plan_id])?;
+    Ok(())
+}
+
+/// Creates (`id` 0) or changes a card, all but what it waits for.
+fn put_card(tx: &Tx, card: &Card, by: i64) -> Result<i64> {
+    let mut c = card.clone();
+    c.clean();
+    if !c.start.is_none_or(can_be) || !c.due.is_none_or(can_be) {
+        bail!(NO_DATE);
+    }
+    let plan: Option<i64> = tx.query_opt("SELECT plan_id FROM plan_buckets WHERE id = ?1", [c.bucket_id], |r| r.get(0))?;
+    if plan != Some(c.plan_id) {
+        bail!(OTHER_BUCKET);
+    }
+    struct Old {
+        bucket: i64,
+        pos: i64,
+        done: Option<(Option<i64>, Option<i64>)>,
+        size: i64,
+    }
+    let old = if c.id > 0 {
+        let found = tx.query_opt(
+            &format!("SELECT bucket_id, pos, progress, completed_at, completed_by, {TEXT} FROM plan_tasks WHERE id = ?1 AND plan_id = ?2"),
+            params![c.id, c.plan_id],
+            |r| {
+                let done = if r.get::<_, i64>(2)? >= 100 { Some((r.get(3)?, r.get(4)?)) } else { None };
+                Ok(Old { bucket: r.get(0)?, pos: r.get(1)?, done, size: r.get(5)? })
+            },
+        )?;
+        Some(found.ok_or(NO_CARD)?)
+    } else {
+        None
+    };
+    let labels = serde_json::to_string(&c.labels)?;
+    let checklist = serde_json::to_string(&c.checklist)?;
+    let (n, texts): (i64, i64) = tx.query_row(&format!("SELECT COUNT(*), CAST(COALESCE(SUM({TEXT}), 0) AS BIGINT) FROM plan_tasks WHERE plan_id = ?1"), [c.plan_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let size = (c.title.len() + c.notes.len() + checklist.len()) as i64;
+    let was = old.as_ref().map_or(0, |o| o.size);
+    // A task can always get shorter.
+    if old.is_none() && n >= MAX_CARDS || size > was && texts - was + size > MAX_PLAN_BYTES {
+        bail!("This plan is full.");
+    }
+    let (completed_at, completed_by) = match (&old, c.progress) {
+        (Some(Old { done: Some(done), .. }), 100) => *done,
+        (_, 100) => (Some(now()), Some(by)),
+        _ => (None, None),
+    };
+    let ts = now();
+    // A new card goes on top, and so does one that comes from another bucket.
+    let pos = match &old {
+        Some(o) if o.bucket == c.bucket_id => o.pos,
+        _ => tx.query_row("SELECT COALESCE(MIN(pos), 1) - 1 FROM plan_tasks WHERE bucket_id = ?1", [c.bucket_id], |r| r.get(0))?,
+    };
+    let id = if old.is_some() {
+        tx.execute(
+            "UPDATE plan_tasks SET bucket_id = ?1, title = ?2, notes = ?3, labels = ?4, checklist = ?5, priority = ?6, progress = ?7, \
+             start_at = ?8, due = ?9, pos = ?10, updated = ?11, completed_at = ?12, completed_by = ?13 WHERE id = ?14",
+            params![c.bucket_id, c.title, c.notes, labels, checklist, c.priority as i64, c.progress as i64, c.start, c.due, pos, ts, completed_at, completed_by, c.id],
+        )?;
+        tx.execute("DELETE FROM plan_assignees WHERE task_id = ?1", [c.id])?;
+        c.id
+    } else {
+        tx.query_row(
+            "INSERT INTO plan_tasks (plan_id, bucket_id, title, notes, labels, checklist, priority, progress, start_at, due, pos, created, created_by, updated, completed_at, completed_by) \
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?12, ?14, ?15) RETURNING id",
+            params![c.plan_id, c.bucket_id, c.title, c.notes, labels, checklist, c.priority as i64, c.progress as i64, c.start, c.due, pos, ts, by, completed_at, completed_by],
+            |r| r.get(0),
+        )?
+    };
+    for u in &c.assignees {
+        tx.execute("INSERT INTO plan_assignees (task_id, user_id) VALUES (?1, ?2)", params![id, *u])?;
+    }
+    Ok(id)
+}
+
+/// What a card waits for. `deps` are cards of the same plan.
+fn put_deps(tx: &Tx, id: i64, deps: &[i64]) -> Result<()> {
+    if !deps.is_empty() {
+        tx.execute(&format!("INSERT INTO plan_task_deps (task_id, depends_on) SELECT ?1, id FROM plan_tasks WHERE id IN ({})", sql_list(deps)), [id])?;
+    }
+    Ok(())
+}
+
+/// Whether one of `deps` waits for `task`, itself or through others.
+fn makes_loop(waits: &HashMap<i64, Vec<i64>>, task: i64, deps: &[i64]) -> bool {
+    let mut stack = deps.to_vec();
+    let mut seen = std::collections::HashSet::new();
+    while let Some(n) = stack.pop() {
+        if n == task {
+            return true;
+        }
+        if seen.insert(n) {
+            stack.extend(waits.get(&n).into_iter().flatten());
+        }
+    }
+    false
+}
+
+/// Check what a task should wait for: tasks of the same plan, not itself and
+/// nothing that (through others) waits for it.
+fn check_deps(tx: &Tx, plan_id: i64, task: i64, deps: &[i64]) -> Result<()> {
+    if deps.is_empty() {
+        return Ok(());
+    }
+    if deps.len() > MAX_DEPS {
+        bail!("A task can wait for at most {MAX_DEPS} others.");
+    }
+    let known: i64 = tx.query_row(&format!("SELECT COUNT(*) FROM plan_tasks WHERE plan_id = ?1 AND id IN ({})", sql_list(deps)), [plan_id], |r| r.get(0))?;
+    if deps.contains(&task) || known != deps.len() as i64 {
+        bail!("A task can only wait for other tasks of the same plan.");
+    }
+    let mut waits: HashMap<i64, Vec<i64>> = HashMap::new();
+    for (t, d) in tx.query_all(&format!("{DEPS} WHERE t.plan_id = ?1"), [plan_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
+        waits.entry(t).or_default().push(d);
+    }
+    if makes_loop(&waits, task, deps) {
+        bail!("That would make tasks wait for each other in a loop.");
+    }
+    Ok(())
+}
+
+const DEPS: &str = "SELECT x.task_id, x.depends_on FROM plan_task_deps x JOIN plan_tasks t ON t.id = x.task_id";
+const PEOPLE: &str = "SELECT x.task_id, x.user_id FROM plan_assignees x JOIN plan_tasks t ON t.id = x.task_id";
+
+/// Deletes the cards `which` names, with who does them and what waits for
+/// them. (Comments and attachments go by themselves.)
+fn drop_cards(tx: &Tx, which: &str, id: i64) -> Result<()> {
+    let cards = format!("(SELECT id FROM plan_tasks WHERE {which})");
+    tx.execute(&format!("DELETE FROM plan_assignees WHERE task_id IN {cards}"), [id])?;
+    tx.execute(&format!("DELETE FROM plan_task_deps WHERE task_id IN {cards} OR depends_on IN {cards}"), [id])?;
+    tx.execute(&format!("DELETE FROM plan_tasks WHERE {which}"), [id])?;
+    Ok(())
+}
+
+/// Numbers the rows of a table from 0 in the order given.
+fn put_in_order(tx: &Tx, table: &str, ids: &[i64]) -> Result<()> {
+    for (n, part) in ids.chunks(500).enumerate() {
+        let places: String = part.iter().enumerate().map(|(i, id)| format!(" WHEN {id} THEN {}", n * 500 + i)).collect();
+        tx.execute(&format!("UPDATE {table} SET pos = CASE id{places} END WHERE id IN ({})", sql_list(part)), params![])?;
+    }
+    Ok(())
+}
+
 impl Store {
     // ---------------------------------------------------------------- plans
 
     /// A new plan in a library, with one bucket named `first_bucket`.
     pub fn create_plan(&self, drive_id: i64, name: &str, first_bucket: &str, by: i64) -> Result<i64> {
-        let db = self.db();
-        let id: i64 = db.query_row(
-            "INSERT INTO plans (drive_id, name, labels, created, created_by) VALUES (?1, ?2, '[]', ?3, ?4) RETURNING id",
-            params![drive_id, clean_name(name, "Plan"), now(), by],
-            |r| r.get(0),
-        )?;
-        db.execute("INSERT INTO plan_buckets (plan_id, name, pos) VALUES (?1, ?2, 0)", params![id, clean_name(first_bucket, "To do")])?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let (id, _) = new_plan(&tx, drive_id, name, first_bucket, by)?;
+        tx.commit()?;
         Ok(id)
     }
 
     /// A plan's structure as a template; dates count from its earliest one.
     pub fn plan_as_template(&self, plan_id: i64) -> Result<Template> {
-        let plan = self.plan(plan_id)?.ok_or_else(|| anyhow::anyhow!("no such plan"))?;
+        let plan = self.plan(plan_id)?.ok_or(Refused("There is no such plan."))?;
+        let (n, texts) = self.plan_size(plan_id)?;
+        if n > MAX_TEMPLATE_CARDS as i64 || texts > MAX_TEMPLATE_BYTES as i64 {
+            bail!(TOO_LARGE);
+        }
         let cards = self.cards(plan_id)?;
         let anchor = cards.iter().flat_map(|c| [c.start, c.due]).flatten().min();
-        let day = |ts: Option<i64>| -> Option<i64> { Some(((ts? - anchor?) as f64 / 86_400.0).round() as i64) };
-        let buckets_list = self.buckets(plan_id)?;
+        let day = |ts: Option<i64>| -> Option<i64> { Some((ts?.saturating_sub(anchor?) as f64 / 86_400.0).round() as i64) };
+        let buckets = self.buckets(plan_id)?;
+        let mut held: HashMap<i64, Vec<&Card>> = HashMap::new();
+        for c in &cards {
+            held.entry(c.bucket_id).or_default().push(c);
+        }
         // Positions of the tasks in template order, for dependencies.
-        let order: Vec<i64> = buckets_list.iter().flat_map(|b| cards.iter().filter(|c| c.bucket_id == b.id).map(|c| c.id).collect::<Vec<_>>()).collect();
-        let pos = |id: &i64| order.iter().position(|x| x == id);
-        let buckets = buckets_list
-            .into_iter()
-            .map(|b| TemplateBucket {
-                cards: cards
-                    .iter()
-                    .filter(|c| c.bucket_id == b.id)
-                    .map(|c| TemplateCard {
-                        title: c.title.clone(),
-                        notes: c.notes.clone(),
-                        labels: c.labels.clone(),
-                        checklist: c.checklist.iter().map(|s| s.text.clone()).collect(),
-                        priority: c.priority,
-                        start_day: day(c.start),
-                        due_day: day(c.due),
-                        after: c.depends_on.iter().filter_map(pos).collect(),
-                    })
-                    .collect(),
-                name: b.name,
-            })
-            .collect();
+        let places: HashMap<i64, usize> = buckets.iter().flat_map(|b| held.get(&b.id).into_iter().flatten()).enumerate().map(|(i, c)| (c.id, i)).collect();
+        let as_template = |c: &&Card| TemplateCard {
+            title: c.title.clone(),
+            notes: c.notes.clone(),
+            labels: c.labels.clone(),
+            checklist: c.checklist.iter().map(|s| s.text.clone()).collect(),
+            priority: c.priority,
+            start_day: day(c.start),
+            due_day: day(c.due),
+            after: c.depends_on.iter().filter_map(|d| places.get(d).copied()).collect(),
+        };
+        let buckets = buckets.iter().map(|b| TemplateBucket { name: b.name.clone(), cards: held.get(&b.id).into_iter().flatten().map(as_template).collect() }).collect();
         Ok(Template { labels: plan.labels.to_vec(), buckets })
     }
 
@@ -270,16 +485,17 @@ impl Store {
     /// time, usually noon of the chosen day).
     pub fn create_plan_from_template(&self, drive_id: i64, name: &str, t: &Template, start: i64, by: i64) -> Result<i64> {
         t.check()?;
-        let id = self.create_plan(drive_id, name, &t.buckets[0].name, by)?;
-        let mut labels: Vec<String> = t.labels.iter().map(|l| l.trim().chars().take(40).collect()).collect();
-        labels.resize(LABELS, String::new());
-        self.set_plan_labels(id, &labels)?;
-        let first = self.buckets(id)?.first().map(|b| b.id).ok_or_else(|| anyhow::anyhow!("no bucket"))?;
-        let total: usize = t.buckets.iter().map(|b| b.cards.len()).sum();
-        let mut new_ids: Vec<i64> = vec![0; total];
+        if !can_be(start) {
+            bail!(NO_DATE);
+        }
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let (id, first) = new_plan(&tx, drive_id, name, &t.buckets[0].name, by)?;
+        put_labels(&tx, id, &t.labels)?;
+        let mut new_ids: Vec<i64> = vec![0; t.buckets.iter().map(|b| b.cards.len()).sum()];
         let mut offset = 0;
         for (i, b) in t.buckets.iter().enumerate() {
-            let bucket = if i == 0 { first } else { self.add_bucket(id, &b.name)? };
+            let bucket = if i == 0 { first } else { new_bucket(&tx, id, &b.name)? };
             // Cards are put on top one by one, so add them bottom first.
             for (j, c) in b.cards.iter().enumerate().rev() {
                 let card = Card {
@@ -294,22 +510,22 @@ impl Store {
                     due: c.due_day.map(|d| start + d * 86_400),
                     ..Default::default()
                 };
-                new_ids[offset + j] = self.save_card(&card, by)?;
+                new_ids[offset + j] = put_card(&tx, &card, by)?;
             }
             offset += b.cards.len();
         }
         // Dependencies once every task exists; broken ones are left out.
-        let all: Vec<&TemplateCard> = t.buckets.iter().flat_map(|b| &b.cards).collect();
-        for (i, c) in all.iter().enumerate() {
-            let deps: Vec<i64> = c.after.iter().filter(|p| **p != i).filter_map(|p| new_ids.get(*p).copied()).collect();
-            if deps.is_empty() {
-                continue;
-            }
-            if let Some(mut card) = self.card(new_ids[i])? {
-                card.depends_on = deps;
-                let _ = self.save_card(&card, by);
+        let mut waits: HashMap<i64, Vec<i64>> = HashMap::new();
+        for (c, task) in t.buckets.iter().flat_map(|b| &b.cards).zip(&new_ids) {
+            let mut deps: Vec<i64> = c.after.iter().take(MAX_DEPS).filter_map(|p| new_ids.get(*p).copied()).filter(|d| d != task).collect();
+            deps.sort_unstable();
+            deps.dedup();
+            if !makes_loop(&waits, *task, &deps) {
+                put_deps(&tx, *task, &deps)?;
+                waits.insert(*task, deps);
             }
         }
+        tx.commit()?;
         Ok(id)
     }
 
@@ -319,53 +535,42 @@ impl Store {
         if name.is_empty() {
             bail!("A template needs a name.");
         }
+        let data = serde_json::to_string(t)?;
+        if data.len() > MAX_TEMPLATE_BYTES {
+            bail!(TOO_LARGE);
+        }
         let db = self.db();
         let n: i64 = db.query_row("SELECT COUNT(*) FROM plan_templates WHERE drive_id = ?1", [drive_id], |r| r.get(0))?;
         if n >= MAX_TEMPLATES {
             bail!("This library has too many templates.");
         }
         db.query_row(
-            "INSERT INTO plan_templates (drive_id, name, data, created, created_by) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
-            params![drive_id, &name, serde_json::to_string(t)?, now(), by],
+            "INSERT INTO plan_templates (drive_id, name, data, created, created_by, counts) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
+            params![drive_id, &name, data, now(), by, serde_json::to_string(&t.counts())?],
             |r| r.get(0),
         )
     }
 
-    /// Templates of the given libraries.
-    pub fn plan_templates(&self, drive_ids: &[i64]) -> Result<Vec<SavedTemplate>> {
-        let mut out = Vec::new();
-        let db = self.db_read();
-        let st = db.prepare("SELECT id, drive_id, name, data, created, created_by FROM plan_templates WHERE drive_id = ?1 ORDER BY LOWER(name)")?;
-        for d in drive_ids {
-            out.extend(st.query_map([*d], |r| {
-                Ok(SavedTemplate {
-                    id: r.get(0)?,
-                    drive_id: r.get(1)?,
-                    name: r.get(2)?,
-                    template: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default(),
-                    created: r.get(4)?,
-                    created_by: r.get(5)?,
-                })
-            })?);
+    /// Templates of the libraries someone is a member of.
+    pub fn plan_templates(&self, user_id: i64) -> Result<Vec<TemplateInfo>> {
+        const MINE: &str = "FROM plan_templates t JOIN drives d ON d.id = t.drive_id AND d.kind = 'library' JOIN drive_members m ON m.drive_id = t.drive_id AND m.user_id = ?1";
+        // Templates saved by an earlier release: what they hold is noted now.
+        let unknown: Vec<i64> = self.db_read().query_all(&format!("SELECT t.id {MINE} WHERE t.counts = ''"), [user_id], |r| r.get(0))?;
+        for id in unknown {
+            if let Some(t) = self.plan_template(id)? {
+                self.db().execute("UPDATE plan_templates SET counts = ?2 WHERE id = ?1", params![id, serde_json::to_string(&t.template.counts())?])?;
+            }
         }
-        Ok(out)
+        self.db_read().query_all(&format!("SELECT t.id, t.name, d.name, m.role, t.counts {MINE} ORDER BY d.name, d.id, LOWER(t.name), t.id"), [user_id], |r| {
+            let role: String = r.get(3)?;
+            Ok(TemplateInfo { id: r.get(0)?, name: r.get(1)?, library: r.get(2)?, can_delete: role == "owner" || role == "editor", counts: serde_json::from_str(&r.get::<_, String>(4)?).unwrap_or_default() })
+        })
     }
 
     pub fn plan_template(&self, id: i64) -> Result<Option<SavedTemplate>> {
-        let found = self
-            .db()
-            .query_row("SELECT id, drive_id, name, data, created, created_by FROM plan_templates WHERE id = ?1", [id], |r| {
-                Ok(SavedTemplate {
-                    id: r.get(0)?,
-                    drive_id: r.get(1)?,
-                    name: r.get(2)?,
-                    template: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default(),
-                    created: r.get(4)?,
-                    created_by: r.get(5)?,
-                })
-            })
-            .optional()?;
-        Ok(found)
+        self.db_read().query_opt("SELECT id, drive_id, name, data FROM plan_templates WHERE id = ?1", [id], |r| {
+            Ok(SavedTemplate { id: r.get(0)?, drive_id: r.get(1)?, name: r.get(2)?, template: serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default() })
+        })
     }
 
     pub fn delete_plan_template(&self, id: i64) -> Result<()> {
@@ -377,26 +582,18 @@ impl Store {
         self.db_read().query_row("SELECT id, drive_id, name, labels, created, created_by FROM plans WHERE id = ?1", [id], plan_from_row).optional()
     }
 
-    /// Plans of every library the account is a member of, with the library's
-    /// name and the account's role there.
-    pub fn plans_for(&self, user_id: i64) -> Result<Vec<(Plan, String, String)>> {
-        let db = self.db_read();
-        let st = db.prepare(
-            "SELECT p.id, p.drive_id, p.name, p.labels, p.created, p.created_by, d.name, m.role FROM plans p \
+    /// Plans of every library the account is a member of.
+    pub fn plans_for(&self, user_id: i64) -> Result<Vec<PlanInfo>> {
+        self.db_read().query_all(
+            "SELECT p.id, p.drive_id, p.name, p.labels, p.created, p.created_by, d.name, m.role, COALESCE(n.n_all, 0), COALESCE(n.n_open, 0), COALESCE(n.n_late, 0) FROM plans p \
              JOIN drives d ON d.id = p.drive_id JOIN drive_members m ON m.drive_id = p.drive_id AND m.user_id = ?1 \
+             LEFT JOIN (SELECT t.plan_id, COUNT(*) AS n_all, CAST(SUM(CASE WHEN t.progress < 100 THEN 1 ELSE 0 END) AS BIGINT) AS n_open, \
+                 CAST(SUM(CASE WHEN t.progress < 100 AND t.due < ?2 THEN 1 ELSE 0 END) AS BIGINT) AS n_late \
+                 FROM drive_members x JOIN plans q ON q.drive_id = x.drive_id JOIN plan_tasks t ON t.plan_id = q.id WHERE x.user_id = ?1 GROUP BY t.plan_id) n ON n.plan_id = p.id \
              ORDER BY d.name, p.name, p.id",
-        )?;
-        st.query_map([user_id], |r| Ok((plan_from_row(r)?, r.get(6)?, r.get(7)?)))
-    }
-
-    /// Libraries the account belongs to: (id, name, may write).
-    pub fn plans_libraries(&self, user_id: i64) -> Result<Vec<(i64, String, bool)>> {
-        let db = self.db_read();
-        let st = db.prepare("SELECT d.id, d.name, m.role FROM drives d JOIN drive_members m ON m.drive_id = d.id AND m.user_id = ?1 WHERE d.kind = 'library' ORDER BY d.name")?;
-        st.query_map([user_id], |r| {
-            let role: String = r.get(2)?;
-            Ok((r.get(0)?, r.get(1)?, role == "owner" || role == "editor"))
-        })
+            params![user_id, now()],
+            |r| Ok(PlanInfo { plan: plan_from_row(r)?, library: r.get(6)?, role: r.get(7)?, total: r.get(8)?, open: r.get(9)?, late: r.get(10)? }),
+        )
     }
 
     pub fn rename_plan(&self, id: i64, name: &str) -> Result<()> {
@@ -405,20 +602,19 @@ impl Store {
     }
 
     pub fn set_plan_labels(&self, id: i64, labels: &[String]) -> Result<()> {
-        let mut l: Vec<String> = labels.iter().map(|s| s.trim().chars().take(40).collect()).collect();
-        l.resize(LABELS, String::new());
-        self.db().execute("UPDATE plans SET labels = ?1 WHERE id = ?2", params![serde_json::to_string(&l)?, id])?;
-        Ok(())
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        put_labels(&tx, id, labels)?;
+        tx.commit()
     }
 
     pub fn delete_plan(&self, id: i64) -> Result<()> {
-        let db = self.db();
-        db.execute("DELETE FROM plan_assignees WHERE task_id IN (SELECT id FROM plan_tasks WHERE plan_id = ?1)", [id])?;
-        db.execute("DELETE FROM plan_task_deps WHERE task_id IN (SELECT id FROM plan_tasks WHERE plan_id = ?1)", [id])?;
-        db.execute("DELETE FROM plan_tasks WHERE plan_id = ?1", [id])?;
-        db.execute("DELETE FROM plan_buckets WHERE plan_id = ?1", [id])?;
-        db.execute("DELETE FROM plans WHERE id = ?1", [id])?;
-        Ok(())
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        drop_cards(&tx, "plan_id = ?1", id)?;
+        tx.execute("DELETE FROM plan_buckets WHERE plan_id = ?1", [id])?;
+        tx.execute("DELETE FROM plans WHERE id = ?1", [id])?;
+        tx.commit()
     }
 
     // -------------------------------------------------------------- buckets
@@ -435,17 +631,11 @@ impl Store {
     }
 
     pub fn add_bucket(&self, plan_id: i64, name: &str) -> Result<i64> {
-        let db = self.db();
-        let count: i64 = db.query_row("SELECT COUNT(*) FROM plan_buckets WHERE plan_id = ?1", [plan_id], |r| r.get(0))?;
-        if count >= 30 {
-            bail!("A plan can have at most 30 buckets.");
-        }
-        let pos: i64 = db.query_row("SELECT COALESCE(MAX(pos), -1) + 1 FROM plan_buckets WHERE plan_id = ?1", [plan_id], |r| r.get(0))?;
-        db.query_row(
-            "INSERT INTO plan_buckets (plan_id, name, pos) VALUES (?1, ?2, ?3) RETURNING id",
-            params![plan_id, clean_name(name, "Bucket"), pos],
-            |r| r.get(0),
-        )
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let id = new_bucket(&tx, plan_id, name)?;
+        tx.commit()?;
+        Ok(id)
     }
 
     pub fn rename_bucket(&self, id: i64, name: &str) -> Result<()> {
@@ -455,222 +645,125 @@ impl Store {
 
     /// Put a bucket at `index` among its plan's buckets.
     pub fn move_bucket(&self, id: i64, index: usize) -> Result<()> {
-        let Some(plan) = self.bucket_plan(id)? else { bail!("no such bucket") };
-        let mut ids: Vec<i64> = self.buckets(plan)?.into_iter().map(|b| b.id).filter(|b| *b != id).collect();
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let mut ids: Vec<i64> =
+            tx.query_all("SELECT id FROM plan_buckets WHERE plan_id = (SELECT plan_id FROM plan_buckets WHERE id = ?1) AND id <> ?1 ORDER BY pos, id", [id], |r| r.get(0))?;
         ids.insert(index.min(ids.len()), id);
-        let db = self.db();
-        for (i, b) in ids.iter().enumerate() {
-            db.execute("UPDATE plan_buckets SET pos = ?1 WHERE id = ?2", params![i as i64, *b])?;
-        }
-        Ok(())
+        put_in_order(&tx, "plan_buckets", &ids)?;
+        tx.commit()
     }
 
     /// Delete a bucket and its cards. A plan keeps at least one bucket.
     pub fn delete_bucket(&self, id: i64) -> Result<()> {
-        let Some(plan) = self.bucket_plan(id)? else { return Ok(()) };
-        if self.buckets(plan)?.len() <= 1 {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let n: i64 = tx.query_row("SELECT COUNT(*) FROM plan_buckets WHERE plan_id = (SELECT plan_id FROM plan_buckets WHERE id = ?1)", [id], |r| r.get(0))?;
+        if n == 1 {
             bail!("A plan needs at least one bucket.");
         }
-        let db = self.db();
-        db.execute("DELETE FROM plan_assignees WHERE task_id IN (SELECT id FROM plan_tasks WHERE bucket_id = ?1)", [id])?;
-        db.execute(
-            "DELETE FROM plan_task_deps WHERE task_id IN (SELECT id FROM plan_tasks WHERE bucket_id = ?1) OR depends_on IN (SELECT id FROM plan_tasks WHERE bucket_id = ?1)",
-            [id],
-        )?;
-        db.execute("DELETE FROM plan_tasks WHERE bucket_id = ?1", [id])?;
-        db.execute("DELETE FROM plan_buckets WHERE id = ?1", [id])?;
-        Ok(())
+        drop_cards(&tx, "bucket_id = ?1", id)?;
+        tx.execute("DELETE FROM plan_buckets WHERE id = ?1", [id])?;
+        tx.commit()
     }
 
     // ---------------------------------------------------------------- cards
 
-    fn assignees_of(&self, ids: &[i64]) -> Result<HashMap<i64, Vec<i64>>> {
-        let mut out: HashMap<i64, Vec<i64>> = HashMap::new();
-        if ids.is_empty() {
-            return Ok(out);
-        }
-        let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
+    /// Adds to cards who does them and what they wait for: `which` says which
+    /// tasks `t` to look at.
+    fn complete(&self, mut cards: Vec<Card>, which: &str, id: i64) -> Result<Vec<Card>> {
+        let places: HashMap<i64, usize> = cards.iter().enumerate().map(|(i, c)| (c.id, i)).collect();
         let db = self.db_read();
-        let st = db.prepare(&format!("SELECT task_id, user_id FROM plan_assignees WHERE task_id IN ({list}) ORDER BY user_id"))?;
-        for (t, u) in st.query_map(params![], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
-            out.entry(t).or_default().push(u);
-        }
-        Ok(out)
-    }
-
-    fn with_assignees(&self, mut cards: Vec<Card>) -> Result<Vec<Card>> {
-        let ids: Vec<i64> = cards.iter().map(|c| c.id).collect();
-        let map = self.assignees_of(&ids)?;
-        let deps = self.deps_of(&ids)?;
-        for c in &mut cards {
-            c.assignees = map.get(&c.id).cloned().unwrap_or_default();
-            c.depends_on = deps.get(&c.id).cloned().unwrap_or_default();
-        }
+        let mut each = |sql: &str, add: fn(&mut Card, i64)| -> Result<()> {
+            for (task, other) in db.query_all(&format!("{sql} WHERE {which} ORDER BY 1, 2"), [id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
+                if let Some(c) = places.get(&task).and_then(|i| cards.get_mut(*i)) {
+                    add(c, other);
+                }
+            }
+            Ok(())
+        };
+        each(PEOPLE, |c, user| c.assignees.push(user))?;
+        each(DEPS, |c, task| c.depends_on.push(task))?;
         Ok(cards)
     }
 
-    fn deps_of(&self, ids: &[i64]) -> Result<HashMap<i64, Vec<i64>>> {
-        let mut out: HashMap<i64, Vec<i64>> = HashMap::new();
-        if ids.is_empty() {
-            return Ok(out);
-        }
-        let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-        let db = self.db_read();
-        let st = db.prepare(&format!("SELECT task_id, depends_on FROM plan_task_deps WHERE task_id IN ({list}) ORDER BY depends_on"))?;
-        for (t, d) in st.query_map(params![], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
-            out.entry(t).or_default().push(d);
-        }
-        Ok(out)
-    }
-
-    /// Check what a task should wait for: tasks of the same plan, not itself
-    /// and nothing that (through others) waits for it.
-    fn check_deps(&self, plan_id: i64, task_id: i64, deps: &[i64]) -> Result<()> {
-        if deps.len() > MAX_DEPS {
-            bail!("A task can wait for at most {MAX_DEPS} others.");
-        }
-        let cards = self.cards(plan_id)?;
-        for d in deps {
-            if *d == task_id || !cards.iter().any(|c| c.id == *d) {
-                bail!("A task can only wait for other tasks of the same plan.");
-            }
-        }
-        if task_id == 0 {
-            return Ok(());
-        }
-        // Follow what each dependency waits for; reaching the task is a loop.
-        let graph: HashMap<i64, &Vec<i64>> = cards.iter().map(|c| (c.id, &c.depends_on)).collect();
-        let mut stack: Vec<i64> = deps.to_vec();
-        let mut seen = std::collections::HashSet::new();
-        while let Some(n) = stack.pop() {
-            if n == task_id {
-                bail!("That would make tasks wait for each other in a loop.");
-            }
-            if seen.insert(n) {
-                stack.extend(graph.get(&n).map(|v| v.iter().copied()).into_iter().flatten());
-            }
-        }
-        Ok(())
+    /// How many tasks a plan has and how many bytes their texts are.
+    pub fn plan_size(&self, plan_id: i64) -> Result<(i64, i64)> {
+        self.db_read().query_row(&format!("SELECT COUNT(*), CAST(COALESCE(SUM({TEXT} + 200), 0) AS BIGINT) FROM plan_tasks WHERE plan_id = ?1"), [plan_id], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
     pub fn cards(&self, plan_id: i64) -> Result<Vec<Card>> {
-        let cards = {
-            let db = self.db_read();
-            let st = db.prepare(&format!("SELECT {CARD_COLUMNS} FROM plan_tasks WHERE plan_id = ?1 ORDER BY bucket_id, pos, id"))?;
-            st.query_map([plan_id], card_from_row)?
-        };
-        self.with_assignees(cards)
+        let cards = self.db_read().query_all(&format!("SELECT {CARD_COLUMNS} FROM plan_tasks WHERE plan_id = ?1 ORDER BY bucket_id, pos, id"), [plan_id], card_from_row)?;
+        self.complete(cards, "t.plan_id = ?1", plan_id)
     }
 
     pub fn card(&self, id: i64) -> Result<Option<Card>> {
-        let c = self.db_read().query_row(&format!("SELECT {CARD_COLUMNS} FROM plan_tasks WHERE id = ?1"), [id], card_from_row).optional()?;
-        Ok(match c {
-            Some(c) => self.with_assignees(vec![c])?.pop(),
-            None => None,
-        })
+        let card = self.db_read().query_all(&format!("SELECT {CARD_COLUMNS} FROM plan_tasks WHERE id = ?1"), [id], card_from_row)?;
+        Ok(self.complete(card, "t.id = ?1", id)?.pop())
     }
 
     /// Create (`card.id == 0`) or update a card; returns its id. The bucket
     /// must belong to the card's plan. Completion time and person follow the
     /// progress.
     pub fn save_card(&self, card: &Card, by: i64) -> Result<i64> {
-        let mut c = card.clone();
-        c.clean();
-        c.depends_on.sort_unstable();
-        c.depends_on.dedup();
-        self.check_deps(c.plan_id, c.id, &c.depends_on)?;
-        if self.bucket_plan(c.bucket_id)? != Some(c.plan_id) {
-            bail!("That bucket is not part of the plan.");
+        let mut deps = card.depends_on.clone();
+        deps.sort_unstable();
+        deps.dedup();
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let id = put_card(&tx, card, by)?;
+        let before: Vec<i64> = tx.query_all("SELECT depends_on FROM plan_task_deps WHERE task_id = ?1 ORDER BY depends_on", [id], |r| r.get(0))?;
+        if deps != before {
+            check_deps(&tx, card.plan_id, id, &deps)?;
+            tx.execute("DELETE FROM plan_task_deps WHERE task_id = ?1", [id])?;
+            put_deps(&tx, id, &deps)?;
         }
-        let old = if c.id > 0 { self.card(c.id)? } else { None };
-        if c.id > 0 && old.as_ref().is_none_or(|o| o.plan_id != c.plan_id) {
-            bail!("no such card");
-        }
-        let (completed_at, completed_by) = match (&old, c.progress) {
-            (Some(o), 100) if o.progress == 100 => (o.completed_at, o.completed_by),
-            (_, 100) => (Some(now()), Some(by)),
-            _ => (None, None),
-        };
-        let labels = serde_json::to_string(&c.labels)?;
-        let checklist = serde_json::to_string(&c.checklist)?;
-        let ts = now();
-        let db = self.db();
-        let id = match &old {
-            Some(o) => {
-                // Moving to another bucket puts the card on top there.
-                let pos = if o.bucket_id == c.bucket_id {
-                    o.pos
-                } else {
-                    db.query_row("SELECT COALESCE(MIN(pos), 1) - 1 FROM plan_tasks WHERE bucket_id = ?1", [c.bucket_id], |r| r.get(0))?
-                };
-                db.execute(
-                    "UPDATE plan_tasks SET bucket_id = ?1, title = ?2, notes = ?3, labels = ?4, checklist = ?5, priority = ?6, progress = ?7, \
-                     start_at = ?8, due = ?9, pos = ?10, updated = ?11, completed_at = ?12, completed_by = ?13 WHERE id = ?14",
-                    params![c.bucket_id, c.title, c.notes, labels, checklist, c.priority as i64, c.progress as i64, c.start, c.due, pos, ts, completed_at, completed_by, o.id],
-                )?;
-                o.id
-            }
-            None => {
-                let pos: i64 = db.query_row("SELECT COALESCE(MIN(pos), 1) - 1 FROM plan_tasks WHERE bucket_id = ?1", [c.bucket_id], |r| r.get(0))?;
-                db.query_row(
-                    "INSERT INTO plan_tasks (plan_id, bucket_id, title, notes, labels, checklist, priority, progress, start_at, due, pos, created, created_by, updated, completed_at, completed_by) \
-                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?12, ?14, ?15) RETURNING id",
-                    params![c.plan_id, c.bucket_id, c.title, c.notes, labels, checklist, c.priority as i64, c.progress as i64, c.start, c.due, pos, ts, by, completed_at, completed_by],
-                    |r| r.get(0),
-                )?
-            }
-        };
-        db.execute("DELETE FROM plan_assignees WHERE task_id = ?1", [id])?;
-        for u in &c.assignees {
-            db.execute("INSERT INTO plan_assignees (task_id, user_id) VALUES (?1, ?2)", params![id, *u])?;
-        }
-        db.execute("DELETE FROM plan_task_deps WHERE task_id = ?1", [id])?;
-        for d in &c.depends_on {
-            db.execute("INSERT INTO plan_task_deps (task_id, depends_on) VALUES (?1, ?2)", params![id, *d])?;
-        }
+        tx.commit()?;
         Ok(id)
     }
 
     /// Put a card into `bucket` at `index` (0 = top).
     pub fn move_card(&self, id: i64, bucket: i64, index: usize) -> Result<()> {
-        let Some(card) = self.card(id)? else { bail!("no such card") };
-        if self.bucket_plan(bucket)? != Some(card.plan_id) {
-            bail!("That bucket is not part of the plan.");
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let n = tx.execute(
+            "UPDATE plan_tasks SET bucket_id = ?1, updated = ?2 WHERE id = ?3 AND plan_id = (SELECT plan_id FROM plan_buckets WHERE id = ?1)",
+            params![bucket, now(), id],
+        )?;
+        if n == 0 {
+            bail!(OTHER_BUCKET);
         }
-        let db = self.db();
-        let st = db.prepare("SELECT id FROM plan_tasks WHERE bucket_id = ?1 AND id <> ?2 ORDER BY pos, id")?;
-        let mut ids: Vec<i64> = st.query_map(params![bucket, id], |r| r.get(0))?;
+        let mut ids: Vec<i64> = tx.query_all("SELECT id FROM plan_tasks WHERE bucket_id = ?1 AND id <> ?2 ORDER BY pos, id", params![bucket, id], |r| r.get(0))?;
         ids.insert(index.min(ids.len()), id);
-        db.execute("UPDATE plan_tasks SET bucket_id = ?1, updated = ?2 WHERE id = ?3", params![bucket, now(), id])?;
-        for (i, c) in ids.iter().enumerate() {
-            db.execute("UPDATE plan_tasks SET pos = ?1 WHERE id = ?2", params![i as i64, *c])?;
-        }
-        Ok(())
+        put_in_order(&tx, "plan_tasks", &ids)?;
+        tx.commit()
     }
 
     pub fn delete_card(&self, id: i64) -> Result<()> {
-        let db = self.db();
-        db.execute("DELETE FROM plan_assignees WHERE task_id = ?1", [id])?;
-        db.execute("DELETE FROM plan_task_deps WHERE task_id = ?1 OR depends_on = ?1", [id])?;
-        db.execute("DELETE FROM plan_tasks WHERE id = ?1", [id])?;
-        Ok(())
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        drop_cards(&tx, "id = ?1", id)?;
+        tx.commit()
     }
 
-    /// Open cards assigned to an account, in plans of libraries it is still a
-    /// member of: (card, plan name).
-    pub fn cards_assigned_to(&self, user_id: i64) -> Result<Vec<(Card, String)>> {
-        let rows: Vec<(Card, String)> = {
-            let db = self.db_read();
-            let cols = CARD_COLUMNS.split(", ").map(|c| format!("t.{c}")).collect::<Vec<_>>().join(", ");
-            let st = db.prepare(&format!(
+    /// Cards assigned to an account, in plans of libraries it is still a
+    /// member of: (card, plan name). The open ones, and those done since
+    /// `done_since`.
+    pub fn cards_assigned_to(&self, user_id: i64, done_since: Option<i64>) -> Result<Vec<(Card, String)>> {
+        let shown = format!("(t.progress < 100 OR t.completed_at >= {})", done_since.unwrap_or(i64::MAX));
+        let cols = CARD_COLUMNS.split(", ").map(|c| format!("t.{c}")).collect::<Vec<_>>().join(", ");
+        let rows = self.db_read().query_all(
+            &format!(
                 "SELECT {cols}, p.name FROM plan_tasks t JOIN plan_assignees a ON a.task_id = t.id AND a.user_id = ?1 \
                  JOIN plans p ON p.id = t.plan_id JOIN drive_members m ON m.drive_id = p.drive_id AND m.user_id = ?1 \
-                 WHERE t.progress < 100 ORDER BY t.due IS NULL, t.due, t.id"
-            ))?;
-            st.query_map([user_id], |r| Ok((card_from_row(r)?, r.get(17)?)))?
-        };
+                 WHERE {shown} ORDER BY t.due IS NULL, t.due, t.id LIMIT {MAX_ASSIGNED}"
+            ),
+            [user_id],
+            |r| Ok((card_from_row(r)?, r.get::<_, String>(17)?)),
+        )?;
         let (cards, names): (Vec<Card>, Vec<String>) = rows.into_iter().unzip();
-        Ok(self.with_assignees(cards)?.into_iter().zip(names).collect())
+        let cards = self.complete(cards, &format!("{shown} AND t.id IN (SELECT task_id FROM plan_assignees WHERE user_id = ?1)"), user_id)?;
+        Ok(cards.into_iter().zip(names).collect())
     }
 }
 
@@ -716,7 +809,12 @@ impl Store {
         if body.is_empty() {
             bail!("The comment is empty.");
         }
-        self.db().query_row(
+        let db = self.db();
+        let n: i64 = db.query_row("SELECT COUNT(*) FROM plan_comments WHERE task_id = ?1", [task_id], |r| r.get(0))?;
+        if n >= MAX_COMMENTS {
+            bail!("This task can't take more comments.");
+        }
+        db.query_row(
             "INSERT INTO plan_comments (task_id, user_id, body, created) VALUES (?1, ?2, ?3, ?4) RETURNING id",
             params![task_id, user_id, body, now()],
             |r| r.get(0),
@@ -795,6 +893,42 @@ mod tests {
     use crate::app::App;
 
     #[test]
+    fn plans_have_limits() {
+        let (app, user) = App::test();
+        let s = &app.store;
+        let lib = s.create_library(user.id, "Marketing").unwrap();
+        let plan = s.create_plan(lib, "Messe", "Ideen", user.id).unwrap();
+        let bucket = s.buckets(plan).unwrap()[0].id;
+        let card = |notes: usize| Card { plan_id: plan, bucket_id: bucket, title: "T".into(), notes: "x".repeat(notes), ..Default::default() };
+        // The texts together, and a card may always get shorter.
+        let mut ids = Vec::new();
+        while let Ok(id) = s.save_card(&card(20_000), user.id) {
+            ids.push(id);
+        }
+        assert_eq!(ids.len() as i64, MAX_PLAN_BYTES / 20_003);
+        s.save_card(&Card { id: ids[0], ..card(19_000) }, user.id).unwrap();
+        assert!(s.save_card(&card(21_000), user.id).is_err());
+        // Days no calendar has.
+        assert!(s.save_card(&Card { due: Some(i64::MAX), ..card(1) }, user.id).is_err());
+        let t = Template { buckets: vec![TemplateBucket { name: "A".into(), cards: vec![TemplateCard { due_day: Some(3), ..Default::default() }] }], ..Default::default() };
+        assert!(s.create_plan_from_template(lib, "X", &t, i64::MAX - 5, user.id).is_err());
+        assert_eq!(s.plans_for(user.id).unwrap().len(), 1);
+        // Their number.
+        let other = s.create_plan(lib, "Voll", "A", user.id).unwrap();
+        let bucket = s.buckets(other).unwrap()[0].id;
+        let fill = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?3) SELECT ?1, ?2, 'x', 1, 1, 1 FROM n";
+        s.db().execute(&format!("INSERT INTO plan_tasks (plan_id, bucket_id, title, created, created_by, updated) {fill}"), params![other, bucket, MAX_CARDS]).unwrap();
+        assert!(s.save_card(&Card { plan_id: other, bucket_id: bucket, title: "Y".into(), ..Default::default() }, user.id).is_err());
+        assert!(s.plan_as_template(other).is_err());
+        // Moving one numbers them all, in one step.
+        let last = s.cards(other).unwrap().last().unwrap().id;
+        s.move_card(last, bucket, 0).unwrap();
+        let cards = s.cards(other).unwrap();
+        assert_eq!((cards[0].id, cards.iter().map(|c| c.pos).collect::<Vec<_>>()), (last, (0..MAX_CARDS).collect::<Vec<_>>()));
+        assert_eq!(s.plans_for(user.id).unwrap().iter().map(|p| p.total).collect::<Vec<_>>(), [ids.len() as i64, MAX_CARDS]);
+    }
+
+    #[test]
     fn plans_buckets_and_cards() {
         let (app, user) = App::test();
         let s = &app.store;
@@ -805,7 +939,7 @@ mod tests {
         assert_eq!(s.plan(plan).unwrap().unwrap().name, "Messe 2027");
         let todo = s.buckets(plan).unwrap()[0].id;
         let doing = s.add_bucket(plan, "In Arbeit").unwrap();
-        assert_eq!(s.plans_for(anna.id).unwrap()[0].1, "Marketing");
+        assert_eq!(s.plans_for(anna.id).unwrap()[0].library, "Marketing");
 
         let mut c = Card { plan_id: plan, bucket_id: todo, title: "Stand buchen".into(), assignees: vec![anna.id, anna.id], labels: vec![1, 9, 1], priority: 9, progress: 30, ..Default::default() };
         let a = s.save_card(&c, user.id).unwrap();
@@ -817,7 +951,7 @@ mod tests {
         assert_eq!(cards.iter().map(|x| x.id).collect::<Vec<_>>(), vec![b, a]);
         let first = s.card(a).unwrap().unwrap();
         assert_eq!((first.assignees.clone(), first.labels.clone(), first.priority, first.progress), (vec![anna.id], vec![1], 3, 50));
-        assert_eq!(s.cards_assigned_to(anna.id).unwrap()[0].1, "Messe 2027");
+        assert_eq!(s.cards_assigned_to(anna.id, None).unwrap()[0].1, "Messe 2027");
 
         // Done records when and who; the card leaves "assigned to me".
         let mut done = first.clone();
@@ -825,7 +959,7 @@ mod tests {
         s.save_card(&done, anna.id).unwrap();
         let d = s.card(a).unwrap().unwrap();
         assert_eq!(d.completed_by, Some(anna.id));
-        assert!(s.cards_assigned_to(anna.id).unwrap().is_empty());
+        assert!(s.cards_assigned_to(anna.id, None).unwrap().is_empty());
 
         // Moving between buckets and within one.
         s.move_card(b, doing, 0).unwrap();

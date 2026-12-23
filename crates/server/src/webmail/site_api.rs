@@ -13,6 +13,7 @@ use super::mail_api::query_param;
 use super::{bad, internal, not_found, parse, ApiResult};
 use crate::app::Shared;
 use crate::cloud::Role;
+use crate::http::room_for_list;
 use crate::sites::{ListColumn, SiteInvite};
 use crate::store::User;
 
@@ -35,13 +36,11 @@ fn id_param(query: &str, k: &str) -> Result<i64, (StatusCode, String)> {
 
 /// GET /sites
 pub fn list(app: &Shared, user: &User) -> ApiResult {
-    let sites: Vec<Value> = app
-        .store
-        .sites_for(user.id)
-        .map_err(internal)?
-        .into_iter()
-        .map(|(s, r)| json!({ "id": s.id, "name": s.name, "description": s.description, "role": r.as_str(), "libraries": app.store.site_drives(s.id).unwrap_or_default() }))
-        .collect();
+    let mut sites = Vec::new();
+    for (s, r) in app.store.sites_for(user.id).map_err(internal)? {
+        let libraries = app.store.site_drives(s.id).map_err(internal)?;
+        sites.push(json!({ "id": s.id, "name": s.name, "description": s.description, "role": r.as_str(), "libraries": libraries }));
+    }
     Ok(json!({ "sites": sites }))
 }
 
@@ -206,13 +205,6 @@ pub fn set_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         "viewer" => Role::Viewer,
         _ => return Err(bad("unknown role")),
     };
-    if target.id == user.id && role != Role::Owner {
-        // Lowering one's own role could leave the site without an owner.
-        let owners = app.store.site_members(b.site).map_err(internal)?.iter().filter(|m| m.role == "owner").count();
-        if owners < 2 {
-            return Err(bad("A site needs at least one owner."));
-        }
-    }
     app.store.set_site_member(b.site, target.id, role).map_err(internal)?;
     let name = app.store.site(b.site).map_err(internal)?.map(|s| s.name).unwrap_or_default();
     let _ = app.store.add_activity(target.id, (user.id, &user.name), "site_member", &name, "", &format!("/sharepoint/site/{}", b.site));
@@ -230,6 +222,7 @@ pub fn remove_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     owner(app, user, b.site)?;
     app.store.remove_site_member(b.site, b.user).map_err(internal)?;
+    app.store.audit(&user.email, "share.site.remove", &format!("site #{} account #{}", b.site, b.user));
     Ok(json!({ "members": app.store.site_members(b.site).map_err(internal)? }))
 }
 
@@ -322,6 +315,7 @@ pub fn delete_list(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// GET /site/list?id= — the list with its items.
 pub fn get_list(app: &Shared, user: &User, query: &str) -> ApiResult {
     let (list, role) = list_role(app, user, id_param(query, "id")?)?;
+    let _room = room_for_list(app.store.list_size(list.id).map_err(internal)?).map_err(internal)?;
     let items = app.store.list_items(list.id).map_err(internal)?;
     let views = app.store.list_views(list.id, user.id).map_err(internal)?;
     Ok(json!({ "list": list, "items": items, "role": role.as_str(), "views": views, "me": user.id }))
@@ -581,6 +575,9 @@ fn invite_event(app: &Shared, e: &crate::sites::SiteEvent, inv: &SiteInvite) -> 
 fn clean_attendees(wanted: &[crate::model::Attendee], old: Option<&SiteInvite>) -> Result<Vec<crate::model::Attendee>, (StatusCode, String)> {
     let mut out: Vec<crate::model::Attendee> = Vec::new();
     for a in wanted {
+        if out.len() > crate::sites::MAX_ATTENDEES {
+            break;
+        }
         let email = a.person.email.trim().to_ascii_lowercase();
         if email.is_empty() {
             continue;
@@ -616,7 +613,7 @@ async fn send_site_invites(app: &Shared, user: &User, before: Option<&crate::sit
     let old = app.store.site_invite(after.id).map_err(internal)?;
     if wanted.is_empty() {
         if let Some(mut inv) = old {
-            inv.sequence += 1;
+            inv.sequence = inv.sequence.saturating_add(1);
             crate::calendar::send_invitations(app, user, &invite_event(app, after, &inv), "CANCEL", None, None).await.map_err(not_told)?;
             app.store.set_site_invite(after.id, None).map_err(internal)?;
         }
@@ -630,23 +627,27 @@ async fn send_site_invites(app: &Shared, user: &User, before: Option<&crate::sit
         _ => true,
     };
     let times_changed = before.is_some_and(|b| (b.start, b.end, b.all_day, &b.recurrence, &b.exceptions) != (after.start, after.end, after.all_day, &after.recurrence, &after.exceptions));
-    let mut inv = old.clone().unwrap_or_else(|| SiteInvite { organizer: user.person(), attendees: Vec::new(), sequence: 0 });
+    let inv = old.clone().unwrap_or_else(|| SiteInvite { organizer: user.person(), attendees: Vec::new(), sequence: 0 });
     let is_new = |a: &crate::model::Attendee| !inv.attendees.iter().any(|x| x.person.email.eq_ignore_ascii_case(&a.person.email));
     let added: Vec<crate::model::Person> = wanted.iter().filter(|a| is_new(a)).map(|a| a.person.clone()).collect();
     let removed: Vec<crate::model::Person> = inv.attendees.iter().filter(|x| !wanted.iter().any(|a| a.person.email.eq_ignore_ascii_case(&x.person.email))).map(|a| a.person.clone()).collect();
     if !removed.is_empty() {
         crate::calendar::send_invitations(app, user, &invite_event(app, after, &inv), "CANCEL", Some(&removed), None).await.map_err(not_told)?;
     }
-    if changed && old.is_some() {
-        inv.sequence += 1;
-    }
-    inv.attendees = wanted;
-    if times_changed {
-        for a in &mut inv.attendees {
-            a.status = crate::model::Response::NotResponded;
+    let kept = app.store.change_site_invite(after.id, |now| {
+        let mut new = now.clone().unwrap_or(inv);
+        if changed && old.is_some() {
+            new.sequence = new.sequence.saturating_add(1);
         }
-    }
-    app.store.set_site_invite(after.id, Some(&inv)).map_err(internal)?;
+        // Whoever answered meanwhile has answered.
+        let answers = |email: &str| now.as_ref().and_then(|n| n.attendees.iter().find(|x| x.person.email.eq_ignore_ascii_case(email))).map(|x| x.status);
+        new.attendees = wanted;
+        for a in &mut new.attendees {
+            a.status = if times_changed { crate::model::Response::NotResponded } else { answers(&a.person.email).unwrap_or(a.status) };
+        }
+        Some(new)
+    });
+    let inv = kept.map_err(internal)?.ok_or_else(not_found)?;
     let ev = invite_event(app, after, &inv);
     let to = if changed { None } else { Some(added.as_slice()) };
     crate::calendar::send_invitations(app, user, &ev, "REQUEST", to, None).await.map_err(not_told)?;
@@ -655,10 +656,9 @@ async fn send_site_invites(app: &Shared, user: &User, before: Option<&crate::sit
 
 /// After a single occurrence changed: everyone gets the series again.
 pub(crate) async fn resend_site_invites(app: &Shared, user: &User, event_id: i64) -> Result<(), (StatusCode, String)> {
-    let Some(mut inv) = app.store.site_invite(event_id).map_err(internal)? else { return Ok(()) };
+    let next = |inv: Option<SiteInvite>| inv.map(|i| SiteInvite { sequence: i.sequence.saturating_add(1), ..i });
+    let Some(inv) = app.store.change_site_invite(event_id, next).map_err(internal)? else { return Ok(()) };
     let e = app.store.site_event(event_id).map_err(internal)?.ok_or_else(not_found)?;
-    inv.sequence += 1;
-    app.store.set_site_invite(event_id, Some(&inv)).map_err(internal)?;
     crate::calendar::send_invitations(app, user, &invite_event(app, &e, &inv), "REQUEST", None, None)
         .await
         .map_err(not_told)
@@ -747,7 +747,7 @@ pub async fn delete_event(app: &Shared, user: &User, body: &Bytes) -> ApiResult 
         return Err(forbidden("You can only read this site."));
     }
     if let Some(mut inv) = app.store.site_invite(e.id).map_err(internal)? {
-        inv.sequence += 1;
+        inv.sequence = inv.sequence.saturating_add(1);
         if let Err(err) = crate::calendar::send_invitations(app, user, &invite_event(app, &e, &inv), "CANCEL", None, None).await {
             tracing::warn!(event = e.id, "site event cancellations not sent: {err:#}");
         }
@@ -777,13 +777,19 @@ pub fn feed_ics(app: &Shared, token: &str) -> axum::response::Response {
     use axum::http::{HeaderValue, StatusCode, header};
     use axum::response::IntoResponse;
     let token = token.trim_end_matches(".ics");
-    let found = app.store.site_feed(token).ok().flatten();
-    let Some((user_id, site_id)) = found else { return StatusCode::NOT_FOUND.into_response() };
     // The link is as good as the account it was made for.
-    if !app.store.user(user_id).ok().flatten().is_some_and(|u| u.enabled) || !matches!(app.store.site_role(site_id, user_id), Ok(Some(_))) {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    let Ok(Some(site)) = app.store.site(site_id) else { return StatusCode::NOT_FOUND.into_response() };
+    let found = || {
+        let Some((user_id, site_id)) = app.store.site_feed(token)? else { return Ok(None) };
+        let member = app.store.user(user_id)?.is_some_and(|u| u.enabled) && app.store.site_role(site_id, user_id)?.is_some();
+        if member { app.store.site(site_id) } else { Ok(None) }
+    };
+    let site = match found() {
+        Ok(Some(site)) => site,
+        Ok(None) => return StatusCode::NOT_FOUND.into_response(),
+        // "Not there" would make a calendar app drop the calendar.
+        Err(e) => return crate::http::not_checked(&e),
+    };
+    let site_id = site.id;
     let now = crate::store::now();
     // Series go out as one event with its rule, so apps expand them.
     let host = app.hostname().to_string();
@@ -800,9 +806,26 @@ pub fn feed_ics(app: &Shared, token: &str) -> axum::response::Response {
         exceptions: e.exceptions,
         ..Default::default()
     };
-    let events = app.store.site_event_series(site_id, now - 366 * 86_400, now + 3 * 366 * 86_400);
-    let Ok(list) = events.and_then(|l| l.map(|e| e.map(event)).collect::<anyhow::Result<Vec<_>>>()) else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
-    let mut r = crate::ical::write_many(&list, &site.name).into_response();
+    // The first 16 MB of text come along, the other events without theirs.
+    let room = crate::http::Room::new(1, 64 << 20);
+    let all = || {
+        let mut list = Vec::new();
+        for e in app.store.site_event_series(site_id, now - 366 * 86_400, now + 3 * 366 * 86_400)? {
+            let mut e = event(e?);
+            if !room.is_left() {
+                e.body.clear();
+                e.exceptions.iter_mut().for_each(|x| x.body = None);
+            }
+            let text = e.body.len() + e.exceptions.iter().map(|x| 200 + x.body.as_ref().map_or(0, String::len)).sum::<usize>();
+            room.tell(4 * text + 1_000);
+            list.push(e);
+        }
+        anyhow::Ok(crate::ical::write_many(&list, &site.name))
+    };
+    let mut r = match all() {
+        Ok(text) => text.into_response(),
+        Err(e) => return crate::http::not_checked(&e),
+    };
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/calendar; charset=utf-8"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=300"));
@@ -885,18 +908,19 @@ fn embeddable(app: &Shared, user: &User, drive: i64, item: i64) -> Result<crate:
 }
 
 /// GET /site/documents?site= — documents, PDFs and Office files in the
-/// site's libraries, for the document web part.
+/// site's libraries, for the document web part (the first 500 of each).
 pub fn documents(app: &Shared, user: &User, query: &str) -> ApiResult {
     let site = query_param(query, "site").and_then(|v| v.parse().ok()).ok_or_else(|| bad("site missing"))?;
     site_role(app, user, site)?;
     let mut out = Vec::new();
     for d in app.store.site_drives(site).map_err(internal)? {
-        for (it, path) in app.store.embeddable_items(d).map_err(internal)?.into_iter().take(500) {
-            if super::drive_api::visible(app, user, &it) {
-                let mut v = super::drive_api::item_json(&it);
-                v["path"] = json!(path);
-                out.push(v);
-            }
+        let Some(role) = app.store.role_in_drive(user.id, d).map_err(internal)? else { continue };
+        let view = app.store.view(user.id, d, None, role).map_err(internal)?;
+        let shown = |it: &crate::cloud::Item| it.kind == "doc" || it.kind == "file" && crate::thumbs::source(&it.content_type, &it.name).is_some();
+        for (at, seen) in view.list.iter().enumerate().filter(|(_, s)| shown(&s.item)).take(500) {
+            let mut v = super::drive_api::item_json(&seen.item);
+            v["path"] = json!(view.path(at).rsplit_once('/').map_or(String::new(), |(folders, _)| folders.replace('/', " / ")));
+            out.push(v);
         }
     }
     Ok(json!({ "items": out }))
@@ -914,7 +938,9 @@ pub fn document(app: &Shared, user: &User, query: &str) -> ApiResult {
     }
     let it = embeddable(app, user, it.drive_id, item)?;
     let mut v = super::drive_api::item_json(&it);
-    if let Some(doc) = it.doc_id.and_then(|d| app.store.doc(d).ok().flatten()) {
+    if let Some(d) = it.doc_id
+        && let Some(doc) = app.store.doc(d).map_err(internal)?
+    {
         v["content"] = json!(doc.content);
     }
     Ok(v)

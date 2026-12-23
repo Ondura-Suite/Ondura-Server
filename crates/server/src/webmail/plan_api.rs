@@ -1,5 +1,7 @@
 //! Team plans in the web app: boards of a SharePoint library (see `plans.rs`).
 
+use std::collections::HashSet;
+
 use axum::body::Bytes;
 use axum::http::StatusCode;
 use serde::Deserialize;
@@ -9,6 +11,7 @@ use super::mail_api::query_param;
 use super::{bad, internal, not_found, parse, ApiResult};
 use crate::app::Shared;
 use crate::cloud::Role;
+use crate::http::room_for_list;
 use crate::plans::{Card, Plan};
 use crate::store::User;
 
@@ -38,19 +41,15 @@ pub fn list(app: &Shared, user: &User) -> ApiResult {
         .plans_for(user.id)
         .map_err(internal)?
         .into_iter()
-        .map(|(p, library, role)| {
-            let cards = app.store.cards(p.id).unwrap_or_default();
-            let open = cards.iter().filter(|c| c.progress < 100).count();
-            let late = cards.iter().filter(|c| c.progress < 100 && c.due.is_some_and(|d| d < crate::store::now())).count();
-            json!({ "id": p.id, "name": p.name, "driveId": p.drive_id, "library": library, "role": role, "open": open, "late": late, "total": cards.len() })
-        })
+        .map(|p| json!({ "id": p.plan.id, "name": p.plan.name, "driveId": p.plan.drive_id, "library": p.library, "role": p.role, "open": p.open, "late": p.late, "total": p.total }))
         .collect();
+    // What there is to know about each of them is on its board.
     let assigned: Vec<_> = app
         .store
-        .cards_assigned_to(user.id)
+        .cards_assigned_to(user.id, None)
         .map_err(internal)?
         .into_iter()
-        .map(|(c, plan)| json!({ "card": c, "plan": plan }))
+        .map(|(c, plan)| json!({ "card": Card { notes: String::new(), checklist: Vec::new(), ..c }, "plan": plan }))
         .collect();
     Ok(json!({ "plans": plans, "assigned": assigned }))
 }
@@ -59,14 +58,11 @@ pub fn list(app: &Shared, user: &User) -> ApiResult {
 pub fn get(app: &Shared, user: &User, query: &str) -> ApiResult {
     let id: i64 = query_param(query, "id").and_then(|v| v.parse().ok()).ok_or_else(|| bad("id required"))?;
     let (plan, role) = plan_role(app, user, id)?;
-    let library = app.store.list_drives(user.id).map_err(internal)?.into_iter().find(|d| d.id == plan.drive_id).map(|d| d.name).unwrap_or_default();
-    let members: Vec<_> = app
-        .store
-        .drive_members(plan.drive_id)
-        .map_err(internal)?
-        .into_iter()
-        .map(|m| json!({ "id": m.user_id, "name": m.name, "email": m.email, "avatar": app.store.avatar_updated(m.user_id).ok().flatten() }))
-        .collect();
+    let _room = room_for_list(app.store.plan_size(id).map_err(internal)?.1).map_err(internal)?;
+    let library = app.store.drive_name(plan.drive_id).map_err(internal)?;
+    let avatars = app.store.member_avatars(plan.drive_id).map_err(internal)?;
+    let members: Vec<_> =
+        app.store.drive_members(plan.drive_id).map_err(internal)?.into_iter().map(|m| json!({ "id": m.user_id, "name": m.name, "email": m.email, "avatar": avatars.get(&m.user_id) })).collect();
     Ok(json!({
         "plan": plan, "library": library, "role": role.as_str(), "canWrite": role.can_write(), "canManage": role.can_admin(),
         "buckets": app.store.buckets(id).map_err(internal)?,
@@ -122,20 +118,11 @@ pub fn create(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 
 /// GET /plan/templates — saved templates of the caller's libraries.
 pub fn templates(app: &Shared, user: &User) -> ApiResult {
-    let drives: Vec<(i64, String, bool)> = app
-        .store
-        .plans_libraries(user.id)
-        .map_err(internal)?;
-    let ids: Vec<i64> = drives.iter().map(|d| d.0).collect();
-    let list = app.store.plan_templates(&ids).map_err(internal)?;
-    Ok(json!({ "templates": list.iter().map(|t| {
-        let lib = drives.iter().find(|d| d.0 == t.drive_id);
-        json!({
-            "id": t.id, "name": t.name, "library": lib.map(|d| d.1.clone()).unwrap_or_default(),
-            "canDelete": lib.is_some_and(|d| d.2), "hasDates": t.template.has_dates(),
-            "buckets": t.template.buckets.len(), "tasks": t.template.buckets.iter().map(|b| b.cards.len()).sum::<usize>(),
-        })
-    }).collect::<Vec<_>>() }))
+    let list = app.store.plan_templates(user.id).map_err(internal)?;
+    Ok(json!({ "templates": list.iter().map(|t| json!({
+        "id": t.id, "name": t.name, "library": t.library, "canDelete": t.can_delete,
+        "hasDates": t.counts.has_dates, "buckets": t.counts.buckets, "tasks": t.counts.tasks,
+    })).collect::<Vec<_>>() }))
 }
 
 /// POST /plan/template { plan, name } — save a plan's structure as a template
@@ -258,18 +245,20 @@ pub fn save_card(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     struct B {
         card: Card,
     }
-    let b: B = parse(body)?;
+    let mut b: B = parse(body)?;
     let plan = writable(app, user, b.card.plan_id)?;
-    let members: Vec<i64> = app.store.drive_members(plan.drive_id).map_err(internal)?.into_iter().map(|m| m.user_id).collect();
-    if b.card.assignees.iter().any(|a| !members.contains(a)) {
-        return Err(bad("Only members of the library can be assigned."));
-    }
     let before: Vec<i64> = if b.card.id > 0 {
         let old = app.store.card(b.card.id).map_err(internal)?.filter(|c| c.plan_id == plan.id).ok_or_else(not_found)?;
         old.assignees
     } else {
         Vec::new()
     };
+    let members: HashSet<i64> = app.store.drive_members(plan.drive_id).map_err(internal)?.into_iter().map(|m| m.user_id).collect();
+    if b.card.assignees.iter().any(|a| !members.contains(a) && !before.contains(a)) {
+        return Err(bad("Only members of the library can be assigned."));
+    }
+    // Whoever left the library since then drops out.
+    b.card.assignees.retain(|a| members.contains(a));
     let id = app.store.save_card(&b.card, user.id).map_err(internal)?;
     let card = app.store.card(id).map_err(internal)?.ok_or_else(not_found)?;
     let actor = crate::activity::display_name(user);

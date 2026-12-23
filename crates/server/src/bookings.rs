@@ -24,7 +24,10 @@
 //! Free times are the weekly hours minus everything busy in the owner's
 //! calendars (with the buffer). A booking becomes a meeting in the owner's
 //! calendar with the person who booked as attendee, who gets the invitation
-//! by mail with a link to cancel; the owner gets a notice.
+//! by mail with a link to cancel; the owner gets a notice. Nobody checks
+//! whose address was entered, and the mail goes out in the owner's name: so
+//! it says what was booked and the name given ([`booker`]), and nothing else
+//! somebody typed. Their note is for the owner, in the owner's calendar.
 
 use anyhow::{Result, bail};
 use chrono::{Datelike, NaiveTime, TimeZone};
@@ -32,10 +35,12 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 
 use crate::db::{OptionalExtension, params};
-use crate::store::{Store, now};
+use crate::store::{Store, now, shown_name};
 
 pub const MAX_PAGES: i64 = 50;
 pub const MAX_UPCOMING: i64 = 1000;
+/// How long the note to a booking can be.
+pub const MAX_NOTE: usize = 2000;
 
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -64,6 +69,19 @@ pub struct Booking {
     #[serde(skip)]
     pub cancel_token: String,
     pub created: i64,
+}
+
+/// A booking as its page's owner and whoever takes it see it.
+#[derive(Debug, Clone, Serialize)]
+pub struct OpenBooking {
+    #[serde(flatten)]
+    pub booking: Booking,
+    /// The service it is for (none for pages without).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub service: Option<String>,
+    /// Who takes it, when that isn't the page's owner.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub staff: Option<String>,
 }
 
 /// Where a colleague named in the team of somebody's page stands. Only who
@@ -98,8 +116,22 @@ pub fn team(spec: &Value) -> Vec<&str> {
     spec.get("staff").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default()
 }
 
-fn clip(s: &str, n: usize) -> String {
+pub fn clip(s: &str, n: usize) -> String {
     s.trim().chars().filter(|c| !c.is_control() || *c == '\n').take(n).collect()
+}
+
+/// The name somebody books under. It stands in the subject of a mail that
+/// goes to whatever address they enter: no place for an advertisement.
+pub fn booker(name: &str) -> Result<String> {
+    let name: String = shown_name(name).chars().take(100).collect();
+    if name.is_empty() {
+        bail!("Please enter your name.");
+    }
+    let low = name.to_lowercase();
+    if ["://", "www.", "http"].iter().any(|x| low.contains(x)) {
+        bail!("Please enter your name without a web address.");
+    }
+    Ok(name)
 }
 
 pub fn random_bytes() -> [u8; 16] {
@@ -233,19 +265,31 @@ pub fn candidate_starts(spec: &Value, tz: chrono_tz::Tz, from: i64, to: i64) -> 
 }
 
 /// The starts still free: not too soon, not too far ahead, nothing busy
-/// (with the buffer) and the day not full. `busy` are (start, end) pairs,
-/// `per_day` counts this page's bookings by local day.
+/// (with the buffer) and the day not full. `busy` are (start, end) pairs in
+/// any order, `booked_on` counts this page's bookings on the day of a start.
 pub fn free_starts(spec: &Value, candidates: &[i64], busy: &[(i64, i64)], booked_on: &dyn Fn(i64) -> i64, at: i64) -> Vec<i64> {
     let duration = spec.get("duration").and_then(Value::as_i64).unwrap_or(30) * 60;
     let buffer = spec.get("buffer").and_then(Value::as_i64).unwrap_or(0) * 60;
     let notice = spec.get("notice").and_then(Value::as_i64).unwrap_or(2) * 3600;
     let horizon = spec.get("horizon").and_then(Value::as_i64).unwrap_or(30) * 86_400;
     let per_day = spec.get("perDay").and_then(Value::as_i64).unwrap_or(0);
+    // Times that overlap or touch as one: a full calendar has thousands, and
+    // each possible start only has to look at the next.
+    let mut sorted = busy.to_vec();
+    sorted.sort_unstable();
+    let mut taken: Vec<(i64, i64)> = Vec::new();
+    for (from, to) in sorted {
+        match taken.last_mut() {
+            Some(last) if from <= last.1 => last.1 = last.1.max(to),
+            _ => taken.push((from, to)),
+        }
+    }
+    let is_free = |s: i64| taken.get(taken.partition_point(|b| b.1 <= s - buffer)).is_none_or(|b| s + duration + buffer <= b.0);
     candidates
         .iter()
         .copied()
         .filter(|s| *s >= at + notice && *s <= at + horizon)
-        .filter(|s| !busy.iter().any(|(b0, b1)| *s - buffer < *b1 && s + duration + buffer > *b0))
+        .filter(|s| is_free(*s))
         .filter(|s| per_day == 0 || booked_on(*s) < per_day)
         .collect()
 }
@@ -423,7 +467,7 @@ impl Store {
         }
         let id: i64 = self.db().query_row(
             "INSERT INTO bookings (page_id, owner_id, item_id, uid, name, email, note, start_at, end_at, cancel_token, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11) RETURNING id",
-            params![page.id, staff, item_id, uid, clip(name, 200), email.trim(), clip(note, 2000), start, end, token(), now()],
+            params![page.id, staff, item_id, uid, clip(name, 200), email.trim(), clip(note, MAX_NOTE), start, end, token(), now()],
             |r| r.get(0),
         )?;
         if let Some(sv) = service {
@@ -440,11 +484,44 @@ impl Store {
         self.db_read().query_row(&format!("SELECT {BOOKING_COLUMNS} FROM bookings WHERE cancel_token = ?1"), [token], booking_row).optional()
     }
 
-    /// Bookings of a page ending after `after`, by start.
-    pub fn bookings_of(&self, page: i64, after: i64) -> Result<Vec<Booking>> {
-        let db = self.db_read();
-        let st = db.prepare(&format!("SELECT {BOOKING_COLUMNS} FROM bookings WHERE page_id = ?1 AND end_at > ?2 ORDER BY start_at"))?;
-        st.query_map(params![page, after], booking_row)
+    /// Bookings of a page ending after `after`, by start; with `staff` only
+    /// those this account takes.
+    pub fn open_bookings(&self, page: &Page, after: i64, staff: Option<i64>) -> Result<Vec<OpenBooking>> {
+        let columns = BOOKING_COLUMNS.split(", ").map(|c| format!("b.{c}")).collect::<Vec<_>>().join(", ");
+        self.db_read().query_all(
+            &format!(
+                "SELECT {columns}, s.service, COALESCE(u.name, '') FROM bookings b LEFT JOIN booking_services s ON s.booking_id = b.id LEFT JOIN users u ON u.id = b.owner_id \
+                 WHERE b.page_id = ?1 AND b.end_at > ?2 AND (?3 = 0 OR b.owner_id = ?3) ORDER BY b.start_at, b.id"
+            ),
+            params![page.id, after, staff.unwrap_or(0)],
+            |r| {
+                let booking = booking_row(r)?;
+                let staff = if staff.is_none() && booking.owner_id != page.owner_id { Some(r.get(13)?) } else { None };
+                Ok(OpenBooking { booking, service: r.get(12)?, staff })
+            },
+        )
+    }
+
+    /// How much text the open bookings hold that somebody's list shows: those
+    /// of their pages and those they take for others.
+    pub fn open_bookings_size(&self, user: i64, after: i64) -> Result<i64> {
+        self.db_read().query_row(
+            "SELECT CAST(COALESCE(SUM(LENGTH(b.note) + LENGTH(b.name) + 500), 0) AS BIGINT) FROM bookings b \
+             WHERE b.end_at > ?2 AND (b.owner_id = ?1 OR b.page_id IN (SELECT id FROM booking_pages WHERE owner_id = ?1))",
+            params![user, after],
+            |r| r.get(0),
+        )
+    }
+
+    /// The bookings of a page ending after `after`: who takes each, and when
+    /// it starts.
+    pub fn booked_starts(&self, page: i64, after: i64) -> Result<Vec<(i64, i64)>> {
+        self.db_read().query_all("SELECT owner_id, start_at FROM bookings WHERE page_id = ?1 AND end_at > ?2", params![page, after], |r| Ok((r.get(0)?, r.get(1)?)))
+    }
+
+    /// How many bookings of a page ending after `after` an address holds.
+    pub fn bookings_by(&self, page: i64, after: i64, email: &str) -> Result<i64> {
+        self.db_read().query_row("SELECT COUNT(*) FROM bookings WHERE page_id = ?1 AND end_at > ?2 AND LOWER(email) = LOWER(?3)", params![page, after, email], |r| r.get(0))
     }
 
     pub fn set_booking_item(&self, id: i64, item: i64) -> Result<()> {
@@ -453,14 +530,11 @@ impl Store {
     }
 
     pub fn delete_booking(&self, id: i64) -> Result<()> {
-        self.db().execute("DELETE FROM booking_services WHERE booking_id = ?1", [id])?;
-        self.db().execute("DELETE FROM bookings WHERE id = ?1", [id])?;
-        Ok(())
-    }
-
-    /// The name of the service a booking is for (none for single pages).
-    pub fn booking_service(&self, id: i64) -> Result<Option<String>> {
-        self.db_read().query_row("SELECT service FROM booking_services WHERE booking_id = ?1", [id], |r| r.get(0)).optional()
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM booking_services WHERE booking_id = ?1", [id])?;
+        tx.execute("DELETE FROM bookings WHERE id = ?1", [id])?;
+        tx.commit()
     }
 }
 
@@ -487,6 +561,13 @@ mod tests {
         assert!(free_starts(&spec, &c, &[], &|t| if fmt(t).starts_with("Mon") { 2 } else { 0 }, mon - 86_400).iter().all(|t| fmt(*t).starts_with("Wed")));
         assert!(free_starts(&spec, &c, &[], &|_| 0, c[5]).len() == 1);
         assert!(free_starts(&spec, &c, &[], &|_| 0, mon - 40 * 86_400).is_empty());
+        // Overlapping, touching and nested times, in any order.
+        let long = clean_spec(&json!({ "duration": 30, "step": 5, "notice": 0, "days": [[0, "09:00", "17:00"]] })).unwrap();
+        let c = candidate_starts(&long, tz, mon, mon + 86_400);
+        let m = |n: i64| c[0] + n * 60;
+        let busy = [(m(100), m(130)), (m(20), m(90)), (m(40), m(50)), (m(130), m(140)), (m(300), m(300)), (m(85), m(95))];
+        let plain = |s: &i64| !busy.iter().any(|(from, to)| s < to && s + 1800 > *from);
+        assert_eq!(free_starts(&long, &c, &busy, &|_| 0, mon), c.iter().copied().filter(plain).collect::<Vec<_>>());
         assert!(clean_spec(&json!({ "days": [[0, "10:00", "09:00"]] })).is_err());
         // Teams and services.
         let t = clean_spec(&json!({ "duration": 30, "staff": ["Anna@Example.com", "ben@example.com", "anna@example.com"], "pickStaff": true,
@@ -498,6 +579,9 @@ mod tests {
         assert_eq!(for_service(&t, service(&t, "kurz"))["duration"], 5);
         assert_eq!(for_service(&t, service(&t, "s1"))["duration"], 60);
         assert!(clean_spec(&json!({ "staff": ["kein"] })).is_err());
+        assert_eq!(booker("  Dr. Anna\n Müller\u{202e} ").unwrap(), "Dr. Anna  Müller");
+        assert_eq!(booker(&"x".repeat(500)).unwrap().len(), 100);
+        assert!(["", " \n", "Gewinn: https://example.net/x", "WWW.example.net"].iter().all(|n| booker(n).is_err()));
         assert!(valid_email("anna@example.com") && !valid_email("anna@example") && !valid_email("a b@x.de") && !valid_email("<x>@y.de"));
     }
 }

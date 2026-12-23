@@ -188,9 +188,9 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
                 Who::User(u) => json!({ "id": u.id, "name": crate::activity::display_name(&u), "guest": false }),
                 Who::Guest(g) => json!({ "id": g, "name": app.calls.guest_name(g).unwrap_or_default(), "guest": true }),
             });
+            let reg = crate::webmail::mail_api::query_param(query, "r").map_or(Ok(None), |r| app.store.registration(room.id, r)).map_err(internal)?;
             let webinar = app.store.webinar(room.id).map_err(internal)?.map(|spec| {
                 let w = who(app, user.clone(), headers, &room);
-                let reg = crate::webmail::mail_api::query_param(query, "r").and_then(|r| app.store.registration(room.id, r).ok().flatten());
                 json!({
                     "start": spec.start, "end": spec.end, "description": spec.description, "registration": spec.registration, "qa": spec.qa,
                     "presenter": w.as_ref().is_some_and(|w| presenter(app, &room, &spec, w)),
@@ -236,8 +236,7 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
             if spec.end < now {
                 return Err(bad("The webinar is over."));
             }
-            let known = app.store.registrations(room.id).map_err(internal)?.into_iter().any(|r| r.email == b.email.trim().to_ascii_lowercase());
-            let r = app.store.register(room.id, &b.name, &b.email).map_err(internal)?;
+            let (r, known) = app.store.register(room.id, &b.name, &b.email).map_err(internal)?;
             if known {
                 // Whoever types an address that is registered already doesn't get
                 // that person's link: it goes to the address again (at most every

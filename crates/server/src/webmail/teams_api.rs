@@ -3,6 +3,8 @@
 //! in the first one, like a Teams channel in its SharePoint site), and its
 //! channels are conversations of kind `channel` (see [`crate::channels`]).
 
+use std::collections::HashMap;
+
 use axum::body::Bytes;
 use axum::http::StatusCode;
 use serde::Deserialize;
@@ -12,21 +14,20 @@ use super::mail_api::query_param;
 use super::{ApiResult, bad, internal, not_found, parse};
 use crate::app::Shared;
 use crate::cloud::Role;
-use crate::store::User;
+use crate::store::{Refused, User};
 
 fn general_name(de: bool) -> &'static str {
     if de { "Allgemein" } else { "General" }
 }
 
 /// The channels of a site, the first one made (General) first.
-fn channels_json(app: &Shared, site: i64, mine: &[crate::chat::ChatSummary]) -> Vec<Value> {
-    let mut list = app.store.site_channels(site).unwrap_or_default();
+fn channels_json(mut list: Vec<(i64, String)>, mine: &HashMap<i64, crate::chat::ChatSummary>) -> Vec<Value> {
     if let Some(first) = list.iter().map(|(id, _)| *id).min() {
         list.sort_by_key(|(id, name)| (*id != first, name.to_lowercase()));
     }
     list.into_iter()
         .map(|(id, name)| {
-            let s = mine.iter().find(|c| c.chat.id == id);
+            let s = mine.get(&id);
             json!({
                 "id": id,
                 "name": name,
@@ -42,19 +43,19 @@ fn channels_json(app: &Shared, site: i64, mine: &[crate::chat::ChatSummary]) -> 
 /// and the sites they own that aren't teams yet.
 pub fn list(app: &Shared, user: &User) -> ApiResult {
     app.store.sync_channels(user.id).map_err(internal)?;
-    let mine = app.store.chats_for(user.id).map_err(internal)?;
+    let mine: HashMap<i64, crate::chat::ChatSummary> = app.store.chats_for(user.id).map_err(internal)?.into_iter().map(|c| (c.chat.id, c)).collect();
+    let mut channels = app.store.channels_of_sites(user.id).map_err(internal)?;
     let mut teams = Vec::new();
     let mut sites = Vec::new();
     for (s, role) in app.store.sites_for(user.id).map_err(internal)? {
-        let channels = channels_json(app, s.id, &mine);
+        let crate::channels::SiteChannels { members, channels } = channels.remove(&s.id).unwrap_or_default();
         if channels.is_empty() {
             if role.can_admin() {
                 sites.push(json!({ "id": s.id, "name": s.name, "description": s.description }));
             }
             continue;
         }
-        let members = app.store.site_members(s.id).map_err(internal)?.len();
-        teams.push(json!({ "id": s.id, "name": s.name, "description": s.description, "role": role.as_str(), "members": members, "channels": channels }));
+        teams.push(json!({ "id": s.id, "name": s.name, "description": s.description, "role": role.as_str(), "members": members, "channels": channels_json(channels, &mine) }));
     }
     Ok(json!({ "teams": teams, "sites": sites }))
 }
@@ -108,7 +109,8 @@ pub fn leave(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     app.store.site_role(b.site, user.id).map_err(internal)?.ok_or_else(not_found)?;
-    app.store.remove_site_member(b.site, user.id).map_err(|_| bad("You are the team's last owner. Make someone else an owner first, or delete the team."))?;
+    let last = |e: anyhow::Error| if e.is::<Refused>() { bad("You are the team's last owner. Make someone else an owner first, or delete the team.") } else { internal(e) };
+    app.store.remove_site_member(b.site, user.id).map_err(last)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -130,8 +132,11 @@ pub fn files(app: &Shared, user: &User, query: &str) -> ApiResult {
         }
         None => return Ok(json!({ "drive": null, "folder": null, "role": role.as_str() })),
     };
-    let ok = |id: i64| app.store.drive_item(id).ok().flatten().is_some_and(|it| it.drive_id == drive && it.kind == "folder") && !app.store.is_trashed(id).unwrap_or(true);
-    let mut folder = app.store.channel_folder(chat).map_err(internal)?.filter(|f| ok(*f));
+    let there = |id: i64| Ok(app.store.drive_item(id)?.is_some_and(|it| it.drive_id == drive && it.kind == "folder") && !app.store.is_trashed(id)?);
+    let mut folder = match app.store.channel_folder(chat).map_err(internal)? {
+        Some(f) if there(f).map_err(internal)? => Some(f),
+        _ => None,
+    };
     if folder.is_none() {
         let clean: String = name.chars().map(|c| if "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
         folder = match app.store.child_by_name(drive, None, &clean).map_err(internal)? {

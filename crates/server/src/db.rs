@@ -552,6 +552,7 @@ pub(crate) const TAKEN_AWAY: &[&str] = &[
     "sessions",
     "signin_rules",
     "site_events",
+    "site_members",
     "totp",
     "users",
 ];

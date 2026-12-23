@@ -13,8 +13,8 @@
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
-use crate::db::{OptionalExtension, params};
-use crate::store::{Store, now};
+use crate::db::{OptionalExtension, Tx, params};
+use crate::store::{Refused, Store, now};
 
 /// Attendees at most in one webinar.
 pub const MAX_ATTENDEES: usize = 100;
@@ -23,6 +23,9 @@ pub const MAX_REGISTRATIONS: i64 = 2_000;
 /// Questions at most per webinar, and from one person.
 pub const MAX_QUESTIONS: i64 = 1_000;
 pub const MAX_QUESTIONS_EACH: i64 = 50;
+/// Votes counted for one question. (Guests get a new number each time they
+/// come.)
+const MAX_VOTES: usize = 1_000;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -79,6 +82,12 @@ pub struct Question {
     pub created: i64,
 }
 
+const REG: &str = "id, name, email, token, created";
+
+fn reg_row(r: &crate::db::Row) -> Result<Registration> {
+    Ok(Registration { id: r.get(0)?, name: r.get(1)?, email: r.get(2)?, token: r.get(3)?, created: r.get(4)? })
+}
+
 impl Store {
     pub fn set_webinar(&self, room_id: i64, spec: &Spec) -> Result<()> {
         self.db().execute(
@@ -93,56 +102,53 @@ impl Store {
         Ok(raw.map(|r| serde_json::from_str(&r)).transpose()?)
     }
 
-    /// Rooms of this owner that are webinars, with their spec.
+    /// Rooms of this owner that are webinars, with their spec and how many
+    /// people signed up.
     pub fn webinars_of(&self, owner: i64) -> Result<Vec<(crate::meetings::MeetingRoom, Spec, i64)>> {
-        let ids: Vec<(i64, String)> = {
-            let db = self.db_read();
-            let st = db.prepare("SELECT w.room_id, w.spec FROM webinars w JOIN meeting_rooms m ON m.id = w.room_id WHERE m.owner_id = ?1")?;
-            st.query_map([owner], |r| Ok((r.get(0)?, r.get(1)?)))?
-        };
-        let mut out = Vec::new();
-        for (id, spec) in ids {
-            if let (Some(room), Ok(spec)) = (self.meeting_room_by_id(id)?, serde_json::from_str::<Spec>(&spec)) {
-                let regs: i64 = self.db_read().query_row("SELECT COUNT(*) FROM webinar_regs WHERE room_id = ?1", [id], |r| r.get(0))?;
-                out.push((room, spec, regs));
-            }
-        }
-        out.sort_by_key(|(_, s, _)| -s.start);
+        let list = self.db_read().query_all(
+            "SELECT m.id, m.token, m.owner_id, m.title, m.created, w.spec, (SELECT COUNT(*) FROM webinar_regs g WHERE g.room_id = m.id) \
+             FROM webinars w JOIN meeting_rooms m ON m.id = w.room_id WHERE m.owner_id = ?1",
+            [owner],
+            |r| Ok((crate::meetings::room_row(r)?, r.get::<_, String>(5)?, r.get(6)?)),
+        )?;
+        let mut out: Vec<_> = list.into_iter().filter_map(|(room, spec, regs)| Some((room, serde_json::from_str::<Spec>(&spec).ok()?, regs))).collect();
+        out.sort_by_key(|(_, s, _)| std::cmp::Reverse(s.start));
         Ok(out)
     }
 
-    /// Register someone (again: the same registration).
-    pub fn register(&self, room_id: i64, name: &str, email: &str) -> Result<Registration> {
+    /// Register someone; true when the address was registered before (then
+    /// nothing changes). The name goes out in a mail to that address, in the
+    /// name of the webinar's owner.
+    pub fn register(&self, room_id: i64, name: &str, email: &str) -> Result<(Registration, bool)> {
         let email = email.trim().to_ascii_lowercase();
-        let name: String = name.trim().chars().filter(|c| !c.is_control()).take(80).collect();
-        if name.is_empty() || !email.contains('@') || email.len() > 254 || email.contains(char::is_whitespace) {
+        let name: String = crate::bookings::booker(name)?.chars().take(80).collect();
+        if !email.contains('@') || email.len() > 254 || email.contains(char::is_whitespace) {
             bail!("Please give your name and e-mail address.");
         }
-        if let Some(r) = self.registrations(room_id)?.into_iter().find(|r| r.email == email) {
-            return Ok(r);
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        if let Some(known) = tx.query_opt(&format!("SELECT {REG} FROM webinar_regs WHERE room_id = ?1 AND email = ?2 ORDER BY id LIMIT 1"), params![room_id, email.as_str()], reg_row)? {
+            return Ok((known, true));
         }
-        let n: i64 = self.db().query_row("SELECT COUNT(*) FROM webinar_regs WHERE room_id = ?1", [room_id], |r| r.get(0))?;
+        let n: i64 = tx.query_row("SELECT COUNT(*) FROM webinar_regs WHERE room_id = ?1", [room_id], |r| r.get(0))?;
         if n >= MAX_REGISTRATIONS {
             bail!("The webinar is fully booked.");
         }
-        let token = crate::meetings::new_token();
-        let id: i64 = self.db().query_row(
-            "INSERT INTO webinar_regs (room_id, name, email, token, created) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
-            params![room_id, name.as_str(), email.as_str(), token.as_str(), now()],
-            |r| r.get(0),
+        let new = tx.query_row(
+            &format!("INSERT INTO webinar_regs (room_id, name, email, token, created) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING {REG}"),
+            params![room_id, name.as_str(), email.as_str(), crate::meetings::new_token(), now()],
+            reg_row,
         )?;
-        Ok(Registration { id, name, email, token, created: now() })
+        tx.commit()?;
+        Ok((new, false))
     }
 
     pub fn registrations(&self, room_id: i64) -> Result<Vec<Registration>> {
-        let db = self.db_read();
-        let st = db.prepare("SELECT id, name, email, token, created FROM webinar_regs WHERE room_id = ?1 ORDER BY id")?;
-        let rows = st.query_map([room_id], |r| Ok(Registration { id: r.get(0)?, name: r.get(1)?, email: r.get(2)?, token: r.get(3)?, created: r.get(4)? }))?;
-        Ok(rows)
+        self.db_read().query_all(&format!("SELECT {REG} FROM webinar_regs WHERE room_id = ?1 ORDER BY id"), [room_id], reg_row)
     }
 
     pub fn registration(&self, room_id: i64, token: &str) -> Result<Option<Registration>> {
-        Ok(self.registrations(room_id)?.into_iter().find(|r| !token.is_empty() && r.token == token))
+        self.db_read().query_opt(&format!("SELECT {REG} FROM webinar_regs WHERE token = ?1 AND room_id = ?2 AND token <> ''"), params![token, room_id], reg_row)
     }
 
     pub fn questions(&self, room_id: i64) -> Result<Vec<Question>> {
@@ -169,53 +175,61 @@ impl Store {
         if text.is_empty() {
             bail!("The question is empty.");
         }
-        let n: i64 = self.db().query_row("SELECT COUNT(*) FROM webinar_questions WHERE room_id = ?1", [room_id], |r| r.get(0))?;
-        let mine: i64 = self.db().query_row("SELECT COUNT(*) FROM webinar_questions WHERE room_id = ?1 AND by_id = ?2", params![room_id, by], |r| r.get(0))?;
+        let db = self.db();
+        let n: i64 = db.query_row("SELECT COUNT(*) FROM webinar_questions WHERE room_id = ?1", [room_id], |r| r.get(0))?;
+        let mine: i64 = db.query_row("SELECT COUNT(*) FROM webinar_questions WHERE room_id = ?1 AND by_id = ?2", params![room_id, by], |r| r.get(0))?;
         if n >= MAX_QUESTIONS || mine >= MAX_QUESTIONS_EACH {
             bail!("No more questions can be asked here.");
         }
-        self.db().query_row(
+        db.query_row(
             "INSERT INTO webinar_questions (room_id, by_id, author, text, votes, answered, hidden, created) VALUES (?1, ?2, ?3, ?4, '[]', 0, 0, ?5) RETURNING id",
             params![room_id, by, author, text, now()],
             |r| r.get(0),
         )
     }
 
-    fn question(&self, room_id: i64, id: i64) -> Result<Question> {
-        match self.questions(room_id)?.into_iter().find(|q| q.id == id) {
-            Some(q) => Ok(q),
-            None => bail!("No such question."),
-        }
-    }
-
     /// Vote for a question, or take the vote back.
     pub fn vote(&self, room_id: i64, id: i64, by: i64) -> Result<()> {
-        let mut q = self.question(room_id, id)?;
-        if q.votes.contains(&by) {
-            q.votes.retain(|v| *v != by);
-        } else {
-            q.votes.push(by);
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let votes: Option<String> = tx.query_opt("SELECT votes FROM webinar_questions WHERE id = ?1 AND room_id = ?2", params![id, room_id], |r| r.get(0))?;
+        let mut votes: Vec<i64> = serde_json::from_str(&votes.ok_or(NO_QUESTION)?).unwrap_or_default();
+        if votes.contains(&by) {
+            votes.retain(|v| *v != by);
+        } else if votes.len() < MAX_VOTES {
+            votes.push(by);
         }
-        self.db().execute("UPDATE webinar_questions SET votes = ?1 WHERE id = ?2", params![serde_json::to_string(&q.votes)?, id])?;
-        Ok(())
+        tx.execute("UPDATE webinar_questions SET votes = ?1 WHERE id = ?2", params![serde_json::to_string(&votes)?, id])?;
+        tx.commit()
     }
 
     pub fn mark_question(&self, room_id: i64, id: i64, answered: Option<bool>, hidden: Option<bool>) -> Result<()> {
-        let q = self.question(room_id, id)?;
-        self.db().execute(
-            "UPDATE webinar_questions SET answered = ?1, hidden = ?2 WHERE id = ?3",
-            params![answered.unwrap_or(q.answered) as i64, hidden.unwrap_or(q.hidden) as i64, id],
+        let n = self.db().execute(
+            "UPDATE webinar_questions SET answered = COALESCE(?1, answered), hidden = COALESCE(?2, hidden) WHERE id = ?3 AND room_id = ?4",
+            params![answered.map(i64::from), hidden.map(i64::from), id, room_id],
         )?;
+        if n == 0 {
+            bail!(NO_QUESTION);
+        }
         Ok(())
     }
 
     pub fn delete_webinar(&self, room_id: i64) -> Result<()> {
-        let db = self.db();
-        db.execute("DELETE FROM webinar_questions WHERE room_id = ?1", [room_id])?;
-        db.execute("DELETE FROM webinar_regs WHERE room_id = ?1", [room_id])?;
-        db.execute("DELETE FROM webinars WHERE room_id = ?1", [room_id])?;
-        Ok(())
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        forget_webinar(&tx, room_id)?;
+        tx.commit()
     }
+}
+
+const NO_QUESTION: Refused = Refused("No such question.");
+
+/// Removes what a room has as a webinar, as part of `tx`.
+pub(crate) fn forget_webinar(tx: &Tx, room_id: i64) -> Result<()> {
+    tx.execute("DELETE FROM webinar_questions WHERE room_id = ?1", [room_id])?;
+    tx.execute("DELETE FROM webinar_regs WHERE room_id = ?1", [room_id])?;
+    tx.execute("DELETE FROM webinars WHERE room_id = ?1", [room_id])?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -232,9 +246,14 @@ mod tests {
         assert_eq!(spec.presenters, vec!["anna@example.com".to_string()]);
         s.set_webinar(room.id, &spec).unwrap();
         assert_eq!(s.webinar(room.id).unwrap().unwrap(), spec);
-        let r = s.register(room.id, "Max", "Max@Other.org").unwrap();
-        assert_eq!(s.register(room.id, "Max M.", "max@other.org").unwrap().token, r.token);
+        let (r, known) = s.register(room.id, "Max", "Max@Other.org").unwrap();
+        assert!(!known);
+        assert_eq!(s.register(room.id, "Max M.", "max@other.org").unwrap(), (r.clone(), true));
         assert!(s.register(room.id, "", "a@b.c").is_err());
+        // The mail with the link goes to whatever address was entered.
+        assert!(s.register(room.id, "Win at www.example.net", "a@b.c").is_err());
+        let other = s.create_meeting_room(user.id, "Other").unwrap();
+        assert!(s.registration(other.id, &r.token).unwrap().is_none());
         assert_eq!(s.registration(room.id, &r.token).unwrap().unwrap().name, "Max");
         assert!(s.registration(room.id, "").unwrap().is_none());
         assert_eq!(s.webinars_of(user.id).unwrap()[0].2, 1);
@@ -243,6 +262,8 @@ mod tests {
         s.vote(room.id, q, 8).unwrap();
         s.vote(room.id, q, 7).unwrap();
         s.mark_question(room.id, q, Some(true), None).unwrap();
+        s.mark_question(room.id, q, None, Some(false)).unwrap();
+        assert!(s.mark_question(other.id, q, Some(false), None).is_err() && s.vote(other.id, q, 9).is_err());
         let all = s.questions(room.id).unwrap();
         assert_eq!((all[0].text.as_str(), all[0].votes.clone(), all[0].answered, all[0].hidden), ("Wann kommt das Update?", vec![8], true, false));
         // In the call, attendees reach the presenters but not each other.

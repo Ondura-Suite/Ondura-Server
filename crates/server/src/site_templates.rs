@@ -156,6 +156,7 @@ mod tests {
 use serde::{Deserialize, Serialize};
 
 use crate::db::{OptionalExtension, params};
+use crate::store::Refused;
 
 /// What a saved template keeps of a site. Web parts refer to the site's
 /// libraries, lists, views and notebooks by position (1-based) in these
@@ -169,11 +170,18 @@ pub struct Blueprint {
     pub pages: Vec<PageSpec>,
 }
 
+impl Blueprint {
+    fn counts(&self) -> [usize; 4] {
+        [self.libraries.len(), self.lists.len(), self.notebooks.len(), self.pages.len()]
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LibrarySpec {
     pub name: String,
-    /// Top-level folders.
+    /// Top-level folders, without those that have their own permissions
+    /// (everybody on the server sees what a template holds).
     pub folders: Vec<String>,
 }
 
@@ -216,9 +224,11 @@ pub struct SavedTemplate {
     pub counts: [usize; 4],
 }
 
-/// Most saved templates on a server, and the largest one.
+/// Most saved templates on a server and of one person, and the largest one.
 pub const MAX_SAVED: i64 = 200;
+const MAX_SAVED_BY_ONE: i64 = 50;
 pub const MAX_BLUEPRINT_BYTES: usize = 2 * 1024 * 1024;
+const TOO_LARGE: Refused = Refused("This site is too large for a template.");
 
 fn position(ids: &[i64], id: i64) -> i64 {
     ids.iter().position(|x| *x == id).map_or(0, |i| i as i64 + 1)
@@ -229,10 +239,26 @@ impl Store {
     /// notebooks keep their pages' text.
     pub fn site_blueprint(&self, site: i64, viewer: i64, notebook_pages: bool) -> Result<Blueprint> {
         let mut bp = Blueprint::default();
+        // The texts are what makes a site large.
+        let texts: i64 = self.db_read().query_row(
+            "SELECT CAST((SELECT COALESCE(SUM(LENGTH(body)), 0) FROM site_pages WHERE site_id = ?1 AND news = 0) + (SELECT COALESCE(SUM(LENGTH(d.content)), 0) FROM notebooks n \
+             JOIN notebook_pages p ON p.notebook_id = n.id JOIN collab_docs d ON d.id = p.doc_id WHERE n.site_id = ?1 AND ?2 = 1) AS BIGINT)",
+            params![site, notebook_pages as i64],
+            |r| r.get(0),
+        )?;
+        if texts > MAX_BLUEPRINT_BYTES as i64 {
+            bail!(TOO_LARGE);
+        }
         let drives = self.site_drives(site)?;
         for d in &drives {
-            let name: String = self.db_read().query_row("SELECT name FROM drives WHERE id = ?1", [d], |r| r.get(0)).optional()?.unwrap_or_default();
-            let folders = self.drive_items(*d, None)?.into_iter().filter(|i| i.kind == "folder").map(|i| i.name).collect();
+            let db = self.db_read();
+            let name: String = db.query_row("SELECT name FROM drives WHERE id = ?1", [d], |r| r.get(0)).optional()?.unwrap_or_default();
+            let folders = db.query_all(
+                "SELECT name FROM drive_items i WHERE drive_id = ?1 AND parent_id IS NULL AND kind = 'folder' AND trashed = 0 \
+                 AND NOT EXISTS (SELECT 1 FROM drive_restricted x WHERE x.item_id = i.id) ORDER BY LOWER(name) LIMIT 100",
+                [d],
+                |r| r.get(0),
+            )?;
             bp.libraries.push(LibrarySpec { name, folders });
         }
         let lists = self.site_lists(site)?;
@@ -291,35 +317,47 @@ impl Store {
         }
         let data = serde_json::to_string(bp)?;
         if data.len() > MAX_BLUEPRINT_BYTES {
-            bail!("This site is too large for a template.");
+            bail!(TOO_LARGE);
         }
         let db = self.db();
-        let n: i64 = db.query_row("SELECT COUNT(*) FROM site_templates", params![], |r| r.get(0))?;
-        if n >= MAX_SAVED {
+        let (n, own): (i64, i64) = db.query_row(
+            "SELECT COUNT(*), CAST(COALESCE(SUM(CASE WHEN created_by = ?1 THEN 1 ELSE 0 END), 0) AS BIGINT) FROM site_templates",
+            [by],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        if n >= MAX_SAVED || own >= MAX_SAVED_BY_ONE {
             bail!("There are too many site templates.");
         }
         db.query_row(
-            "INSERT INTO site_templates (name, description, data, created_by, created) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
-            params![&name, description.trim().chars().take(500).collect::<String>(), &data, by, crate::store::now()],
+            "INSERT INTO site_templates (name, description, data, created_by, created, counts) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
+            params![&name, description.trim().chars().take(500).collect::<String>(), &data, by, crate::store::now(), serde_json::to_string(&bp.counts())?],
             |r| r.get(0),
         )
     }
 
     pub fn saved_site_templates(&self) -> Result<Vec<SavedTemplate>> {
-        let db = self.db_read();
-        let st = db.prepare("SELECT t.id, t.name, t.description, t.created_by, COALESCE(NULLIF(u.name, ''), u.email, ''), t.created, t.data FROM site_templates t LEFT JOIN users u ON u.id = t.created_by ORDER BY LOWER(t.name)")?;
-        st.query_map(params![], |r| {
-            let bp: Blueprint = serde_json::from_str(&r.get::<_, String>(6)?).unwrap_or_default();
-            Ok(SavedTemplate {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                description: r.get(2)?,
-                created_by: r.get(3)?,
-                created_by_name: r.get(4)?,
-                created: r.get(5)?,
-                counts: [bp.libraries.len(), bp.lists.len(), bp.notebooks.len(), bp.pages.len()],
-            })
-        })
+        // Templates saved by an earlier release: what they hold is noted now.
+        let unknown: Vec<i64> = self.db_read().query_all("SELECT id FROM site_templates WHERE counts = ''", params![], |r| r.get(0))?;
+        for id in unknown {
+            if let Some((_, bp)) = self.saved_site_template(id)? {
+                self.db().execute("UPDATE site_templates SET counts = ?2 WHERE id = ?1", params![id, serde_json::to_string(&bp.counts())?])?;
+            }
+        }
+        self.db_read().query_all(
+            "SELECT t.id, t.name, t.description, t.created_by, COALESCE(NULLIF(u.name, ''), u.email, ''), t.created, t.counts FROM site_templates t LEFT JOIN users u ON u.id = t.created_by ORDER BY LOWER(t.name), t.id",
+            params![],
+            |r| {
+                Ok(SavedTemplate {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    description: r.get(2)?,
+                    created_by: r.get(3)?,
+                    created_by_name: r.get(4)?,
+                    created: r.get(5)?,
+                    counts: serde_json::from_str(&r.get::<_, String>(6)?).unwrap_or_default(),
+                })
+            },
+        )
     }
 
     pub fn saved_site_template(&self, id: i64) -> Result<Option<(i64, Blueprint)>> {

@@ -44,11 +44,9 @@ pub fn collect(store: &Store, user: &User, since: i64, at: i64) -> Result<Vec<Si
     let mut out = Vec::new();
     for (site, _) in store.sites_for(user.id)? {
         let mut s = SiteNews { id: site.id, name: site.name.clone(), ..Default::default() };
-        for p in store.site_pages(site.id)?.into_iter().filter(|p| p.news && p.created > since && p.created <= at) {
-            s.news.push((p.id, p.title.clone(), crate::sites::excerpt(&p.body, 160), p.created_by.clone()));
+        for p in store.site_news(site.id, since, at)? {
+            s.news.push((p.id, p.title, crate::sites::excerpt(&p.body, 160), p.created_by));
         }
-        s.news.sort_by_key(|n| std::cmp::Reverse(n.0));
-        s.news.truncate(10);
         for e in store.site_events(site.id, at, at + 7 * 86_400)?.into_iter().take(10) {
             s.events.push((e.start, e.title.clone(), e.all_day));
         }

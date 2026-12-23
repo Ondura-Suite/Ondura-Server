@@ -15,6 +15,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use anyhow::{Result, bail};
 use serde::Serialize;
 
+use crate::cloud::{leave_library, owners_besides};
 use crate::db::{OptionalExtension, params};
 use crate::store::{Store, now, shown_name};
 
@@ -223,7 +224,11 @@ impl Store {
             let (were, are) = (people(&before), people(&tx.query_all(MEMBERS, [id], member_row)?));
             for p in were.difference(&are) {
                 tx.execute("DELETE FROM permissions WHERE owner_id = ?1 AND grantee_id = ?2", params![g.mailbox_id, p])?;
-                tx.execute("DELETE FROM drive_members WHERE drive_id = ?1 AND user_id = ?2 AND role <> 'owner'", params![g.library_id, p])?;
+                // The library's only owner stays: the administrator who made
+                // the team.
+                if owners_besides(&tx, g.library_id, *p)? > 0 {
+                    leave_library(&tx, g.library_id, *p)?;
+                }
             }
             for p in are.difference(&were) {
                 tx.execute(
@@ -381,6 +386,10 @@ mod tests {
         // By another of his addresses, Ben is still the same.
         set(&["anna@example.com", "ben.b@example.com"]).unwrap();
         assert_eq!(rights(), both);
+        // Ben is on the list of a folder that not everybody sees.
+        let folder = s.create_drive_folder(library, None, "Leitung", anna.id).unwrap();
+        s.set_restricted(folder, true).unwrap();
+        assert_eq!(s.item_acl(folder).unwrap().len(), 1);
         // Taken out, but the rights can't be taken away: nothing changes.
         let away = s.take_away("drive_members");
         assert!(set(&["anna@example.com"]).is_err());
@@ -388,6 +397,13 @@ mod tests {
         assert_eq!((rights(), s.group_members(team.id).unwrap().len()), (both, 2));
         set(&["anna@example.com"]).unwrap();
         assert_eq!(rights(), (vec![anna.id], vec![(anna.id, "owner".to_string())]));
+        assert!(s.item_acl(folder).unwrap().is_empty());
+        // An owner goes as well when there is another one.
+        s.set_drive_member(library, ben.id, crate::cloud::Role::Owner).unwrap();
+        set(&["ben@example.com"]).unwrap();
+        assert_eq!(rights(), (vec![ben.id], vec![(ben.id, "owner".to_string())]));
+        set(&[]).unwrap();
+        assert_eq!(rights(), (vec![], vec![(ben.id, "owner".to_string())]));
         assert!(is_special("Postmaster@example.com") && is_special("root") && !is_special("post.master@example.com") && !is_special("info@example.com"));
     }
 }
