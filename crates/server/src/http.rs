@@ -324,9 +324,9 @@ const UPLOAD_STALL: Duration = Duration::from_secs(60);
 /// (also before its sign-in is checked), so `room` counts its memory: for
 /// each client address and in all. Without that a stranger could fill the
 /// server's memory with a few dozen large uploads that are never finished.
-async fn receive(req: Request, limit: usize, room: &Hold) -> std::result::Result<Bytes, Response> {
-    let too_large = || (StatusCode::PAYLOAD_TOO_LARGE, "Request too large").into_response();
-    let too_slow = || (StatusCode::REQUEST_TIMEOUT, "The upload takes too long").into_response();
+async fn receive(req: Request, limit: usize, room: &Hold) -> std::result::Result<Bytes, Box<Response>> {
+    let too_large = || Box::new((StatusCode::PAYLOAD_TOO_LARGE, "Request too large").into_response());
+    let too_slow = || Box::new((StatusCode::REQUEST_TIMEOUT, "The upload takes too long").into_response());
     let length = req.headers().get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<usize>().ok());
     if length.is_some_and(|n| n > limit) {
         return Err(too_large());
@@ -337,11 +337,11 @@ async fn receive(req: Request, limit: usize, room: &Hold) -> std::result::Result
     loop {
         let next = tokio::select! {
             next = tokio::time::timeout(UPLOAD_STALL, futures::StreamExt::next(&mut stream)) => next,
-            _ = room.ended() => return Err(no_room()),
+            _ = room.ended() => return Err(Box::new(no_room())),
         };
         let chunk = match next {
             Ok(Some(Ok(chunk))) => chunk,
-            Ok(Some(Err(_))) => return Err((StatusCode::BAD_REQUEST, "Request cut short").into_response()),
+            Ok(Some(Err(_))) => return Err(Box::new((StatusCode::BAD_REQUEST, "Request cut short").into_response())),
             Ok(None) => return Ok(Bytes::from(received)),
             Err(_) => return Err(too_slow()),
         };
@@ -353,7 +353,7 @@ async fn receive(req: Request, limit: usize, room: &Hold) -> std::result::Result
             // As much as has come, not as much as was announced.
             let size = length.filter(|n| (len..=2 * len).contains(n)).unwrap_or((2 * len).min(limit));
             if !room.set(size) {
-                return Err(no_room());
+                return Err(Box::new(no_room()));
             }
             received.reserve_exact(size - received.len());
         }
@@ -473,7 +473,7 @@ async fn answer(app: Shared, req: Request, ip: IpAddr, line: Option<Arc<Hold>>, 
     }
     let body = match receive(req, app.largest_request(), room).await {
         Ok(b) => b,
-        Err(refused) => return refused,
+        Err(refused) => return *refused,
     };
     // From here on the request is seen through.
     let (_line, Some(_room)) = (line.as_ref().map(|l| l.busy()), room.busy()) else { return no_room() };
@@ -789,7 +789,7 @@ mod tests {
             let r = Request::builder();
             length.map_or(r, |n| Request::builder().header("Content-Length", n)).body(body).unwrap()
         };
-        let code = |r: std::result::Result<Bytes, Response>| r.map_or_else(|r| r.status().as_u16(), |_| 200);
+        let code = |r: std::result::Result<Bytes, Box<Response>>| r.map_or_else(|r| r.status().as_u16(), |_| 200);
         for (pieces, length, limit, answer) in [
             (vec![vec![1; 500], vec![2; 500]], None, 1000, 200),
             (vec![vec![1; 500], vec![2; 501]], None, 1000, 413),
