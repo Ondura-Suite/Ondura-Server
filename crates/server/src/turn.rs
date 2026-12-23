@@ -22,6 +22,7 @@ use serde_json::{Value, json};
 use tracing::{info, warn};
 
 use crate::app::Shared;
+use crate::fetch::is_own;
 
 /// Key in `meta` with the secret that signs the credentials.
 const SECRET_KEY: &str = "turn_secret";
@@ -125,28 +126,6 @@ fn peer_ok(to: SocketAddr, relay: Ipv4Addr, ports: (u16, u16), private: bool, ow
     private || is_public(ip)
 }
 
-/// Whether `ip` is an address of this machine: only then a socket can be
-/// bound to it. Asked for every relayed packet, so the answer is kept for a
-/// few minutes.
-fn own_address(ip: Ipv4Addr) -> bool {
-    use std::collections::HashMap;
-    use std::time::Instant;
-    static KNOWN: Mutex<Option<HashMap<Ipv4Addr, (Instant, bool)>>> = Mutex::new(None);
-    let mut g = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
-    let known = g.get_or_insert_with(HashMap::new);
-    if let Some((at, own)) = known.get(&ip)
-        && at.elapsed() < Duration::from_secs(300)
-    {
-        return *own;
-    }
-    if known.len() >= 4096 {
-        known.clear();
-    }
-    let own = std::net::UdpSocket::bind((ip, 0)).is_ok();
-    known.insert(ip, (Instant::now(), own));
-    own
-}
-
 type PeerRule = Arc<dyn Fn(SocketAddr) -> bool + Send + Sync>;
 
 /// A relay socket that sends only where the rule allows; anything else is
@@ -245,7 +224,7 @@ pub async fn serve(app: Shared, addr: SocketAddr) -> Result<()> {
     let cfg = app.cfg.turn.clone();
     let relay = public_ip(&app).await?;
     let (ports, private) = ((cfg.min_port, cfg.max_port), cfg.private_peers);
-    let allowed: PeerRule = Arc::new(move |to| peer_ok(to, relay, ports, private, &own_address));
+    let allowed: PeerRule = Arc::new(move |to| peer_ok(to, relay, ports, private, &|ip| is_own(ip.into())));
     let server = start(addr, relay, ports, secret(&app)?, allowed).await?;
     let _guard = Running(Some(server));
     set_running(Some((relay, addr.port())));
@@ -328,7 +307,7 @@ mod tests {
             let probe = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
             let addr = probe.local_addr().unwrap();
             drop(probe);
-            let rule: PeerRule = if guarded { Arc::new(move |to| peer_ok(to, Ipv4Addr::LOCALHOST, ports, true, &own_address)) } else { Arc::new(|_| true) };
+            let rule: PeerRule = if guarded { Arc::new(move |to| peer_ok(to, Ipv4Addr::LOCALHOST, ports, true, &|ip| is_own(ip.into()))) } else { Arc::new(|_| true) };
             let server = start(addr, Ipv4Addr::LOCALHOST, ports, "s3cret".into(), rule).await.unwrap();
             let (username, password) = turn::auth::generate_long_term_credentials("s3cret", VALID_FOR).unwrap();
             let conn = Arc::new(tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());

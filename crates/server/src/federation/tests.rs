@@ -27,11 +27,11 @@ fn by_domain(domain: &str) -> Option<Shared> {
 
 pub(super) fn fake_discover(domain: &str) -> Option<Remote> {
     let app = by_domain(domain)?;
-    let doc = discovery(&app)?;
-    let mut r: Remote = serde_json::from_value(doc).ok()?;
-    r.configured = false;
-    Some(r)
+    read_document(discovery(&app)?.to_string().as_bytes(), domain, false).ok()
 }
+
+/// Where all calls come from.
+const THEM: IpAddr = IpAddr::V4(std::net::Ipv4Addr::LOCALHOST);
 
 /// Servers that take a call and never answer.
 fn stuck() -> &'static Mutex<Vec<String>> {
@@ -47,7 +47,7 @@ pub(super) async fn fake_call(base: &str, path: &str, _host: &str, time: i64, si
     let mut h = axum::http::HeaderMap::new();
     h.insert("ondura-fed-time", time.to_string().parse().unwrap());
     h.insert("ondura-fed-signature", sig.parse().unwrap());
-    let res = handle(&app, &axum::http::Method::POST, path, &h, body).await;
+    let res = handle(&app, &axum::http::Method::POST, path, &h, body, THEM).await;
     let status = res.status().as_u16();
     let bytes = axum::body::to_bytes(res.into_body(), MAX_BODY).await.ok()?;
     Some(Answer { status, body: serde_json::from_slice(&bytes).unwrap_or(Value::Null) })
@@ -244,15 +244,15 @@ async fn policy_trust_and_signatures() {
     let mut h = axum::http::HeaderMap::new();
     h.insert("ondura-fed-time", t.to_string().parse().unwrap());
     h.insert("ondura-fed-signature", forged.parse().unwrap());
-    assert_eq!(handle(&bsrv, &axum::http::Method::POST, path, &h, &raw).await.status(), 401);
+    assert_eq!(handle(&bsrv, &axum::http::Method::POST, path, &h, &raw, THEM).await.status(), 401);
     let good = sign(&a.store, "POST", path, &host, t - 600, &raw).unwrap();
     h.insert("ondura-fed-time", (t - 600).to_string().parse().unwrap());
     h.insert("ondura-fed-signature", good.parse().unwrap());
-    assert_eq!(handle(&bsrv, &axum::http::Method::POST, path, &h, &raw).await.status(), 401);
+    assert_eq!(handle(&bsrv, &axum::http::Method::POST, path, &h, &raw, THEM).await.status(), 401);
     let good = sign(&a.store, "POST", path, &host, t, &raw).unwrap();
     h.insert("ondura-fed-time", t.to_string().parse().unwrap());
     h.insert("ondura-fed-signature", good.parse().unwrap());
-    assert_eq!(handle(&bsrv, &axum::http::Method::POST, path, &h, &raw).await.status(), 200);
+    assert_eq!(handle(&bsrv, &axum::http::Method::POST, path, &h, &raw, THEM).await.status(), 200);
     let _ = cdom;
 }
 
@@ -335,7 +335,7 @@ fn settings_are_cleaned() {
 
 #[test]
 fn what_was_found_is_remembered_within_bounds() {
-    let remote = |n: usize| Remote { server: format!("s{n}"), base: format!("https://s{n}.example"), key: String::new(), domains: Vec::new(), capabilities: Vec::new(), configured: false };
+    let remote = |n: usize| Remote { base: format!("https://s{n}.example"), key: String::new(), configured: false };
     let mut map = HashMap::new();
     let t0 = Instant::now();
     let later = |secs: u64| t0 + Duration::from_secs(secs);
@@ -401,4 +401,89 @@ async fn a_slow_server_holds_up_nobody_else() {
     assert!(a.store.due_fed().unwrap().is_empty() && a.store.next_fed(sam_id).unwrap().is_none());
     a.store.pause_fed(&[sam_id], 0, "").unwrap();
     assert_eq!(a.store.next_fed(sam_id).unwrap().map(|p| (p.attempts, p.body.contains("Hallo Sam"))), Some((2, true)));
+}
+
+/// What another server says about itself makes one plain address, and
+/// nothing in it ends the lookup.
+#[test]
+fn discovery_documents_are_checked() {
+    let key = B64.encode([7u8; 32]);
+    let read = |base: &str, server: &str, key: &str, domains: &[&str]| read_document(json!({ "protocol": 1, "server": server, "base": base, "key": key, "domains": domains, "capabilities": ["chat"] }).to_string().as_bytes(), "partner.example", false);
+    let r = read("https://mail.partner.example/", "mail.partner.example", &format!(" {key}\n"), &["other.example", "Partner.Example"]).unwrap();
+    assert_eq!((r.base.as_str(), r.key.as_str(), r.configured), ("https://mail.partner.example", key.as_str(), false));
+    assert_eq!(read("https://[2001:db8::1]:8443", "", &key, &["partner.example"]).unwrap().base, "https://[2001:db8::1]:8443");
+    // A long name that would be cut within a letter.
+    assert!(read("https://mail.partner.example", &format!("{}ü", "x".repeat(299)), &key, &["partner.example"]).is_ok());
+    for base in ["http://mail.partner.example", "https://", "https://mail.partner.example/elsewhere", "https://mail.partner.example?x=", "https://a@mail.partner.example", "https://mail.partner.example\r\nX: y", "https://mäil.partner.example"] {
+        assert!(read(base, "", &key, &["partner.example"]).is_err(), "{base}");
+    }
+    assert!(read("https://mail.partner.example", "", "abc", &["partner.example"]).is_err());
+    assert!(read("https://mail.partner.example", "", &key, &["other.example"]).is_err());
+    assert!(read_document(b"<html>", "partner.example", false).is_err());
+}
+
+#[test]
+fn servers_named_in_dns() {
+    let r = |priority: u16, weight: u16, port: u16, name: &str| (priority, weight, port, name.to_string());
+    assert_eq!(targets(vec![r(20, 0, 443, "b.example."), r(10, 5, 443, "a.example."), r(10, 50, 8443, "XN--A.example.")]), ["xn--a.example:8443", "a.example", "b.example"]);
+    // No more than a few, and only names.
+    assert_eq!(targets((0..50).map(|n| r(n, 0, 443, &format!("s{n}.example."))).collect()), ["s0.example", "s1.example", "s2.example"]);
+    assert_eq!(targets(vec![r(0, 0, 443, "."), r(0, 0, 443, "a\\032b.example."), r(0, 0, 443, "x/y.example."), r(0, 0, 443, "ok.example.")]), ["ok.example"]);
+}
+
+/// Strangers' calls don't use up the lookups of the people here, and one
+/// address not those of the others.
+#[tokio::test]
+async fn strangers_wait_among_themselves() {
+    let ip = |n: u8| Asker::Stranger(IpAddr::V4(std::net::Ipv4Addr::new(203, 0, 113, n)));
+    let mut held = Vec::new();
+    for n in 0..LOOKUPS_PER_ADDRESS {
+        held.push(leave_to_look(ip(1)).await.unwrap_or_else(|| panic!("{n}")));
+    }
+    assert!(leave_to_look(ip(1)).await.is_none());
+    for n in 2..100 {
+        while let Some(l) = leave_to_look(ip(n)).await {
+            held.push(l);
+        }
+    }
+    assert_eq!(held.len(), LOOKUPS_AT_ONCE);
+    assert!(leave_to_look(ip(200)).await.is_none());
+    assert!(leave_to_look(Asker::Ours).await.is_some());
+    held.clear();
+    assert!(leave_to_look(ip(1)).await.is_some());
+}
+
+#[test]
+fn only_times_come_from_other_servers() {
+    let p = json!({
+        "email": "Ben@Partner.example", "known": true, "name": format!("Ben\n{}", "ü".repeat(500)), "more": "x".repeat(1000),
+        "busy": [
+            { "start": 100, "end": 200, "status": "oof", "subject": "<b>hello</b>", "id": 7 },
+            { "start": 150, "end": 160, "status": "<script>" },
+            { "start": "100", "end": 200 }, { "start": 300, "end": 100 }, { "start": 5000, "end": 6000 }, { "end": 5 }, "x", null,
+        ],
+    });
+    let got = busy_person("ben@partner.example", &p, 0, 1000);
+    assert_eq!(got["busy"], json!([{ "start": 100, "end": 200, "status": "oof" }, { "start": 150, "end": 160, "status": "busy" }]));
+    assert_eq!((got["email"].as_str(), got["known"].as_bool(), got["name"].as_str().map(|n| n.chars().count())), (Some("ben@partner.example"), Some(true), Some(200)));
+    assert_eq!(got.as_object().unwrap().len(), 4);
+    let odd = busy_person("x@y.example", &json!({ "known": "yes", "busy": { "start": 1 } }), 0, 10);
+    assert_eq!((odd["known"].as_bool(), odd["busy"].as_array().map(Vec::len)), (Some(false), Some(0)));
+    let a = Answer { status: 500, body: json!({ "error": format!("no\r\nway {}", "ä".repeat(5000)) }) };
+    assert!(a.error().starts_with("noway ä") && a.error().chars().count() == 200);
+}
+
+/// A call that can't be checked just now comes again; one with a wrong
+/// signature is refused.
+#[tokio::test]
+async fn a_sender_not_found_tries_again() {
+    let (a, anna, _) = server("omikron");
+    let (bsrv, ben, _) = server("pi");
+    let raw = serde_json::to_vec(&json!({ "from": "x@nowhere.example", "address": ben.email })).unwrap();
+    let t = now();
+    let mut h = axum::http::HeaderMap::new();
+    h.insert("ondura-fed-time", t.to_string().parse().unwrap());
+    h.insert("ondura-fed-signature", sign(&a.store, "POST", "/federation/v1/lookup", bsrv.hostname(), t, &raw).unwrap().parse().unwrap());
+    assert_eq!(handle(&bsrv, &axum::http::Method::POST, "/federation/v1/lookup", &h, &raw, THEM).await.status(), 503);
+    let _ = anna;
 }

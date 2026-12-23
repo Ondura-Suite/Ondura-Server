@@ -442,7 +442,7 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
             Some(doc) => axum::Json(doc).into_response(),
             None => StatusCode::NOT_FOUND.into_response(),
         },
-        p if p.starts_with("/federation/v1/") => crate::federation::handle(&app, &method, p, &headers, &body).await,
+        p if p.starts_with("/federation/v1/") => crate::federation::handle(&app, &method, p, &headers, &body, ip).await,
         // The BIMI logo: fetched by mail providers, so without signing in.
         crate::bimi::PATH => crate::bimi::response(&app.store),
         "/.well-known/caldav" => Redirect::permanent("/caldav/").into_response(),

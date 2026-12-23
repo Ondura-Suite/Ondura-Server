@@ -92,7 +92,11 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   server's name are removed.
 - **Outbound TLS.** Domains publishing an MTA-STS policy in `enforce` mode get
   verified TLS to a listed MX, or the message waits; other domains get
-  opportunistic TLS, as is usual between mail servers.
+  opportunistic TLS, as is usual between mail servers. A policy holds for
+  the time it names (at most a year), also over a restart and when it can't
+  be fetched again: whoever could tamper with a delivery could block that
+  request too. Domains that get mail are asked again once an hour, so a
+  changed policy counts soon.
 - **Untrusted input.** WBXML, SOAP XML, MIME, iCalendar and office files are
   parsed as hostile input: the WBXML decoder rejects nesting deeper than 100
   levels, the XML reader is a patched quick-xml that is not quadratic on
@@ -205,8 +209,12 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   with a mail (calendar feeds, link previews, push services, revocation
   lists, sender logos, MTA-STS policies, other Ondura servers) are only
   fetched from public addresses, which is checked after the name lookup and
-  again for every redirect. A request has a deadline as a whole, not only
-  for each read.
+  again for every redirect. The machine's own public addresses count as
+  public on the web ports only: what else listens there is often meant to be
+  shut off by a firewall, which doesn't see what the machine asks itself. A
+  request has a deadline as a whole, not only for each read. Mail isn't
+  delivered to a server that the recipient's domain places at a loopback,
+  link-local, multicast or broadcast address.
 - **Other people's pace.** A slow server or a broken message holds up only
   itself. Up to 20 messages are delivered at once, at most three of them to
   one domain and for at most 20 minutes per domain; other Ondura servers,
@@ -271,11 +279,22 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 - **Federation.** A call from another server is checked against the key
   its domain publishes, so naming a domain makes this server look it up.
   What was found is kept for an hour, "nothing there" for five minutes
-  (a forced new look waits as long), for at most 2,000 domains, and no
-  more than 16 lookups run at a time. The other server speaks for its own
-  people only: it can't accept a contact request it sent itself, nor change
-  what someone here wrote, and requests waiting for an answer are bounded
-  per person and domain.
+  (a forced new look waits as long), for at most 2,000 domains. Calls of
+  strangers get 16 lookups at a time of their own, three of them per
+  address, so they can't keep people here from finding a server; a call
+  whose sender can't be looked up just then is answered `503` and comes
+  again. A discovery document names a plain host and nothing else, and of
+  an answer only the fields asked for go on to the browser. The other
+  server speaks for its own people only: it can't accept a contact request
+  it sent itself, nor change what someone here wrote, and requests waiting
+  for an answer are bounded per person and domain. Where a domain's server
+  is comes from its DNS records, as with mail: the target of the SRV record
+  is believed without DNSSEC. For a partner domain, enter the server's name
+  as well; then only that host with a valid certificate counts.
+- **Full calendars.** Invitations and subscribed feeds let others put
+  entries into a view, and a daily series comes once for every day shown.
+  One view (web app, Exchange, free/busy) holds at most 20,000 entries and
+  five million characters of descriptions.
 - **Admin Center.** Mutating requests need the `X-Ondura-Admin` header; all
   server-supplied values are escaped, including in attributes; a
   Content-Security-Policy and the usual security headers are sent; every
@@ -333,8 +352,10 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   running as root. The unit also keeps it to internet and local sockets,
   without new namespaces, realtime scheduling, the clock, the host name or
   the kernel log, and new files are not readable by other users
-  (`UMask=0027`). The certbot hook, which runs as root, writes the
-  certificate files as files whatever the service left in that directory.
+  (`UMask=0027`). `ondura-server certificate` and the certbot hook, which
+  run as root, write the certificate files as files whatever the service
+  left in that directory: they open nothing there through a link, and set
+  owner and mode on the file they have open.
 
 ## Known limitations
 

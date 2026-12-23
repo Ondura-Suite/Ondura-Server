@@ -54,7 +54,9 @@ impl Store {
                 return Ok(());
             }
         }
-        let detail: String = detail.chars().take(300).collect();
+        // Names and titles come from other people, also on other servers.
+        let short = |s: &str| s.chars().take(300).collect::<String>();
+        let (actor, subject, detail) = (short(actor), short(subject), short(detail));
         let db = self.db();
         db.execute(
             "INSERT INTO activity (user_id, kind, actor, subject, detail, link, created, seen, actor_id) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0, ?8)",

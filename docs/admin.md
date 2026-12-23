@@ -137,6 +137,7 @@ queue_lifetime_days = 5      # then undeliverable mail bounces
 # Outbound TLS is opportunistic, but a recipient domain that publishes an
 # MTA-STS enforce policy is honoured automatically: delivery then requires a
 # verified certificate for a policy-listed MX, or the message is deferred.
+# The policy is asked for once an hour and holds for as long as it says.
 # relay = "smtp.provider.example:587"
 # relay_username = "user"
 # relay_password = "secret"
@@ -1290,10 +1291,10 @@ The page also shows this server's discovery address, its key and how many messag
 **How servers find and trust each other**
 
 - Every server has an Ed25519 key (meta key `federation_key`, made on first use). `GET /.well-known/ondura-federation` publishes it with the server's address, the mail domains it serves and what it offers (`lookup`, `contact`, `chat`, `freebusy`).
-- To reach `someone@example.org` the server looks for that document at the host entered for a trusted domain, else at the target of the `_autodiscover._tcp.example.org` SRV record (see [Domains and DNS](#domains-and-dns)), at `example.org`, `autodiscover.example.org` and `mail.example.org` – HTTPS only, with a valid certificate, on public addresses. The document must list `example.org`. Results are kept for an hour, and "no server there" for five minutes, so a call that names a domain can't send the server out again and again.
+- To reach `someone@example.org` the server looks for that document at the host entered for a trusted domain, else at the target of the `_autodiscover._tcp.example.org` SRV record (see [Domains and DNS](#domains-and-dns)), at `example.org`, `autodiscover.example.org` and `mail.example.org` – HTTPS only, with a valid certificate, on public addresses. The document must list `example.org`. Results are kept for an hour, and "no server there" for five minutes, so a call that names a domain can't send the server out again and again. The SRV record is believed as it comes, like an MX record for mail; for a partner domain enter the server's name as well (`partner.de mail.partner.de`), then only that host counts.
 - Servers call each other with `POST /federation/v1/<op>` and a signature over method, path, receiving host, time and body hash (headers `Ondura-Fed-Time`, `Ondura-Fed-Signature`). The receiver checks it with the key of the sending person's domain, so nobody can speak for a domain without controlling its server; calls more than five minutes off are refused. Lookups are limited to 120 per minute and domain and only answer for an exact address of a person (not shared mailboxes, rooms, disabled or hidden accounts, nor for addresses only a catch-all alias takes mail for).
 - Another server changes and deletes only the messages its own people wrote, and answers for free/busy times only of the people it was asked about.
-- What goes out waits in `fed_outbox` and is sent by the `federation` service, in order per person, retried with growing pauses for up to three days. A server that is slow or down holds up only what goes there. When the other side blocks, nothing more goes there.
+- What goes out waits in `fed_outbox` and is sent by the `federation` service, in order per person, retried with growing pauses for up to three days, also when the other side can't look this server up at the moment (`503`) or the clocks differ (`401`). A server that is slow or down holds up only what goes there. When the other side blocks, nothing more goes there.
 
 For two servers to find each other, port 443 must be reachable and the Autodiscover records of the domain (or a trusted-domain entry with the server) must be in place. Accounts are not created on the other server: someone from outside is a contact of the person they talk to (`fed_contacts`), shown in the conversation with their name and address.
 

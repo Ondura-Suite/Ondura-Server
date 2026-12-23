@@ -40,8 +40,10 @@
 //! Outgoing calls go through `fed_outbox` and the `federation` service,
 //! which retries for up to three days.
 
+use std::cmp::Reverse;
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::net::IpAddr;
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, bail};
@@ -54,6 +56,7 @@ use tokio::task::JoinSet;
 
 use crate::app::{App, Shared};
 use crate::db::{OptionalExtension, params};
+use crate::netlimit::{ConnGuard, ConnLimiter};
 use crate::store::{Store, User, now};
 
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
@@ -126,7 +129,7 @@ impl FederationSettings {
         for t in &self.trusted {
             let domain = crate::store::normalize_domain(&t.domain).map_err(|_| anyhow!("{:?} is not a domain.", t.domain))?;
             let host = t.host.trim().trim_end_matches('/').trim_start_matches("https://").to_ascii_lowercase();
-            if !host.is_empty() && (host.contains('/') || !host.chars().all(|c| c.is_ascii_alphanumeric() || "-.:[]".contains(c))) {
+            if !host.is_empty() && !is_host(&host) {
                 bail!("{host:?} is not a host name.");
             }
             if seen.insert(domain.clone()) {
@@ -198,6 +201,17 @@ pub fn access_for(app: &App, domain: &str) -> Access {
     access(&app.federation(), domain)
 }
 
+/// A server's plain name: a host or an address (IPv6 in brackets), with or
+/// without a port. Nothing that would make another URL of `https://<name>/…`.
+fn is_host(name: &str) -> bool {
+    !name.is_empty() && name.len() <= 255 && name.chars().all(|c| c.is_ascii_alphanumeric() || "-.:[]".contains(c))
+}
+
+/// A name from another server's answer, as far as anyone wants to read it.
+fn short(name: &str) -> String {
+    name.trim().chars().filter(|c| !c.is_control()).take(200).collect()
+}
+
 fn domain_of(address: &str) -> String {
     address.rsplit_once('@').map(|(_, d)| d.to_ascii_lowercase()).unwrap_or_default()
 }
@@ -266,19 +280,15 @@ pub fn discovery(app: &App) -> Option<Value> {
 
 // -------------------------------------------------------------- discovery
 
-/// Another Ondura server, as its discovery document describes it.
-#[derive(Debug, Clone, Deserialize)]
+/// Another Ondura server: what a call needs of its discovery document.
+#[derive(Debug, Clone)]
 pub struct Remote {
-    pub server: String,
-    pub base: String,
-    pub key: String,
-    #[serde(default)]
-    pub domains: Vec<String>,
-    #[serde(default)]
-    pub capabilities: Vec<String>,
+    /// Its address, `https://<host>`.
+    base: String,
+    /// Its public key (base64).
+    key: String,
     /// Entered by an administrator: may be on the local network.
-    #[serde(skip)]
-    pub configured: bool,
+    configured: bool,
 }
 
 /// What was found for a domain, and when.
@@ -298,9 +308,18 @@ const KEEP_FOUND: Duration = Duration::from_secs(3600);
 const KEEP_FAILED: Duration = Duration::from_secs(300);
 /// Domains remembered. They are the callers' to choose.
 const MAX_FOUND: usize = 2000;
-/// Lookups on the network at one time; each can wait on three hosts.
-#[cfg_attr(test, allow(dead_code))]
+/// Lookups on the network at one time, once for people here and partners,
+/// and once for the calls of everybody else: a stranger's call names any
+/// domain, and must not keep people here from finding a server.
 const LOOKUPS_AT_ONCE: usize = 16;
+/// Those of a stranger's address.
+const LOOKUPS_PER_ADDRESS: usize = 3;
+/// How long one host has to show the document.
+#[cfg_attr(test, allow(dead_code))]
+const ANSWER_WITHIN: Duration = Duration::from_secs(10);
+/// SRV targets looked at.
+#[cfg_attr(test, allow(dead_code))]
+const MAX_TARGETS: usize = 3;
 
 fn cache() -> &'static Mutex<HashMap<String, (Instant, Found)>> {
     static C: std::sync::OnceLock<Mutex<HashMap<String, (Instant, Found)>>> = std::sync::OnceLock::new();
@@ -334,47 +353,85 @@ fn remember(map: &mut HashMap<String, (Instant, Found)>, domain: &str, found: Fo
     map.insert(domain.to_string(), (now, found));
 }
 
-/// Where the discovery document of a domain may be, best first.
+/// The servers a domain's SRV records name, best first: (priority, weight,
+/// port, target).
+#[cfg_attr(test, allow(dead_code))]
+fn targets(mut records: Vec<(u16, u16, u16, String)>) -> Vec<String> {
+    records.sort_by_key(|(priority, weight, ..)| (*priority, Reverse(*weight)));
+    records
+        .into_iter()
+        .map(|(_, _, port, name)| (port, name.trim_end_matches('.').to_ascii_lowercase()))
+        .filter(|(_, name)| is_host(name) && !name.contains(':'))
+        .map(|(port, name)| if port == 443 { name } else { format!("{name}:{port}") })
+        .take(MAX_TARGETS)
+        .collect()
+}
+
+/// Where the discovery document of a domain may be, best first; `true` for
+/// a host an administrator entered.
 #[cfg_attr(test, allow(dead_code))]
 async fn candidates(app: &App, domain: &str) -> Vec<(String, bool)> {
     if let Some(t) = app.federation().trusted_entry(domain).filter(|t| !t.host.is_empty()) {
-        return vec![(format!("https://{}/.well-known/ondura-federation", t.host), true)];
+        return vec![(t.host.clone(), true)];
     }
     let mut hosts = Vec::new();
     if let Some(dns) = &app.dns
         && let Ok(Ok(l)) = tokio::time::timeout(Duration::from_secs(5), dns.0.srv_lookup(format!("_autodiscover._tcp.{domain}."))).await
     {
-        for r in l.answers() {
-            if let hickory_resolver::proto::rr::RData::SRV(s) = &r.data {
-                let h = s.target.to_utf8().trim_end_matches('.').to_ascii_lowercase();
-                if !h.is_empty() {
-                    hosts.push(if s.port == 443 { h } else { format!("{h}:{}", s.port) });
-                }
-            }
-        }
+        let records = l.answers().iter().filter_map(|r| match &r.data {
+            hickory_resolver::proto::rr::RData::SRV(s) => Some((s.priority, s.weight, s.port, s.target.to_ascii())),
+            _ => None,
+        });
+        hosts = targets(records.collect());
     }
     for h in [domain.to_string(), format!("autodiscover.{domain}"), format!("mail.{domain}")] {
         if !hosts.contains(&h) {
             hosts.push(h);
         }
     }
-    hosts.into_iter().map(|h| (format!("https://{h}/.well-known/ondura-federation"), false)).collect()
+    hosts.into_iter().map(|h| (h, false)).collect()
+}
+
+/// Whose call asks for a lookup.
+#[derive(Debug, Clone, Copy)]
+pub enum Asker {
+    /// Someone here, or a partner's server.
+    Ours,
+    /// Any other server, by its address.
+    Stranger(IpAddr),
+}
+
+/// The leave to look something up on the network, until it is dropped.
+#[allow(dead_code)]
+enum Leave {
+    Ours(tokio::sync::SemaphorePermit<'static>),
+    Stranger(ConnGuard),
+}
+
+async fn leave_to_look(asker: Asker) -> Option<Leave> {
+    static OURS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(LOOKUPS_AT_ONCE);
+    static STRANGERS: LazyLock<ConnLimiter> = LazyLock::new(|| ConnLimiter::new(LOOKUPS_AT_ONCE, LOOKUPS_PER_ADDRESS));
+    // Behind a proxy that doesn't pass addresses on, everybody has the same.
+    static BEHIND_A_PROXY: LazyLock<ConnLimiter> = LazyLock::new(|| ConnLimiter::new(LOOKUPS_AT_ONCE, LOOKUPS_AT_ONCE));
+    match asker {
+        Asker::Ours => tokio::time::timeout(Duration::from_secs(10), OURS.acquire()).await.ok()?.ok().map(Leave::Ours),
+        Asker::Stranger(ip) => if crate::auth::shared_address(ip) { &BEHIND_A_PROXY } else { &STRANGERS }.admit(ip).map(Leave::Stranger),
+    }
 }
 
 /// The Ondura server of a domain (`fresh`: look again when the last look
 /// is not a recent one).
-pub async fn discover(#[cfg_attr(test, allow(unused_variables))] app: &App, domain: &str, fresh: bool) -> Result<Remote> {
+pub async fn discover(#[cfg_attr(test, allow(unused_variables))] app: &App, domain: &str, fresh: bool, asker: Asker) -> Result<Remote> {
     let domain = domain.to_ascii_lowercase();
     if let Some(known) = recall(&cache().lock().unwrap_or_else(|e| e.into_inner()), &domain, fresh, Instant::now()) {
         return known;
     }
+    let Some(_leave) = leave_to_look(asker).await else { bail!("too many servers are being looked up right now") };
     // Tests never go out to the network.
     #[cfg(test)]
     return tests::fake_discover(&domain).ok_or_else(|| anyhow!("no Ondura server found for {domain}"));
     #[cfg(not(test))]
     {
-        static LOOKUPS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(LOOKUPS_AT_ONCE);
-        let Ok(_one) = LOOKUPS.try_acquire() else { bail!("too many servers are being looked up right now") };
         let found = discover_online(app, &domain).await;
         let keep = match &found {
             Ok(r) => Found::Server(r.clone()),
@@ -385,40 +442,64 @@ pub async fn discover(#[cfg_attr(test, allow(unused_variables))] app: &App, doma
     }
 }
 
+/// Asks all hosts at once and takes the best one that serves the domain: one
+/// that doesn't answer costs its few seconds only once.
 #[cfg_attr(test, allow(dead_code))]
 async fn discover_online(app: &App, domain: &str) -> Result<Remote> {
-    let mut last = anyhow!("no Ondura server found for {domain}");
-    for (url, configured) in candidates(app, domain).await {
-        let got = if configured { crate::fetch::configured_request("GET", &url, &[], &[], 64 * 1024).await } else { crate::fetch::public_request("GET", &url, &[], &[], 64 * 1024).await };
-        let body = match got {
-            Ok((200, b)) => b,
-            Ok((s, _)) => {
-                last = anyhow!("{url}: status {s}");
-                continue;
-            }
-            Err(e) => {
-                last = anyhow!("{url}: {e}");
-                continue;
-            }
-        };
-        let Ok(mut r) = serde_json::from_slice::<Remote>(&body) else {
-            last = anyhow!("{url}: not an Ondura federation document");
-            continue;
-        };
-        r.configured = configured;
-        let key_ok = B64.decode(r.key.trim()).is_ok_and(|k| k.len() == 32);
-        if !key_ok || !r.base.starts_with("https://") || r.base.len() > 300 || !r.domains.iter().any(|d| d.eq_ignore_ascii_case(domain)) {
-            last = anyhow!("{url}: the server doesn't serve {domain}");
-            continue;
+    let hosts = candidates(app, domain).await;
+    let mut answers: Vec<Option<Result<Remote>>> = hosts.iter().map(|_| None).collect();
+    let mut asked = JoinSet::new();
+    for (n, (host, configured)) in hosts.into_iter().enumerate() {
+        let domain = domain.to_string();
+        asked.spawn(async move { (n, ask(&host, configured, &domain).await) });
+    }
+    while let Some(done) = asked.join_next().await {
+        if let Ok((n, answer)) = done {
+            answers[n] = Some(answer);
         }
-        r.base = r.base.trim_end_matches('/').to_string();
-        // Only what a call needs is kept; the rest can be long.
-        r.server.truncate(300);
-        r.domains = vec![domain.to_string()];
-        r.capabilities.clear();
-        return Ok(r);
+        // Whatever the ones behind it say.
+        if let Some(Some(Ok(_))) = answers.iter().find(|a| !matches!(a, Some(Err(_)))) {
+            break;
+        }
+    }
+    let mut last = anyhow!("no Ondura server found for {domain}");
+    for answer in answers.into_iter().flatten() {
+        match answer {
+            Ok(r) => return Ok(r),
+            Err(e) => last = e,
+        }
     }
     Err(last)
+}
+
+/// The discovery document of one host.
+#[cfg_attr(test, allow(dead_code))]
+async fn ask(host: &str, configured: bool, domain: &str) -> Result<Remote> {
+    let url = format!("https://{host}/.well-known/ondura-federation");
+    let get = async { if configured { crate::fetch::configured_request("GET", &url, &[], &[], 64 * 1024).await } else { crate::fetch::public_request("GET", &url, &[], &[], 64 * 1024).await } };
+    let (status, body) = tokio::time::timeout(ANSWER_WITHIN, get).await.map_err(|_| anyhow!("{url}: no answer"))?.map_err(|e| anyhow!("{url}: {e}"))?;
+    if status != 200 {
+        bail!("{url}: status {status}");
+    }
+    read_document(&body, domain, configured).map_err(|e| anyhow!("{url}: {e}"))
+}
+
+/// What a discovery document says, when it is one of a server for `domain`.
+fn read_document(body: &[u8], domain: &str, configured: bool) -> Result<Remote> {
+    #[derive(Deserialize)]
+    struct Document {
+        base: String,
+        key: String,
+        #[serde(default)]
+        domains: Vec<String>,
+    }
+    let d: Document = serde_json::from_slice(body).map_err(|_| anyhow!("not an Ondura federation document"))?;
+    let key = d.key.trim().to_string();
+    let host = d.base.strip_prefix("https://").map(|h| h.trim_end_matches('/')).filter(|h| is_host(h));
+    match host {
+        Some(host) if B64.decode(&key).is_ok_and(|k| k.len() == 32) && d.domains.iter().any(|s| s.eq_ignore_ascii_case(domain)) => Ok(Remote { base: format!("https://{host}"), key, configured }),
+        _ => bail!("the server doesn't serve {domain}"),
+    }
 }
 
 // ------------------------------------------------------------ signed calls
@@ -435,16 +516,16 @@ impl Answer {
         (200..300).contains(&self.status)
     }
     pub fn error(&self) -> String {
-        self.body["error"].as_str().unwrap_or("").to_string()
+        short(self.body["error"].as_str().unwrap_or(""))
     }
 }
 
 /// Calls `op` on the server of `domain`, signed by this server.
 pub async fn call(app: &App, domain: &str, op: &str, body: &Value) -> Result<Answer> {
-    let remote = discover(app, domain, false).await?;
+    let remote = discover(app, domain, false, Asker::Ours).await?;
     let path = format!("/federation/v1/{op}");
     let raw = serde_json::to_vec(body)?;
-    let host = remote.base.trim_start_matches("https://").split('/').next().unwrap_or("").to_string();
+    let host = remote.base.trim_start_matches("https://").to_string();
     let time = now();
     let sig = sign(&app.store, "POST", &path, &host, time, &raw)?;
     #[cfg(test)]
@@ -500,7 +581,7 @@ impl Store {
     /// Adds or updates someone; an empty name keeps the one known.
     pub fn save_fed_contact(&self, user_id: i64, address: &str, name: &str, state: &str) -> Result<Contact> {
         let address = address.to_ascii_lowercase();
-        let name: String = name.trim().chars().filter(|c| !c.is_control()).take(200).collect();
+        let name = short(name);
         let t = now();
         self.db().execute(
             "INSERT INTO fed_contacts (user_id, address, name, state, created, updated) VALUES (?1, ?2, ?3, ?4, ?5, ?5) \
@@ -518,7 +599,7 @@ impl Store {
     }
 
     fn set_fed_contact_name(&self, id: i64, name: &str) -> Result<()> {
-        let name: String = name.trim().chars().filter(|c| !c.is_control()).take(200).collect();
+        let name = short(name);
         if !name.is_empty() {
             self.db().execute("UPDATE fed_contacts SET name = ?2 WHERE id = ?1 AND name <> ?2", params![id, &name])?;
         }
@@ -745,7 +826,9 @@ async fn send_to(app: &App, domain: &str, contacts: &[i64]) -> Result<()> {
                     app.store.set_fed_contact_state(contact, "declined")?;
                     continue;
                 }
-                Ok(a) if (400..500).contains(&a.status) && a.status != 429 => {
+                // 401: their server couldn't look this one up just now, or
+                // the clocks differ. Both pass.
+                Ok(a) if (400..500).contains(&a.status) && !matches!(a.status, 401 | 429) => {
                     tracing::warn!(to = %c.address, op, status = a.status, "federation call refused: {}", a.error());
                     app.store.drop_fed(id)?;
                     continue;
@@ -795,7 +878,7 @@ pub async fn lookup(app: &App, user: &User, address: &str) -> Result<Value> {
         "found": found,
         "allowed": true,
         "address": address,
-        "name": if found { a.body["name"].as_str().unwrap_or("") } else { "" },
+        "name": if found { short(a.body["name"].as_str().unwrap_or("")) } else { String::new() },
         "trusted": acc == Access::Trusted,
         "state": known.map(|c| c.state),
     }))
@@ -926,11 +1009,28 @@ pub async fn remote_free_busy(app: &App, user: &User, emails: &[String], from: i
         for p in a.body["people"].as_array().into_iter().flatten() {
             // A server answers for the people it was asked about, no others.
             if let Some(e) = p["email"].as_str().map(str::to_ascii_lowercase).filter(|e| list.contains(e)) {
-                out.insert(e, p.clone());
+                let person = busy_person(&e, p, from, to);
+                out.insert(e, person);
             }
         }
     }
     out
+}
+
+/// What another server says about someone's times, and only that: whatever
+/// else its answer holds goes no further.
+fn busy_person(email: &str, p: &Value, from: i64, to: i64) -> Value {
+    let busy = p["busy"].as_array().into_iter().flatten().take(5000).filter_map(|b| {
+        let (start, end) = (b["start"].as_i64()?, b["end"].as_i64()?);
+        let status = b["status"].as_str().filter(|s| matches!(*s, "tentative" | "busy" | "oof" | "workingelsewhere")).unwrap_or("busy");
+        (start < end && start < to && end > from).then(|| json!({ "start": start, "end": end, "status": status }))
+    });
+    json!({
+        "email": email,
+        "known": p["known"].as_bool() == Some(true),
+        "name": short(p["name"].as_str().unwrap_or("")),
+        "busy": busy.collect::<Vec<_>>(),
+    })
 }
 
 // ------------------------------------------------------- the server's side
@@ -961,8 +1061,8 @@ fn lookup_allowed(domain: &str) -> bool {
     e.1 <= 120
 }
 
-/// `POST /federation/v1/<op>` from another server.
-pub async fn handle(app: &Shared, method: &axum::http::Method, path: &str, headers: &axum::http::HeaderMap, body: &[u8]) -> axum::response::Response {
+/// `POST /federation/v1/<op>` from another server at `ip`.
+pub async fn handle(app: &Shared, method: &axum::http::Method, path: &str, headers: &axum::http::HeaderMap, body: &[u8], ip: IpAddr) -> axum::response::Response {
     if !enabled(app) {
         return refuse(404, "federation is off");
     }
@@ -988,17 +1088,19 @@ pub async fn handle(app: &Shared, method: &axum::http::Method, path: &str, heade
     }
     // The sender's key, found again once if it changed.
     let path = format!("/federation/v1/{op}");
+    let asker = if acc == Access::Trusted { Asker::Ours } else { Asker::Stranger(ip) };
     let mut good = false;
     for fresh in [false, true] {
-        match discover(app, &domain, fresh).await {
+        match discover(app, &domain, fresh, asker).await {
             Ok(r) if verify(&r.key, "POST", &path, app.hostname(), time, body, &sig) => {
                 good = true;
                 break;
             }
             Ok(_) => {}
+            // Not their fault, or not for long: they try again.
             Err(e) => {
                 tracing::info!(%domain, "federation: sender not found: {e:#}");
-                break;
+                return refuse(503, "the server of your domain can't be found right now");
             }
         }
     }
@@ -1081,7 +1183,7 @@ fn in_contact(app: &App, acc: Access, from: &str, v: &Value) -> In {
         app.store.fed_contact_chat(&c).map_err(ierr)?;
     }
     if new_state == "pending_in" && state != "pending_in" {
-        let _ = app.store.add_activity(u.id, (0, if name.is_empty() { from } else { name }), "chat_request", from, "", "/meet");
+        let _ = app.store.add_activity(u.id, (0, if c.name.is_empty() { from } else { &c.name }), "chat_request", from, "", "/meet");
     }
     // What they see on their side.
     let theirs = match new_state {

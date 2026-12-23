@@ -3,10 +3,13 @@
 //!
 //! The server only connects to public addresses: a URL whose host resolves to
 //! a loopback, private, link-local or otherwise internal address is refused,
-//! so a user can't make the server reach into the local network.
+//! so a user can't make the server reach into the local network. Its own
+//! public addresses are reached on the web ports only: a firewall in front
+//! of the machine doesn't see what the machine asks itself.
 
 use std::net::{IpAddr, SocketAddr};
-use std::time::Duration;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail, Result};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -34,6 +37,7 @@ pub fn is_public(ip: IpAddr) -> bool {
                 || (o[0] == 100 && (o[1] & 0xc0) == 64) // 100.64.0.0/10 shared address space
                 || (o[0] == 192 && o[1] == 0 && o[2] == 0) // 192.0.0.0/24 protocol assignments
                 || (o[0] == 198 && (o[1] & 0xfe) == 18) // 198.18.0.0/15 benchmarking
+                || o == [168, 63, 129, 16] // what Azure offers its virtual machines inside
                 || o[0] >= 240)
         }
         IpAddr::V6(v6) => {
@@ -53,6 +57,49 @@ pub fn is_public(ip: IpAddr) -> bool {
             }
         }
     }
+}
+
+/// Whether `ip` is an address of this machine. The system's list is kept for
+/// a minute: calls ask for every packet they relay.
+pub fn is_own(ip: IpAddr) -> bool {
+    static KNOWN: Mutex<Option<(Instant, Vec<IpAddr>)>> = Mutex::new(None);
+    let mut g = KNOWN.lock().unwrap_or_else(|e| e.into_inner());
+    let (_, own) = match g.take() {
+        Some(k) if k.0.elapsed() < Duration::from_secs(60) => g.insert(k),
+        _ => g.insert((Instant::now(), own_addresses())),
+    };
+    own.contains(&ip)
+}
+
+fn own_addresses() -> Vec<IpAddr> {
+    let mut out = Vec::new();
+    let mut first: *mut libc::ifaddrs = std::ptr::null_mut();
+    // SAFETY: the list belongs to this function until it is given back, an
+    // address in it is of the kind its family says.
+    unsafe {
+        if libc::getifaddrs(&mut first) != 0 {
+            return out;
+        }
+        let mut at = first;
+        while !at.is_null() {
+            let addr = (*at).ifa_addr;
+            if !addr.is_null() {
+                match i32::from((*addr).sa_family) {
+                    libc::AF_INET => out.push(IpAddr::V4(u32::from_be((*addr.cast::<libc::sockaddr_in>()).sin_addr.s_addr).into())),
+                    libc::AF_INET6 => out.push(IpAddr::V6((*addr.cast::<libc::sockaddr_in6>()).sin6_addr.s6_addr.into())),
+                    _ => {}
+                }
+            }
+            at = (*at).ifa_next;
+        }
+        libc::freeifaddrs(first);
+    }
+    out
+}
+
+/// Whether the server goes to this address for somebody else.
+fn may_reach(to: SocketAddr, own: bool) -> bool {
+    is_public(to.ip()) && (!own || matches!(to.port(), 80 | 443))
 }
 
 struct Url {
@@ -81,7 +128,8 @@ fn parse_url(url: &str) -> Result<Url> {
         bail!("addresses with a user name are not supported");
     }
     let (host, port) = match authority.rsplit_once(':') {
-        Some((h, p)) if !h.contains(']') || h.ends_with(']') => (h, p.parse::<u16>().map_err(|_| anyhow!("invalid port"))?),
+        // Not a colon within an IPv6 address, `[2001:db8::1]`.
+        Some((h, p)) if !p.contains(']') => (h, p.parse::<u16>().map_err(|_| anyhow!("invalid port"))?),
         _ => (authority, if https { 443 } else { 80 }),
     };
     let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
@@ -89,6 +137,15 @@ fn parse_url(url: &str) -> Result<Url> {
         bail!("invalid address");
     }
     Ok(Url { https, host, port, path: path.split('#').next().unwrap_or("/").to_string() })
+}
+
+impl Url {
+    /// The `Host` header: an IPv6 address in brackets, and the port when it
+    /// isn't the usual one.
+    fn host_line(&self) -> String {
+        let host = if self.host.contains(':') { format!("[{}]", self.host) } else { self.host.clone() };
+        if self.port == if self.https { 443 } else { 80 } { host } else { format!("{host}:{}", self.port) }
+    }
 }
 
 async fn read_all<S: AsyncRead + Unpin>(s: &mut S, max: usize, cut: bool) -> Result<Vec<u8>> {
@@ -111,7 +168,7 @@ async fn read_all<S: AsyncRead + Unpin>(s: &mut S, max: usize, cut: bool) -> Res
 }
 
 async fn exchange<S: AsyncRead + AsyncWrite + Unpin>(s: &mut S, u: &Url, max: usize, accept: &str, cut: bool) -> Result<Vec<u8>> {
-    let req = format!("GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: Ondura\r\nAccept: {accept}\r\nConnection: close\r\n\r\n", u.path, u.host);
+    let req = format!("GET {} HTTP/1.0\r\nHost: {}\r\nUser-Agent: Ondura\r\nAccept: {accept}\r\nConnection: close\r\n\r\n", u.path, u.host_line());
     s.write_all(req.as_bytes()).await?;
     read_all(s, max, cut).await
 }
@@ -141,7 +198,7 @@ async fn in_time<T>(longest: Duration, work: impl Future<Output = Result<T>>) ->
 /// Connects to the first address of the host that answers.
 async fn connect(u: &Url, public_only: bool) -> Result<TcpStream> {
     let addrs: Vec<SocketAddr> = tokio::time::timeout(TIMEOUT, tokio::net::lookup_host((u.host.as_str(), u.port))).await.map_err(|_| anyhow!("lookup timeout"))??.collect();
-    if public_only && addrs.iter().any(|a| !is_public(a.ip())) {
+    if public_only && addrs.iter().any(|a| !may_reach(*a, is_own(a.ip()))) {
         bail!("the address is not reachable from the internet");
     }
     let mut last = anyhow!("the address can't be resolved");
@@ -186,7 +243,7 @@ async fn fetch(url: &str, max_bytes: usize, accept: &str, cut: bool) -> Result<V
             if (300..400).contains(&status) {
                 let loc = head.lines().find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case("location")).map(|(_, v)| v.trim().to_string()));
                 let Some(loc) = loc else { bail!("redirect without a location") };
-                url = if loc.starts_with('/') { format!("{}://{}:{}{}", if u.https { "https" } else { "http" }, u.host, u.port, loc) } else { loc };
+                url = if loc.starts_with('/') { format!("{}://{}{loc}", if u.https { "https" } else { "http" }, u.host_line()) } else { loc };
                 continue;
             }
             if status != 200 {
@@ -232,7 +289,7 @@ fn parse_https(url: &str) -> Result<Url> {
 }
 
 async fn send(tls: &mut TlsStream<TcpStream>, version: &str, method: &str, u: &Url, headers: &[(&str, String)], body: &[u8]) -> Result<()> {
-    let mut req = format!("{method} {} HTTP/{version}\r\nHost: {}\r\nUser-Agent: Ondura\r\nConnection: close\r\n", u.path, u.host);
+    let mut req = format!("{method} {} HTTP/{version}\r\nHost: {}\r\nUser-Agent: Ondura\r\nConnection: close\r\n", u.path, u.host_line());
     if !body.is_empty() || method == "POST" {
         req.push_str(&format!("Content-Length: {}\r\n", body.len()));
     }
@@ -276,7 +333,7 @@ mod tests {
 
     #[test]
     fn only_public_addresses() {
-        for ip in ["127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.1.1", "100.64.1.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "::127.0.0.1", "64:ff9b::a00:1", "fec0::1", "192.0.0.192", "::", "ff02::1", "64:ff9b:1::a00:1", "2002:a00:1::1", "2001::1", "2001:db8::1", "3fff:1::1", "100::1"] {
+        for ip in ["168.63.129.16", "127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.1.1", "100.64.1.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1", "::127.0.0.1", "64:ff9b::a00:1", "fec0::1", "192.0.0.192", "::", "ff02::1", "64:ff9b:1::a00:1", "2002:a00:1::1", "2001::1", "2001:db8::1", "3fff:1::1", "100::1"] {
             assert!(!is_public(ip.parse().unwrap()), "{ip}");
         }
         for ip in ["1.1.1.1", "88.198.1.1", "2a01:4f8::1", "64:ff9b::808:808", "::ffff:8.8.8.8", "2001:470::1", "2001:4860:4860::8888", "2606:4700::1111", "2003::1", "2002:808:808::1"] {
@@ -285,11 +342,26 @@ mod tests {
     }
 
     #[test]
+    fn own_addresses_on_web_ports_only() {
+        assert!(is_own("127.0.0.1".parse().unwrap()) && !is_own("192.0.2.1".parse().unwrap()));
+        let to = |s: &str| s.parse::<SocketAddr>().unwrap();
+        assert!(may_reach(to("88.198.1.1:443"), true) && may_reach(to("[2a01:4f8::1]:80"), true));
+        assert!(!may_reach(to("88.198.1.1:5432"), true) && may_reach(to("88.198.1.1:8443"), false));
+        assert!(!may_reach(to("10.0.0.1:443"), true) && !may_reach(to("10.0.0.1:443"), false));
+    }
+
+    #[test]
     fn urls() {
         let u = parse_url("webcal://calendar.example.org/feed.ics#x").unwrap();
         assert!(u.https && u.port == 443 && u.host == "calendar.example.org" && u.path == "/feed.ics");
         let u = parse_url("http://example.org:8080").unwrap();
         assert!(!u.https && u.port == 8080 && u.path == "/");
+        assert_eq!(u.host_line(), "example.org:8080");
+        assert_eq!(parse_url("https://example.org:443/x").unwrap().host_line(), "example.org");
+        let u = parse_url("https://[2001:db8::1]:8443/x").unwrap();
+        assert!(u.host == "2001:db8::1" && u.port == 8443 && u.host_line() == "[2001:db8::1]:8443");
+        assert_eq!(parse_url("http://[2001:db8::1]/x").unwrap().host_line(), "[2001:db8::1]");
+        assert!(parse_url("https://[2001:db8::1]:x/").is_err() && parse_url("https://a:b:1/").unwrap().host == "a:b");
         assert!(parse_url("ftp://x").is_err());
         assert!(parse_url("https://user@example.org/").is_err());
         assert!(parse_url("http://example.org\r\nX: y/").is_err() && parse_url("http://exa mple.org/").is_err());
