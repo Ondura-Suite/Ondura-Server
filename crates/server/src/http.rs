@@ -712,7 +712,8 @@ async fn answer(app: Shared, req: Request, ip: IpAddr, line: Option<Arc<Hold>>, 
         "/docs" => Redirect::permanent("/docs/").into_response(),
         p if p.starts_with("/docs/") && method == axum::http::Method::GET => docs_response(&p["/docs/".len()..]),
         p if p == "/scim/v2" || p.starts_with("/scim/v2/") => crate::scim::handle(&app, &method, &raw_path, &query, &headers, &body).await,
-        p if p.starts_with("/app-login/") => crate::app_login::serve(&app, &method, &path, &headers, &body, ip),
+        // The token in the address has capital letters.
+        p if p.starts_with("/app-login/") => crate::app_login::serve(&app, &method, &raw_path, &headers, &body, ip),
         p if p.starts_with("/admin") => {
             if !app.cfg.http.admin_center {
                 return StatusCode::NOT_FOUND.into_response();
@@ -1118,6 +1119,15 @@ mod tests {
         assert_eq!(res.headers().get(header::CONTENT_TYPE).unwrap(), "image/svg+xml");
         let bytes = axum::body::to_bytes(res.into_body(), 64 * 1024).await.unwrap();
         assert!(std::str::from_utf8(&bytes).unwrap().contains("baseProfile=\"tiny-ps\""));
+    }
+
+    #[tokio::test]
+    async fn the_app_sign_in_page_opens_by_its_address() {
+        let (app, _u) = crate::app::App::test();
+        let (page, _) = crate::login_flows::start(IpAddr::from([127, 0, 0, 1]));
+        let res = router(app).oneshot(Request::builder().uri(format!("/app-login/{page}")).body(Body::empty()).unwrap()).await.unwrap();
+        let bytes = axum::body::to_bytes(res.into_body(), 64 * 1024).await.unwrap();
+        assert!(std::str::from_utf8(&bytes).unwrap().contains("name=password"), "the token was recognised");
     }
 
     #[tokio::test]
