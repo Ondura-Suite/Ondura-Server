@@ -543,6 +543,8 @@ impl App {
         change(&mut next);
         self.store.set_meta(SETTINGS_KEY, &serde_json::to_string(&next)?)?;
         *self.settings.write().unwrap_or_else(|e| e.into_inner()) = next;
+        // Links, documents or an app may be turned off now.
+        self.store.rights_changed();
         Ok(())
     }
 

@@ -19,6 +19,7 @@ use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{json, Value};
+use tokio::sync::watch;
 
 use crate::app::Shared;
 use crate::auth;
@@ -262,6 +263,8 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, Extension
     }
     let ip = crate::http::client_ip(&app, peer.0, &headers);
     let entry = Entry { app, headers, ip, q };
+    // From before the first look, so that nothing is missed.
+    let rights = entry.app.store.rights();
     let seat = match entry.seat() {
         Ok(s) => s,
         Err(e) => return e.into_response(),
@@ -270,11 +273,18 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, Extension
     let held = Held::new(&entry.app, line, ip, peer, account).and_then(|h| h.count(&entry.app, &OPEN, ip, peer, account, MOST_OPEN));
     let Some(held) = held else { return websocket::too_many() };
     let Some(here) = Here::enter(seat.doc_id, &seat.name, &seat.color) else { return websocket::too_many() };
-    held.open(entry.app.clone(), ws, MOST_IN, move |socket| handle_socket(entry, seat, here, socket))
+    held.open(entry.app.clone(), ws, MOST_IN, move |socket| handle_socket(entry, seat, here, rights, socket))
 }
 
-/// How often an open document asks again whether its reader may still be there.
-const RECHECK: Duration = auth::Standing::RECHECK;
+/// Whether its reader may still be there an open document asks when somebody's
+/// rights changed (see `Store::rights`), before it takes or passes on anything
+/// more, and this often in any case: a link or a session ends by itself, and
+/// the command line changes the database without a word.
+const RECHECK: Duration = if cfg!(test) { Duration::from_secs(3600) } else { auth::Standing::RECHECK };
+
+/// When nothing happens in the document, one look within this time is enough
+/// for however many changes of rights.
+const LOOK_PAUSE: Duration = if cfg!(test) { Duration::from_millis(50) } else { Duration::from_secs(1) };
 
 /// Who has a document open, and what they may do there.
 struct Seat {
@@ -293,8 +303,8 @@ impl Seat {
 }
 
 /// What a document was opened with. A document stays open for hours, so this
-/// is looked at again in between: a revoked link, a share taken back or an
-/// ended session closes it.
+/// is looked at again in between (see [`RECHECK`]): a revoked link, a share
+/// taken back or an ended session closes it.
 struct Entry {
     app: Shared,
     headers: HeaderMap,
@@ -307,6 +317,9 @@ impl Entry {
     /// either a signed-in user's access or a share link (which guests may use).
     fn seat(&self) -> Result<Seat, (StatusCode, &'static str)> {
         let Entry { app, headers, ip, q } = self;
+        if !app.collab_enabled() {
+            return Err((StatusCode::NOT_FOUND, "Not found"));
+        }
         let later = |e: anyhow::Error| {
             tracing::warn!("access to a document not checked: {e:#}");
             (StatusCode::SERVICE_UNAVAILABLE, "Try again later")
@@ -383,8 +396,9 @@ fn guest_color(token: &str) -> String {
     PALETTE[sum % PALETTE.len()].to_string()
 }
 
-async fn handle_socket(entry: Entry, seat: Seat, here: Here, mut socket: Socket) {
+async fn handle_socket(entry: Entry, seat: Seat, here: Here, rights: watch::Receiver<u64>, mut socket: Socket) {
     let app = &entry.app;
+    let mut rights = rights;
     let mut me = Me { doc_id: seat.doc_id, write: seat.write, author_id: seat.author_id, name: seat.name, color: seat.color, cursor: None, told: Instant::now() };
 
     // Send the current document state before anything else. Changes made
@@ -406,17 +420,36 @@ async fn handle_socket(entry: Entry, seat: Seat, here: Here, mut socket: Socket)
     // Checks that take long don't follow each other without a break.
     recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     recheck.tick().await;
+    let mut looked = Instant::now();
     loop {
         let pause = CURSOR_PAUSE.saturating_sub(me.told.elapsed());
+        let look = LOOK_PAUSE.saturating_sub(looked.elapsed());
         let other = async {
+            let changed = async {
+                tokio::time::sleep(look).await;
+                let _ = rights.changed().await;
+            };
             tokio::select! {
                 _ = recheck.tick() => Due::Access,
+                _ = changed => Due::Access,
                 _ = tokio::time::sleep(pause), if me.cursor.is_some() => Due::Cursor,
                 (made, text) = here.waiting.next() => Due::News(made, text),
             }
         };
-        match socket.next(other).await {
-            Next::Text(text) => me.said(app, &here, &text).await,
+        let next = socket.next(other).await;
+        if matches!(next, Next::Other(Due::Access)) || rights.has_changed().unwrap_or(false) {
+            // What changes from here on is for the next look.
+            rights.mark_unchanged();
+            looked = Instant::now();
+            match entry.seat() {
+                Ok(s) if s.doc_id == me.doc_id => me.write = s.write,
+                // Nobody has lost access because the database starts again.
+                Err(_) if app.store.is_away() => {}
+                _ => break,
+            }
+        }
+        match next {
+            Next::Text(text) => me.said(&entry, &here, &rights, &text).await,
             Next::End => break,
             // What the text sent at the beginning has in it already.
             Next::Other(Due::News(made, _)) if made > 0 && made <= rev => {}
@@ -431,12 +464,7 @@ async fn handle_socket(entry: Entry, seat: Seat, here: Here, mut socket: Socket)
                     me.told = Instant::now();
                 }
             }
-            Next::Other(Due::Access) => match entry.seat() {
-                Ok(s) if s.doc_id == me.doc_id => me.write = s.write,
-                // Nobody has lost access because the database starts again.
-                Err(_) if app.store.is_away() => {}
-                _ => break,
-            },
+            Next::Other(Due::Access) => {}
         }
     }
 }
@@ -513,11 +541,12 @@ struct Me {
 
 impl Me {
     /// A message from their editor.
-    async fn said(&mut self, app: &Shared, here: &Here, text: &str) {
+    async fn said(&mut self, entry: &Entry, here: &Here, rights: &watch::Receiver<u64>, text: &str) {
+        let app = &entry.app;
         let Ok(v) = crate::http::json::<Value>(text.as_bytes()) else { return };
         match v["type"].as_str() {
             Some("op") => {
-                let refused = if self.write { change(app, self, here, &v).await } else { Err(anyhow::anyhow!("read-only")) };
+                let refused = if self.write { change(entry, self, here, rights, &v).await } else { Err(anyhow::anyhow!("read-only")) };
                 if let Err(e) = refused {
                     let rev = app.store.doc_revision(self.doc_id).ok().flatten();
                     here.room.tell(Target::Only(here.conn_id), 0, &json!({ "type": "error", "message": internal(e).1, "rev": rev }));
@@ -538,10 +567,14 @@ impl Me {
 /// that took long (each stores the whole text again) the next waits twice as
 /// long: whatever people do in a document, also a guest, the server gets to
 /// store other things.
-async fn change(app: &Shared, me: &Me, here: &Here, v: &Value) -> anyhow::Result<()> {
+async fn change(entry: &Entry, me: &Me, here: &Here, rights: &watch::Receiver<u64>, v: &Value) -> anyhow::Result<()> {
     let turn = here.room.turn.clone().lock_owned().await;
+    // Until then others had theirs, and a right may be gone.
+    if rights.has_changed().unwrap_or(false) && !entry.seat().is_ok_and(|s| s.write && s.doc_id == me.doc_id) {
+        anyhow::bail!("read-only");
+    }
     let begun = Instant::now();
-    let done = crate::blocking(|| commit(&app.store, &here.room, me.author_id, v["rev"].as_i64().unwrap_or(-1), &v["op"], &me.name, Some(here.conn_id)));
+    let done = crate::blocking(|| commit(&entry.app.store, &here.room, me.author_id, v["rev"].as_i64().unwrap_or(-1), &v["op"], &me.name, Some(here.conn_id)));
     let rest = (begun.elapsed().saturating_sub(Duration::from_millis(5)) * 2).min(Duration::from_secs(5));
     if !rest.is_zero() {
         tokio::spawn(async move {
@@ -1104,6 +1137,79 @@ mod entry_tests {
         assert_eq!(write(&e), None);
     }
 
+    /// Whatever the decision about a seat reads is told when it changes, so
+    /// that an open document closes at once and not with the next look.
+    #[test]
+    fn all_that_decides_about_access_is_told() {
+        use crate::cloud::Role;
+        let (app, niklas) = App::test();
+        let s = &app.store;
+        let anna = s.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let session = s.create_session(anna.id, 3600).unwrap();
+        let cookie = format!("ondura_webmail={session}");
+        let basic = "Basic YW5uYUBleGFtcGxlLmNvbTpwdw==".to_string();
+        let entry = |header: Option<(header::HeaderName, &str)>, q: WsQuery| {
+            let headers = header.map(|(name, value)| (name, value.parse().unwrap())).into_iter().collect();
+            Entry { app: app.clone(), headers, ip: "203.0.113.9".parse().unwrap(), q }
+        };
+        let own = |doc: i64| WsQuery { doc, link: None, share: None };
+
+        let single = s.create_doc(niklas.id, "Plan").unwrap();
+        s.share_doc(single, anna.id, true).unwrap();
+        let lib = s.create_library(niklas.id, "Team").unwrap();
+        s.set_drive_member(lib, anna.id, Role::Editor).unwrap();
+        let folder = s.create_drive_folder(lib, None, "Projekt", niklas.id).unwrap();
+        let (_, stored) = s.create_drive_doc(lib, Some(folder), "Plan", niklas.id).unwrap();
+        let file = s.create_drive_file(lib, Some(folder), "Budget.xlsx", 10, "application/octet-stream", niklas.id).unwrap();
+        let sheet = s.start_office_session(file, niklas.id, "Budget.xlsx", "{}", "1-0").unwrap();
+        let notebook = s.create_notebook(anna.id, "Notizen", 0).unwrap();
+        let page = s.add_notebook_page(notebook, "", "Seite", "", anna.id).unwrap().doc_id;
+        let link = s.create_link(stored, true, None).unwrap();
+        let share = s.create_item_link(folder, true, None, niklas.id).unwrap();
+
+        let mut read = std::collections::BTreeSet::new();
+        for (what, e) in [
+            ("a share", entry(Some((header::COOKIE, &cookie)), own(single))),
+            ("a library", entry(Some((header::COOKIE, &cookie)), own(stored))),
+            ("an open file", entry(Some((header::COOKIE, &cookie)), own(sheet))),
+            ("a notebook", entry(Some((header::COOKIE, &cookie)), own(page))),
+            ("an app", entry(Some((header::AUTHORIZATION, &basic)), own(single))),
+            ("a link", entry(None, WsQuery { doc: 0, link: Some(link), share: None })),
+            ("a link to a folder", entry(None, WsQuery { doc: sheet, link: None, share: Some(share) })),
+        ] {
+            read.append(&mut crate::db::asked::by(|| assert!(e.seat().is_ok_and(|s| s.write), "{what}")));
+        }
+        assert!(read.len() > 15, "{read:?}");
+        // (Two aren't tables, but parts of a query.)
+        let missing: Vec<&String> = read.iter().filter(|t| !["sub", "up"].contains(&t.as_str()) && !crate::db::asked::is_told(t)).collect();
+        assert!(missing.is_empty(), "add to RIGHTS in db.rs: {missing:?} of {read:?}");
+
+        // It is told by whatever takes a right away, and by nothing else.
+        let mut rights = s.rights();
+        let mut told = || std::mem::replace(&mut rights, s.rights()).has_changed().unwrap();
+        told();
+        s.apply_op(single, anna.id, 0, &json!(["Hallo"])).unwrap();
+        s.rename_doc(single, "Plan B").unwrap();
+        s.renew_session(&session, 100_000).unwrap();
+        s.create_user("ben@example.com", "Ben", "pw", "user").unwrap();
+        s.unshare_doc(single, niklas.id).unwrap(); // (there was none)
+        assert!(!told());
+        s.unshare_doc(single, anna.id).unwrap();
+        assert!(told());
+        s.set_drive_member(lib, anna.id, Role::Viewer).unwrap();
+        assert!(told());
+        s.trash_item(folder, niklas.id).unwrap();
+        assert!(told());
+        s.delete_session(&session).unwrap();
+        assert!(told());
+        s.set_password(anna.id, "other").unwrap();
+        assert!(told());
+        s.update_user(anna.id, None, None, None, Some(false)).unwrap();
+        assert!(told());
+        app.update_settings(&crate::app::SettingsOverrides { collab_enabled: Some(false), ..Default::default() }).unwrap();
+        assert!(told());
+    }
+
     fn body(v: Value) -> Bytes {
         Bytes::from(v.to_string())
     }
@@ -1263,6 +1369,42 @@ mod socket_tests {
             seen.push(b.next("cursor").await.unwrap()["pos"].clone());
         }
         assert!(seen.len() as u128 <= begun.elapsed().as_millis() / 30 + 3, "{seen:?}");
+    }
+
+    /// Nobody waits for the next look: who may no longer is out before
+    /// anything more is taken from them or shown to them.
+    #[tokio::test]
+    async fn who_is_taken_off_is_out_at_once() {
+        let (app, doc, link, _, mut a, mut b) = two(true).await;
+        let token = link.split_once('=').unwrap().1;
+        // From now on they only read, which closes nothing.
+        app.store.set_link_write(token, false).unwrap();
+        a.say(json!({ "type": "op", "rev": 1, "op": [5, "!"] })).await;
+        assert_eq!(a.next("error").await.unwrap()["message"], "read-only");
+        app.store.set_link_write(token, true).unwrap();
+        a.say(json!({ "type": "op", "rev": 1, "op": [5, "!"] })).await;
+        assert_eq!((a.next("ack").await.unwrap()["rev"].clone(), b.next("op").await.unwrap()["rev"].clone()), (json!(2), json!(2)));
+        // Out: a change right after isn't made, and none is shown.
+        app.store.revoke_link(token).unwrap();
+        a.say(json!({ "type": "op", "rev": 2, "op": [6, " Geheim"] })).await;
+        replace_text(&app.store, doc, 0, "Mail", "Hallo! Intern").unwrap();
+        assert!(a.next("ack").await.is_none());
+        assert!(b.next("op").await.is_none());
+        assert_eq!(app.store.doc(doc).unwrap().unwrap().content, "Hallo! Intern");
+    }
+
+    /// Also somebody who just looks at it.
+    #[tokio::test]
+    async fn an_idle_document_closes_as_well() {
+        let (app, _, link, _, mut a, mut b) = two(false).await;
+        let begun = Instant::now();
+        // Many changes, one after the other, are one look.
+        for n in 0..200 {
+            app.store.set_link_write(link.split_once('=').unwrap().1, n % 2 == 0).unwrap();
+        }
+        app.store.revoke_link(link.split_once('=').unwrap().1).unwrap();
+        assert!(a.next("never").await.is_none() && b.next("never").await.is_none());
+        assert!(begun.elapsed() < Duration::from_secs(15), "{:?}", begun.elapsed());
     }
 
     #[tokio::test]

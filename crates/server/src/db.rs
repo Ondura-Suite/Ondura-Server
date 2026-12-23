@@ -29,6 +29,7 @@
 //! ends it, and the next one gets a new connection.
 
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::HashSet;
 use std::marker::PhantomData;
 use std::path::Path;
@@ -329,9 +330,20 @@ impl<T: FromVal> FromVal for Option<T> {
 // ------------------------------------------------------- the connection
 
 /// A database connection: either embedded SQLite or a PostgreSQL worker.
-pub enum Db {
+pub struct Db {
+    kind: Kind,
+    rights: Cell<bool>,
+}
+
+enum Kind {
     Sqlite(rusqlite::Connection),
     Postgres(PgHandle),
+}
+
+impl From<Kind> for Db {
+    fn from(kind: Kind) -> Db {
+        Db { kind, rights: Cell::new(false) }
+    }
 }
 
 impl Db {
@@ -343,7 +355,7 @@ impl Db {
         let mut conn = rusqlite::Connection::open(path)?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;")?;
         make_way(&mut conn)?;
-        Ok(Db::Sqlite(conn))
+        Ok(Kind::Sqlite(conn).into())
     }
 
     /// Open a read-only connection to the SQLite database at `path` (already
@@ -354,53 +366,65 @@ impl Db {
         let mut conn = rusqlite::Connection::open(path)?;
         conn.execute_batch("PRAGMA query_only=ON; PRAGMA busy_timeout=5000;")?;
         make_way(&mut conn)?;
-        Ok(Db::Sqlite(conn))
+        Ok(Kind::Sqlite(conn).into())
     }
 
     /// Connect to a PostgreSQL server. The connection runs on a dedicated
     /// worker thread; `url` is a libpq-style connection string, e.g.
     /// `host=/var/run/postgresql user=ondura dbname=ondura`.
     pub fn connect_postgres(url: &str) -> Result<Db> {
-        Ok(Db::Postgres(pg::spawn(url, None)?))
+        Ok(Kind::Postgres(pg::spawn(url, None)?).into())
     }
 
     /// A read-only connection to the PostgreSQL server (any write through it
     /// fails), on a worker thread of its own like the main connection.
     pub fn connect_postgres_reader(url: &str) -> Result<Db> {
         // Set again on every new connection.
-        Ok(Db::Postgres(pg::spawn(url, Some("SET default_transaction_read_only = on"))?))
+        Ok(Kind::Postgres(pg::spawn(url, Some("SET default_transaction_read_only = on"))?).into())
     }
 
     pub fn backend(&self) -> Backend {
-        match self {
-            Db::Sqlite(_) => Backend::Sqlite,
-            Db::Postgres(_) => Backend::Postgres,
+        match self.kind {
+            Kind::Sqlite(_) => Backend::Sqlite,
+            Kind::Postgres(_) => Backend::Postgres,
         }
+    }
+
+    /// Whether somebody's rights changed through this connection (see
+    /// [`RIGHTS`]) since this was asked last.
+    pub fn changed_rights(&self) -> bool {
+        self.rights.replace(false)
     }
 
     /// Run several statements separated by `;` (schema setup). The SQL is in
     /// SQLite dialect and is translated for PostgreSQL.
     pub fn execute_batch(&mut self, sql: &str) -> Result<()> {
-        match self {
-            Db::Sqlite(c) => Ok(c.execute_batch(sql)?),
-            Db::Postgres(h) => h.batch(&pg::schema_to_pg(sql)),
+        match &self.kind {
+            Kind::Sqlite(c) => Ok(c.execute_batch(sql)?),
+            Kind::Postgres(h) => h.batch(&pg::schema_to_pg(sql)),
         }
     }
 
     pub fn execute(&self, sql: &str, params: impl IntoParams) -> Result<u64> {
         let p = params.into_params();
-        match self {
-            Db::Sqlite(c) => Ok(c.execute(&fresh_id(sql), params_from_iter(p.iter().map(sqlite_value)))? as u64),
-            Db::Postgres(h) => h.execute(&pg::sql_to_pg(sql), p),
-        }
+        let rows = match &self.kind {
+            Kind::Sqlite(c) => c.execute(&fresh_id(sql), params_from_iter(p.iter().map(sqlite_value)))? as u64,
+            Kind::Postgres(h) => h.execute(&pg::sql_to_pg(sql), p)?,
+        };
+        note_rights(&self.rights, sql, rows as usize);
+        Ok(rows)
     }
 
     pub fn query_all<T>(&self, sql: &str, params: impl IntoParams, f: impl FnMut(&Row) -> Result<T>) -> Result<Vec<T>> {
         let p = params.into_params();
-        match self {
-            Db::Sqlite(c) => sqlite_query(c, sql, p, f),
-            Db::Postgres(h) => h.query(&pg::sql_to_pg(sql), p, f),
-        }
+        #[cfg(test)]
+        asked::note(sql);
+        let list = match &self.kind {
+            Kind::Sqlite(c) => sqlite_query(c, sql, p, f)?,
+            Kind::Postgres(h) => h.query(&pg::sql_to_pg(sql), p, f)?,
+        };
+        note_rights(&self.rights, sql, list.len());
+        Ok(list)
     }
 
     pub fn query_opt<T>(&self, sql: &str, params: impl IntoParams, f: impl FnMut(&Row) -> Result<T>) -> Result<Option<T>> {
@@ -425,13 +449,14 @@ impl Db {
     }
 
     pub fn transaction(&mut self) -> Result<Tx<'_>> {
-        match self {
-            Db::Sqlite(c) => Ok(Tx::Sqlite(Some(c.transaction()?))),
-            Db::Postgres(h) => {
+        let kind = match &mut self.kind {
+            Kind::Sqlite(c) => TxKind::Sqlite(Some(c.transaction()?)),
+            Kind::Postgres(h) => {
                 h.batch("BEGIN")?;
-                Ok(Tx::Postgres { sender: h.sender.clone(), done: false, _marker: PhantomData })
+                TxKind::Postgres { sender: h.sender.clone(), done: false, _marker: PhantomData }
             }
-        }
+        };
+        Ok(Tx { kind, rights: &self.rights })
     }
 }
 
@@ -450,7 +475,12 @@ impl Stmt<'_> {
 
 /// An open transaction. Mirrors the [`Db`] query API; call [`Tx::commit`] to
 /// keep the changes (dropping without commit rolls back).
-pub enum Tx<'a> {
+pub struct Tx<'a> {
+    kind: TxKind<'a>,
+    rights: &'a Cell<bool>,
+}
+
+enum TxKind<'a> {
     Sqlite(Option<rusqlite::Transaction<'a>>),
     Postgres { sender: Sender<pg::Cmd>, done: bool, _marker: PhantomData<&'a mut ()> },
 }
@@ -458,24 +488,28 @@ pub enum Tx<'a> {
 impl Tx<'_> {
     pub fn execute(&self, sql: &str, params: impl IntoParams) -> Result<u64> {
         let p = params.into_params();
-        match self {
-            Tx::Sqlite(t) => {
+        let rows = match &self.kind {
+            TxKind::Sqlite(t) => {
                 let t = t.as_ref().ok_or_else(|| failure!("transaction already finished"))?;
-                Ok(t.execute(&fresh_id(sql), params_from_iter(p.iter().map(sqlite_value)))? as u64)
+                t.execute(&fresh_id(sql), params_from_iter(p.iter().map(sqlite_value)))? as u64
             }
-            Tx::Postgres { sender, .. } => pg::exec(sender, &pg::sql_to_pg(sql), p),
-        }
+            TxKind::Postgres { sender, .. } => pg::exec(sender, &pg::sql_to_pg(sql), p)?,
+        };
+        note_rights(self.rights, sql, rows as usize);
+        Ok(rows)
     }
 
     pub fn query_all<T>(&self, sql: &str, params: impl IntoParams, f: impl FnMut(&Row) -> Result<T>) -> Result<Vec<T>> {
         let p = params.into_params();
-        match self {
-            Tx::Sqlite(t) => {
+        let list = match &self.kind {
+            TxKind::Sqlite(t) => {
                 let t = t.as_ref().ok_or_else(|| failure!("transaction already finished"))?;
-                sqlite_query(t, sql, p, f)
+                sqlite_query(t, sql, p, f)?
             }
-            Tx::Postgres { sender, .. } => pg::query(sender, &pg::sql_to_pg(sql), p, f),
-        }
+            TxKind::Postgres { sender, .. } => pg::query(sender, &pg::sql_to_pg(sql), p, f)?,
+        };
+        note_rights(self.rights, sql, list.len());
+        Ok(list)
     }
 
     pub fn query_opt<T>(&self, sql: &str, params: impl IntoParams, f: impl FnMut(&Row) -> Result<T>) -> Result<Option<T>> {
@@ -491,14 +525,14 @@ impl Tx<'_> {
     }
 
     pub fn commit(mut self) -> Result<()> {
-        match &mut self {
-            Tx::Sqlite(t) => {
+        match &mut self.kind {
+            TxKind::Sqlite(t) => {
                 if let Some(t) = t.take() {
                     t.commit()?;
                 }
                 Ok(())
             }
-            Tx::Postgres { sender, done, .. } => {
+            TxKind::Postgres { sender, done, .. } => {
                 pg::batch(sender, "COMMIT")?;
                 *done = true;
                 Ok(())
@@ -511,10 +545,105 @@ impl Drop for Tx<'_> {
     fn drop(&mut self) {
         // SQLite rolls back automatically when the Transaction is dropped.
         // PostgreSQL needs an explicit ROLLBACK if the caller never committed.
-        if let Tx::Postgres { sender, done, .. } = self
+        if let TxKind::Postgres { sender, done, .. } = &mut self.kind
             && !*done {
                 let _ = pg::batch(sender, "ROLLBACK");
             }
+    }
+}
+
+// -------------------------------------------------- who may do what
+
+/// Tables that say who may do what. Whoever has a document open stays only as
+/// long as they may, so a change here is told to the open connections at once
+/// (see `Store::rights`), wherever in the program it is made. With columns:
+/// only rows that go away and changes of these columns, since others change
+/// all the time or take nothing from anybody.
+const RIGHTS: &[(&str, Option<&[&str]>)] = &[
+    ("admin_role_members", None),
+    ("app_passwords", Some(&[])),
+    ("collab_docs", Some(&["owner_id"])),
+    ("collab_links", None),
+    ("collab_shares", None),
+    ("drive_approvals", None),
+    ("drive_checkouts", None),
+    ("drive_item_acl", None),
+    ("drive_items", Some(&["drive_id", "parent_id", "trashed", "doc_id"])),
+    ("drive_links", None),
+    ("drive_members", None),
+    ("drive_restricted", None),
+    ("drive_settings", None),
+    ("drives", Some(&["kind", "owner_id"])),
+    ("item_labels", None),
+    ("ldap_links", Some(&[])),
+    ("link_options", Some(&["upload_only"])),
+    ("link_passwords", None),
+    ("notebook_members", None),
+    ("notebook_pages", Some(&["notebook_id"])),
+    ("notebooks", None),
+    ("office_sessions", Some(&[])),
+    ("passkeys", Some(&[])),
+    ("sensitivity_labels", None),
+    ("sessions", Some(&[])),
+    ("signin_rules", None),
+    ("site_members", None),
+    ("sites", None),
+    ("totp", Some(&["enabled"])),
+    ("users", Some(&["enabled", "password", "settings"])),
+];
+
+/// Remembers in `rights` when a statement that changed `rows` may have taken
+/// a right from somebody.
+fn note_rights(rights: &Cell<bool>, sql: &str, rows: usize) {
+    if rows > 0 && !rights.get() && !sql.starts_with("SELECT") && takes_rights(sql) {
+        rights.set(true);
+    }
+}
+
+fn takes_rights(sql: &str) -> bool {
+    let after = |verb: &'static str| {
+        sql.split(verb).skip(1).filter_map(|rest| {
+            let name = rest.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next()?;
+            RIGHTS.iter().find(|r| r.0 == name).map(|r| (r.1, rest))
+        })
+    };
+    after("DELETE FROM ").next().is_some()
+        || after("INSERT INTO ").any(|(columns, _)| columns.is_none())
+        || after("UPDATE ").any(|(columns, rest)| {
+            let set = rest.split(" WHERE ").next().unwrap_or_default();
+            columns.is_none_or(|c| c.iter().any(|c| set.contains(&format!(" {c} ="))))
+        })
+}
+
+/// Which tables a test asked for, to see that [`RIGHTS`] has them all.
+#[cfg(test)]
+pub(crate) mod asked {
+    use std::cell::RefCell;
+    use std::collections::BTreeSet;
+
+    thread_local! {
+        static TABLES: RefCell<Option<BTreeSet<String>>> = const { RefCell::new(None) };
+    }
+
+    pub(super) fn note(sql: &str) {
+        TABLES.with_borrow_mut(|tables| {
+            let Some(tables) = tables else { return };
+            for verb in ["FROM ", "JOIN "] {
+                tables.extend(sql.split(verb).skip(1).filter_map(|rest| rest.split(|c: char| !c.is_ascii_alphanumeric() && c != '_').next()).filter(|t| !t.is_empty()).map(String::from));
+            }
+        });
+    }
+
+    /// The tables that `f` reads (on this thread).
+    pub fn by(f: impl FnOnce()) -> BTreeSet<String> {
+        TABLES.set(Some(BTreeSet::new()));
+        f();
+        TABLES.take().unwrap_or_default()
+    }
+
+    /// Whether a change of `table` is told to the open connections.
+    pub fn is_told(table: &str) -> bool {
+        super::RIGHTS.iter().any(|r| r.0 == table)
     }
 }
 

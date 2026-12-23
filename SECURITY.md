@@ -406,7 +406,10 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 - **Collaborative documents.** Every REST call and the WebSocket check access;
   changes need write access, renaming, deleting and sharing the owner. A
   document in a library belongs to the library: having made it gives nobody
-  access after they left. Frames
+  access after they left. Someone who has a document open loses it the moment
+  they may no longer read it: every change of a table that decides about
+  access (`RIGHTS` in `db.rs`, wherever in the program it is made) has the open
+  connections look again before they take or pass on anything more. Frames
   are capped at 1 MiB and documents at 2,000,000 units; operation counts
   outside the `u32` range are rejected, one by one and added up; a client
   that falls behind gets a `reset` and reloads instead of drifting apart.
@@ -563,8 +566,6 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 - **DKIM keys at rest.** Stored in the database, protected by the file-system
   permissions of the data directory (owned by `ondura`). Keep that directory
   private and on an encrypted disk if the host is shared.
-- **Shared documents.** Someone taken off a document they have open can go on
-  for up to half a minute, until their connection is looked at again.
 - **Document history.** The versions of a collaborative document go back only
   as far as its latest 32 to 64 MB of changes. Someone with write access can
   push out old versions by changing much. What is saved as a file has versions

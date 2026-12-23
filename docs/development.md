@@ -212,6 +212,13 @@ Session tokens and app passwords are in the database as
 functions, never by the value itself. Rows from releases up to 1.0.112 are
 hashed when the database is opened.
 
+A connection that stays open rests on a right that can be taken away in the
+meantime. `Store::rights` tells whenever somebody may have lost one: when a
+statement deletes or changes something in a table of `db::RIGHTS`, once it is
+committed. A new table that decides who may open something belongs into that
+list; the test `all_that_decides_about_access_is_told` finds one that is
+missing.
+
 ## Script in the pages
 
 The web app and the Admin Center are single pages with their script inline

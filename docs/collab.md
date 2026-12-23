@@ -108,6 +108,12 @@ authentication applies. A guest connects with `…/collab/ws?link={token}` and n
 credentials; the link's permission decides whether they may edit. The connection
 speaks JSON text frames.
 
+Access holds only as long as it is there. Whoever is taken off the document,
+its library or folder, whose link is revoked or whose account is locked is
+disconnected at once: nothing more is taken from them or shown to them, and who
+may only read from now on can't change anything any more. A link or a session
+that runs out, and what the command line changes, shows within half a minute.
+
 An **operation** is the compact array form: a positive number *retains* that
 many UTF-16 units, a negative number *deletes* that many, and a string is
 *inserted*. Example: `[5, " world", -3]` keeps 5 units, inserts `" world"`,

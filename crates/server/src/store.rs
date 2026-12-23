@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 use anyhow::{Context, Result, anyhow, bail};
 use crate::db::{Backend, Db, IntoParams, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
-use tokio::sync::broadcast;
+use tokio::sync::{broadcast, watch};
 
 use crate::mime;
 use crate::model::{self, DEFAULT_FOLDERS, FolderClass, ItemKind, Person};
@@ -2390,6 +2390,7 @@ pub struct Store {
     pub(crate) looked: Arc<Mutex<crate::smime::Looked>>,
     /// Who has news in their conversations.
     pub(crate) news: Arc<crate::chat::News>,
+    rights: Arc<watch::Sender<u64>>,
 }
 
 #[derive(Default)]
@@ -2421,6 +2422,38 @@ fn wait_for(conn: &Mutex<Db>) -> MutexGuard<'_, Db> {
         Err(TryLockError::Poisoned(e)) => e.into_inner(),
         Err(TryLockError::WouldBlock) => crate::blocking(|| conn.lock().unwrap_or_else(|e| e.into_inner())),
     }
+}
+
+/// The connection everything that writes goes through, see [`Store::db`].
+pub(crate) struct Writer<'a> {
+    db: MutexGuard<'a, Db>,
+    rights: &'a watch::Sender<u64>,
+}
+
+impl std::ops::Deref for Writer<'_> {
+    type Target = Db;
+    fn deref(&self) -> &Db {
+        &self.db
+    }
+}
+
+impl std::ops::DerefMut for Writer<'_> {
+    fn deref_mut(&mut self) -> &mut Db {
+        &mut self.db
+    }
+}
+
+impl Drop for Writer<'_> {
+    fn drop(&mut self) {
+        // By now it is committed.
+        if self.db.changed_rights() {
+            tell(self.rights);
+        }
+    }
+}
+
+fn tell(rights: &watch::Sender<u64>) {
+    rights.send_modify(|n| *n = n.wrapping_add(1));
 }
 
 /// The tables of [`SCHEMA`] with their column definitions, in order.
@@ -2631,7 +2664,7 @@ impl Store {
             "INSERT INTO meta (key, value) VALUES ('schema_version', '{SCHEMA_VERSION}') ON CONFLICT (key) DO NOTHING"
         ))?;
         let (notify, _) = broadcast::channel(1024);
-        let store = Store { conn: Arc::new(Mutex::new(db)), readers: Arc::default(), notify, sums: Arc::default(), disk: Arc::default(), looked: Arc::default(), news: Arc::default() };
+        let store = Store { conn: Arc::new(Mutex::new(db)), readers: Arc::default(), notify, sums: Arc::default(), disk: Arc::default(), looked: Arc::default(), news: Arc::default(), rights: Arc::default() };
         // App passwords on their way to an app were kept readable here up to
         // 1.1.100; now they are only in memory (see `login_flows`).
         store.db().execute_batch("DROP TABLE IF EXISTS login_flows")?;
@@ -2660,8 +2693,19 @@ impl Store {
         Ok(())
     }
 
-    pub(crate) fn db(&self) -> MutexGuard<'_, Db> {
-        wait_for(&self.conn)
+    pub(crate) fn db(&self) -> Writer<'_> {
+        Writer { db: wait_for(&self.conn), rights: &self.rights }
+    }
+
+    /// Tells whenever somebody may have lost a right: to the open connections
+    /// that rest on one, which look again then.
+    pub fn rights(&self) -> watch::Receiver<u64> {
+        self.rights.subscribe()
+    }
+
+    /// Rights that aren't in the database changed (it tells of its own).
+    pub fn rights_changed(&self) {
+        tell(&self.rights);
     }
 
     /// A connection for reading only: a free read connection, else the next
@@ -2669,7 +2713,7 @@ impl Store {
     pub(crate) fn db_read(&self) -> MutexGuard<'_, Db> {
         let pool = &self.readers.pool;
         if pool.is_empty() {
-            return self.db();
+            return wait_for(&self.conn);
         }
         let start = self.readers.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         for i in 0..pool.len() {
