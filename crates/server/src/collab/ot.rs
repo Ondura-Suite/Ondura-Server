@@ -44,6 +44,11 @@ impl TextOp {
         self.target_len
     }
 
+    /// How much text it inserts, in UTF-16 units.
+    pub fn inserted(&self) -> usize {
+        self.comps.iter().map(|c| if let Comp::Insert(s) = c { s.len() } else { 0 }).sum()
+    }
+
     pub fn is_noop(&self) -> bool {
         self.comps.iter().all(|c| matches!(c, Comp::Retain(_)))
     }
@@ -234,8 +239,6 @@ impl TextOp {
         Ok((a_prime, b_prime))
     }
 
-    /// Parse the compact wire format: a JSON array whose elements are a positive
-    /// number (retain), a negative number (delete) or a string (insert).
     /// Where position `idx` of the text before this operation ends up after it.
     /// A position inside deleted text moves to where the deletion was. For an
     /// insertion exactly at `idx`, `after` decides whether the position ends up
@@ -268,6 +271,8 @@ impl TextOp {
         (target + idx.saturating_sub(base)).min(self.target_len)
     }
 
+    /// Parse the compact wire format: a JSON array whose elements are a positive
+    /// number (retain), a negative number (delete) or a string (insert).
     pub fn from_json(v: &Value, base_len: u32) -> Result<TextOp, String> {
         let arr = v.as_array().ok_or("operation must be an array")?;
         let mut op = TextOp::new();
@@ -314,6 +319,99 @@ impl TextOp {
             }
         }
         Value::Array(arr)
+    }
+}
+
+/// A text in parts, for going through a long log of operations: each touches
+/// the part it changes instead of copying all of the text.
+pub struct Parts {
+    parts: Vec<Vec<u16>>,
+    len: usize,
+}
+
+/// The usual size of a part; none gets larger than twice this.
+const PART: usize = 8192;
+
+impl Parts {
+    pub fn new(text: &[u16]) -> Parts {
+        Parts { parts: text.chunks(PART).map(<[u16]>::to_vec).collect(), len: text.len() }
+    }
+
+    pub fn into_text(self) -> Vec<u16> {
+        self.parts.concat()
+    }
+
+    /// Applies the operation, like [`TextOp::apply`].
+    pub fn apply(&mut self, op: &TextOp) -> Result<(), String> {
+        if self.len as u32 != op.base_len {
+            return Err(format!("operation base length {} does not match document length {}", op.base_len, self.len));
+        }
+        // In which part it is, and where in there (never at a part's end).
+        let (mut p, mut at) = (0, 0);
+        for c in &op.comps {
+            match c {
+                Comp::Retain(n) => {
+                    let mut n = *n as usize;
+                    while n > 0 {
+                        let left = self.parts.get(p).ok_or("retain past end of document")?.len() - at;
+                        if n < left {
+                            at += n;
+                            break;
+                        }
+                        n -= left;
+                        (p, at) = (p + 1, 0);
+                    }
+                }
+                Comp::Insert(s) if s.len() > PART => {
+                    let mut new: Vec<Vec<u16>> = s.chunks(PART).map(<[u16]>::to_vec).collect();
+                    let to = if at > 0 { p + 1 } else { p };
+                    let next = to + new.len();
+                    if at > 0 {
+                        new.push(self.parts[p].split_off(at));
+                    }
+                    self.parts.splice(to..to, new);
+                    (p, at) = (next, 0);
+                }
+                Comp::Insert(s) => {
+                    if p == self.parts.len() {
+                        if p == 0 {
+                            self.parts.push(Vec::new());
+                        } else {
+                            (p, at) = (p - 1, self.parts[p - 1].len());
+                        }
+                    }
+                    if self.parts[p].len() + s.len() > 2 * PART {
+                        let half = self.parts[p].len() / 2;
+                        let second = self.parts[p].split_off(half);
+                        self.parts.insert(p + 1, second);
+                        if at > half {
+                            (p, at) = (p + 1, at - half);
+                        }
+                    }
+                    self.parts[p].splice(at..at, s.iter().copied());
+                    at += s.len();
+                    if at == self.parts[p].len() {
+                        (p, at) = (p + 1, 0);
+                    }
+                }
+                Comp::Delete(n) => {
+                    let mut n = *n as usize;
+                    while n > 0 {
+                        let part = self.parts.get_mut(p).ok_or("delete past end of document")?;
+                        let to = part.len().min(at + n);
+                        n -= to - at;
+                        part.drain(at..to);
+                        if part.is_empty() {
+                            self.parts.remove(p);
+                        } else if at == part.len() {
+                            (p, at) = (p + 1, 0);
+                        }
+                    }
+                }
+            }
+        }
+        self.len = op.target_len as usize;
+        Ok(())
     }
 }
 

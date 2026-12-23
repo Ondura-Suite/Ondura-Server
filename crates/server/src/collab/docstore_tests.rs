@@ -180,3 +180,76 @@ fn comment_replies_resolve_and_delete() {
     store.delete_comment(thread).unwrap();
     assert!(store.doc_comments(doc).unwrap().is_empty());
 }
+
+/// The log of a document doesn't grow for ever, and what is left of it still
+/// gives every version there is.
+#[test]
+fn the_log_is_cut_and_still_replays() {
+    let (app, user) = App::test();
+    let store = &app.store;
+    let doc = store.create_doc(user.id, "Notes").unwrap();
+    let mut texts = vec![String::new()];
+    for rev in 0..400i64 {
+        let old = texts.last().unwrap().clone();
+        let new = if rev % 7 == 6 { old[old.len() / 2..].to_string() } else { format!("{old}{rev} ü, ") };
+        let len = |s: &str| to_u16(s).len() as i64;
+        let op = if rev % 7 == 6 { json!([-(len(&old) - len(&new)), len(&new)]) } else { json!([len(&old), format!("{rev} ü, ")]) };
+        let old_at = old.is_char_boundary(old.len() / 2);
+        if rev % 7 == 6 && !old_at {
+            continue;
+        }
+        store.apply_op(doc, user.id, texts.len() as i64 - 1, &op).unwrap();
+        texts.push(new);
+    }
+    let last = texts.len() as i64 - 1;
+    assert_eq!(store.doc(doc).unwrap().map(|d| (d.revision, d.content)), Some((last, texts.last().unwrap().clone())));
+    let count = |sql: &str| store.db().query_row::<i64>(sql, [doc], |r| r.get(0)).unwrap();
+    let first = count("SELECT MIN(revision) FROM collab_ops WHERE doc_id = ?1");
+    assert!(first > 1 && first < last - 50, "{first} {last}");
+    assert_eq!(count("SELECT COUNT(*) FROM collab_snapshots WHERE doc_id = ?1"), 2);
+    // Every version from the text that was kept to the last; none before.
+    for rev in first - 1..=last {
+        assert_eq!(store.doc_content_at(doc, rev).unwrap(), texts[rev as usize], "{rev}");
+    }
+    assert!(store.doc_content_at(doc, first - 2).is_err());
+    assert_eq!(store.doc_history(doc, 1000).unwrap().len() as i64, last - first + 1);
+    assert_eq!(store.doc_history(doc, 30).unwrap().iter().map(|h| h.0).collect::<Vec<_>>(), (last - 29..=last).rev().collect::<Vec<_>>());
+    store.delete_doc(doc).unwrap();
+    assert_eq!(count("SELECT COUNT(*) FROM collab_snapshots WHERE doc_id = ?1"), 0);
+}
+
+#[test]
+fn a_change_far_behind_is_refused() {
+    let (app, user) = App::test();
+    let store = &app.store;
+    let doc = store.create_doc(user.id, "Notes").unwrap();
+    for n in 0..600 {
+        store.apply_op(doc, user.id, n, &json!(["x", n])).unwrap();
+    }
+    // Some behind is what happens; all of the document's changes isn't.
+    store.apply_op(doc, user.id, 590, &json!([590, "end"])).unwrap();
+    assert!(store.doc(doc).unwrap().unwrap().content.ends_with("xend"));
+    assert!(store.apply_op(doc, user.id, 0, &json!(["y"])).is_err());
+    // Nor are thousands of parts, or a long text over many changes.
+    let parts: Vec<serde_json::Value> = (0..20_000).map(|i| if i % 2 == 0 { json!("a") } else { json!(0) }).collect();
+    assert!(store.apply_op(doc, user.id, 601, &json!(parts)).is_err());
+    let long = "z".repeat(2_000);
+    assert!(store.apply_op(doc, user.id, 581, &json!([581, long])).is_err());
+    assert!(store.apply_op(doc, user.id, 601, &json!([603, long])).is_ok());
+}
+
+/// The marks of comments move with the text, all in a few statements.
+#[test]
+fn many_comments_move_together() {
+    let (app, user) = App::test();
+    let store = &app.store;
+    let doc = store.create_doc(user.id, "Notes").unwrap();
+    store.apply_op(doc, user.id, 0, &json!(["0123456789"])).unwrap();
+    for i in 0..10 {
+        store.add_comment(doc, user.id, None, i, i + 1, "x").unwrap();
+    }
+    let marks = || store.doc_comments(doc).unwrap().iter().map(|c| (c.start, c.end)).collect::<Vec<_>>();
+    // Three letters in front of the fifth, the last three gone.
+    store.apply_op(doc, user.id, 1, &json!([4, "abc", 3, -3])).unwrap();
+    assert_eq!(marks(), [(0, 1), (1, 2), (2, 3), (3, 4), (7, 8), (8, 9), (9, 10), (10, 10), (10, 10), (10, 10)]);
+}

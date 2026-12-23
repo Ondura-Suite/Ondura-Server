@@ -198,7 +198,8 @@ CREATE TABLE IF NOT EXISTS collab_docs (
     content TEXT NOT NULL DEFAULT '',
     revision INTEGER NOT NULL DEFAULT 0,
     created INTEGER NOT NULL,
-    updated INTEGER NOT NULL
+    updated INTEGER NOT NULL,
+    log_size INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS collab_docs_owner ON collab_docs(owner_id);
 CREATE TABLE IF NOT EXISTS collab_ops (
@@ -208,6 +209,12 @@ CREATE TABLE IF NOT EXISTS collab_ops (
     op TEXT NOT NULL,
     base_len INTEGER NOT NULL,
     ts INTEGER NOT NULL,
+    PRIMARY KEY (doc_id, revision)
+);
+CREATE TABLE IF NOT EXISTS collab_snapshots (
+    doc_id INTEGER NOT NULL REFERENCES collab_docs(id) ON DELETE CASCADE,
+    revision INTEGER NOT NULL,
+    content TEXT NOT NULL,
     PRIMARY KEY (doc_id, revision)
 );
 CREATE TABLE IF NOT EXISTS collab_shares (

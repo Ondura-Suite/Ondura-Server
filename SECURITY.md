@@ -289,6 +289,12 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   are capped at 1 MiB and documents at 2,000,000 units; operation counts
   outside the `u32` range are rejected, one by one and added up; a client
   that falls behind gets a `reset` and reloads instead of drifting apart.
+  Whoever may change a document, a guest with a link too, can't hold up
+  the server with it: only one change of a document is made at a time, with
+  a pause after one that took long; a change has to be based on one of the
+  last 500 versions; and what waits for a slow reader, the cursors, the
+  people in a document and the kept versions have limits
+  ([docs/collab.md](docs/collab.md#limits)).
   The WebSocket is refused for a page of another origin: the session
   cookie is `SameSite=Strict`, but a page on another port or sub-domain of
   the server's site counts as the same site and would get it sent along.
@@ -402,8 +408,10 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   private and on an encrypted disk if the host is shared.
 - **Shared documents.** Someone taken off a document they have open can go on
   for up to half a minute, until their connection is looked at again.
-- **Document history.** The operation log of a collaborative document grows
-  with every edit, and showing an old revision replays it from the start.
+- **Document history.** The versions of a collaborative document go back only
+  as far as its latest 32 to 64 MB of changes. Someone with write access can
+  push out old versions by changing much; the documents and files in Files
+  have a version history of their own.
 
 ### Dependency advisories (`cargo audit`)
 

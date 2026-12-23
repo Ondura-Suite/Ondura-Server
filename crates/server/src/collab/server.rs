@@ -7,86 +7,203 @@
 //! reconciles concurrent edits (see `docstore::apply_op`) and fans the resulting
 //! operations out to the other participants.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, Weak};
+use std::time::{Duration, Instant};
 
 use axum::body::Bytes;
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Query, State};
+use axum::extract::ws::{Utf8Bytes, WebSocketUpgrade};
+use axum::extract::{Extension, Query, State};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use futures::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use tokio::sync::broadcast;
 
 use crate::app::Shared;
 use crate::auth;
+use crate::http::{Line, Peer};
+use crate::netlimit::Pool;
 use crate::store::User;
+use crate::websocket::{self, Held, Next, Socket};
 
 // -------------------------------------------------------------- realtime hub
 
-#[derive(Clone)]
+/// How many people may have one document open.
+const MOST_PEOPLE: usize = 300;
+
+/// How many documents one account may have open, or the guests of one address.
+const MOST_OPEN: usize = 100;
+static OPEN: LazyLock<Arc<Pool>> = LazyLock::new(|| Pool::connections(4096, MOST_OPEN));
+
+/// Memory for the messages of a guest, on their way in and out.
+const GUESTS_ROOM: usize = 2 << 20;
+
+/// The largest message from an editor. Operations are small, a large paste
+/// fits in as well.
+const MOST_IN: usize = 1 << 20;
+
+/// What may wait for someone who doesn't fetch it (it is the same text for
+/// everyone in the document, kept once).
+const MOST_WAITING: usize = 4 << 20;
+
+/// Something everyone in a document is told, or one of them.
+#[derive(Clone, Copy)]
 enum Target {
     All,
     Others(u64),
     Only(u64),
 }
 
-#[derive(Clone)]
-struct Frame {
-    target: Target,
-    text: Arc<str>,
-}
-
+/// The people who have a document open.
 struct Room {
-    tx: broadcast::Sender<Frame>,
-    participants: Mutex<HashMap<u64, (String, String)>>, // conn_id -> (name, color)
+    doc_id: i64,
+    people: Mutex<HashMap<u64, Person>>,
+    /// Held while a change is stored and passed on: everyone gets the changes
+    /// in the order in which they were made.
+    order: Mutex<()>,
+    /// Whose change is next, see [`change`].
+    turn: Arc<tokio::sync::Mutex<()>>,
 }
 
-struct Hub {
-    rooms: Mutex<HashMap<i64, Arc<Room>>>,
+struct Person {
+    name: String,
+    color: String,
+    waiting: Arc<Waiting>,
 }
 
-static HUB: LazyLock<Hub> = LazyLock::new(|| Hub { rooms: Mutex::new(HashMap::new()) });
+/// What still has to be sent to someone.
+#[derive(Default)]
+struct Waiting {
+    /// Each with the revision it makes of the text (0: it leaves the text),
+    /// and the size of all.
+    texts: Mutex<(VecDeque<(i64, Utf8Bytes)>, usize)>,
+    more: tokio::sync::Notify,
+}
+
+static ROOMS: LazyLock<Mutex<HashMap<i64, Weak<Room>>>> = LazyLock::new(Default::default);
 static CONN_SEQ: AtomicU64 = AtomicU64::new(1);
 
-impl Hub {
-    fn room(&self, doc_id: i64) -> Arc<Room> {
-        let mut rooms = self.rooms.lock().expect("hub");
-        rooms
-            .entry(doc_id)
-            .or_insert_with(|| {
-                let (tx, _) = broadcast::channel(1024);
-                Arc::new(Room { tx, participants: Mutex::new(HashMap::new()) })
-            })
-            .clone()
-    }
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
 
-    /// Tell everyone in a document's room (if anyone is there) that something
-    /// besides the text changed, without creating a room for nobody.
-    fn notify(&self, doc_id: i64, kind: &str) {
-        let room = self.rooms.lock().expect("hub").get(&doc_id).cloned();
-        if let Some(room) = room {
-            let _ = room.tx.send(Frame { target: Target::All, text: Arc::from(json!({ "type": kind }).to_string().as_str()) });
+impl Waiting {
+    fn push(&self, rev: i64, text: &Utf8Bytes) {
+        let mut waiting = lock(&self.texts);
+        let (texts, size) = &mut *waiting;
+        if *size + text.len() > MOST_WAITING || texts.len() >= 1024 {
+            // Too far behind. With changes missing the texts would differ,
+            // so the client loads the document again.
+            texts.clear();
+            *size = 0;
+            texts.push_back((0, RESET.into()));
+        } else {
+            *size += text.len();
+            texts.push_back((rev, text.clone()));
         }
+        drop(waiting);
+        self.more.notify_one();
     }
 
-    fn drop_if_empty(&self, doc_id: i64) {
-        let mut rooms = self.rooms.lock().expect("hub");
-        if let Some(room) = rooms.get(&doc_id)
-            && room.participants.lock().expect("participants").is_empty()
-        {
-            rooms.remove(&doc_id);
+    /// The next one, as soon as there is one.
+    async fn next(&self) -> (i64, Utf8Bytes) {
+        loop {
+            {
+                let mut waiting = lock(&self.texts);
+                if let Some((rev, text)) = waiting.0.pop_front() {
+                    waiting.1 = waiting.1.saturating_sub(text.len());
+                    return (rev, text);
+                }
+            }
+            self.more.notified().await;
         }
     }
 }
 
-fn presence_frame(room: &Room) -> Frame {
-    let parts = room.participants.lock().expect("participants");
-    let users: Vec<Value> = parts.values().map(|(name, color)| json!({ "name": name, "color": color })).collect();
-    Frame { target: Target::All, text: Arc::from(json!({ "type": "presence", "users": users }).to_string().as_str()) }
+const RESET: &str = r#"{"type":"reset"}"#;
+
+impl Room {
+    /// The room of a document, also when nobody is there yet.
+    fn of(doc_id: i64) -> Arc<Room> {
+        let mut rooms = lock(&ROOMS);
+        if let Some(room) = rooms.get(&doc_id).and_then(Weak::upgrade) {
+            return room;
+        }
+        let room = Arc::new(Room { doc_id, people: Default::default(), order: Default::default(), turn: Default::default() });
+        rooms.insert(doc_id, Arc::downgrade(&room));
+        room
+    }
+
+    /// `rev`: see [`Waiting`].
+    fn tell(&self, target: Target, rev: i64, text: &Value) {
+        let text = Utf8Bytes::from(text.to_string());
+        for (conn_id, person) in lock(&self.people).iter() {
+            let meant = match target {
+                Target::All => true,
+                Target::Others(from) => from != *conn_id,
+                Target::Only(to) => to == *conn_id,
+            };
+            if meant {
+                person.waiting.push(rev, &text);
+            }
+        }
+    }
+
+    /// Tells everyone who is here.
+    fn tell_presence(&self) {
+        let users: Vec<Value> = lock(&self.people).values().map(|p| json!({ "name": p.name, "color": p.color })).collect();
+        self.tell(Target::All, 0, &json!({ "type": "presence", "users": users }));
+    }
+}
+
+impl Drop for Room {
+    fn drop(&mut self) {
+        let mut rooms = lock(&ROOMS);
+        // Unless there is a new one already.
+        if rooms.get(&self.doc_id).is_some_and(|r| r.strong_count() == 0) {
+            rooms.remove(&self.doc_id);
+        }
+    }
+}
+
+/// Tell everyone in a document's room (if anyone is there) that something
+/// besides the text changed.
+fn notify(doc_id: i64, kind: &str) {
+    let room = lock(&ROOMS).get(&doc_id).and_then(Weak::upgrade);
+    if let Some(room) = room {
+        room.tell(Target::All, 0, &json!({ "type": kind }));
+    }
+}
+
+/// Someone being in a room, until this is dropped.
+struct Here {
+    room: Arc<Room>,
+    conn_id: u64,
+    waiting: Arc<Waiting>,
+}
+
+impl Here {
+    /// `None` when the room is full.
+    fn enter(doc_id: i64, name: &str, color: &str) -> Option<Here> {
+        let here = Here { room: Room::of(doc_id), conn_id: CONN_SEQ.fetch_add(1, Ordering::Relaxed), waiting: Default::default() };
+        let mut people = lock(&here.room.people);
+        if people.len() >= MOST_PEOPLE {
+            return None;
+        }
+        people.insert(here.conn_id, Person { name: name.into(), color: color.into(), waiting: here.waiting.clone() });
+        drop(people);
+        Some(here)
+    }
+}
+
+impl Drop for Here {
+    fn drop(&mut self) {
+        let was_here = lock(&self.room.people).remove(&self.conn_id).is_some();
+        if was_here {
+            self.room.tell_presence();
+        }
+    }
 }
 
 const PALETTE: [&str; 8] = ["#3b5bdb", "#2f9e44", "#e8590c", "#9c36b5", "#1098ad", "#c2255c", "#f08c00", "#495057"];
@@ -104,7 +221,7 @@ fn collab_user(app: &Shared, headers: &HeaderMap, ip: std::net::IpAddr) -> Optio
     }
     let auth_header = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok())?;
     let (email, pass) = auth::parse_basic(auth_header)?;
-    crate::blocking(|| auth::login_client(&app.store, &email, &pass, Some(ip))).inspect_err(|e| crate::audit::app_sign_in_failed(app, "Ondura app", &email, e, ip)).ok()
+    crate::blocking(|| auth::login_client(&app.store, &email, &pass, Some(ip))).inspect_err(|e| crate::audit::app_sign_in_failed(app, "Ondura app", &email, e, ip)).inspect(|u| crate::http::signed_in(u.id)).ok()
 }
 
 // -------------------------------------------------------------- WebSocket
@@ -123,7 +240,7 @@ pub struct WsQuery {
 }
 
 /// Axum route handler for `GET /collab/ws?doc=<id>` or `?link=<token>`.
-pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, peer: Option<axum::Extension<crate::http::Peer>>, headers: HeaderMap, Query(q): Query<WsQuery>) -> Response {
+pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, Extension(peer): Extension<Peer>, Extension(line): Extension<Line>, headers: HeaderMap, Query(q): Query<WsQuery>) -> Response {
     if !app.collab_enabled() {
         return StatusCode::NOT_FOUND.into_response();
     }
@@ -134,19 +251,21 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, peer: Opt
     if !crate::http::origin_ok(&headers) {
         return (StatusCode::FORBIDDEN, "Not from this page").into_response();
     }
-    let ip = crate::http::client_ip(&app, peer.map_or(std::net::IpAddr::from([127, 0, 0, 1]), |p| p.0.0), &headers);
+    let ip = crate::http::client_ip(&app, peer.0, &headers);
     let entry = Entry { app, headers, ip, q };
     let seat = match entry.seat() {
         Ok(s) => s,
         Err(e) => return e.into_response(),
     };
-    // Bound per-message memory: operations are small; a 1 MiB cap still allows a
-    // large paste but stops a hostile client allocating huge frames.
-    ws.max_message_size(1 << 20).max_frame_size(1 << 20).on_upgrade(move |socket| handle_socket(entry, seat, socket))
+    let account = seat.account();
+    let held = Held::new(&entry.app, line, ip, peer, account).and_then(|h| h.count(&entry.app, &OPEN, ip, peer, account, MOST_OPEN));
+    let Some(held) = held else { return websocket::too_many() };
+    let Some(here) = Here::enter(seat.doc_id, &seat.name, &seat.color) else { return websocket::too_many() };
+    held.open(ws, MOST_IN, move |socket| handle_socket(entry, seat, here, socket))
 }
 
 /// How often an open document asks again whether its reader may still be there.
-const RECHECK: std::time::Duration = auth::Standing::RECHECK;
+const RECHECK: Duration = auth::Standing::RECHECK;
 
 /// Who has a document open, and what they may do there.
 struct Seat {
@@ -155,6 +274,13 @@ struct Seat {
     author_id: i64,
     name: String,
     color: String,
+}
+
+impl Seat {
+    /// `None`: a guest.
+    fn account(&self) -> Option<i64> {
+        (self.author_id != 0).then_some(self.author_id)
+    }
 }
 
 /// What a document was opened with. A document stays open for hours, so this
@@ -244,85 +370,76 @@ fn guest_color(token: &str) -> String {
     PALETTE[sum % PALETTE.len()].to_string()
 }
 
-async fn handle_socket(entry: Entry, seat: Seat, socket: WebSocket) {
-    let app = entry.app.clone();
-    let Seat { doc_id, write: mut can_write, author_id, name, color } = seat;
-    let conn_id = CONN_SEQ.fetch_add(1, Ordering::Relaxed);
-    let room = HUB.room(doc_id);
-    let mut rx = room.tx.subscribe();
+async fn handle_socket(entry: Entry, seat: Seat, here: Here, mut socket: Socket) {
+    let app = &entry.app;
+    let mut me = Me { doc_id: seat.doc_id, write: seat.write, author_id: seat.author_id, name: seat.name, color: seat.color, cursor: None, told: Instant::now() };
 
-    let (mut sender, mut receiver) = socket.split();
-
-    // Send the current document state before anything else.
-    let init = match app.store.doc(doc_id) {
-        Ok(Some(d)) => json!({ "type": "init", "rev": d.revision, "content": d.content, "write": can_write, "name": name, "color": color }),
-        _ => {
-            let _ = sender.send(Message::Text(json!({ "type": "error", "message": "document not found" }).to_string().into())).await;
-            return;
-        }
+    // Send the current document state before anything else. Changes made
+    // meanwhile wait: this one is in the room already.
+    let Ok(Some(doc)) = app.store.doc(me.doc_id) else {
+        socket.send(json!({ "type": "error", "message": "document not found" }).to_string()).await;
+        return;
     };
-    if sender.send(Message::Text(init.to_string().into())).await.is_err() {
+    let init = json!({ "type": "init", "rev": doc.revision, "content": doc.content, "write": me.write, "name": me.name, "color": me.color }).to_string();
+    let rev = doc.revision;
+    drop(doc);
+    // Counted until it has been fetched, like the answers of the web server.
+    if !socket.room().set(2 * init.len()) || !socket.send(init).await || !socket.room().set(if me.author_id == 0 { GUESTS_ROOM } else { 0 }) {
         return;
     }
+    here.room.tell_presence();
 
-    // Register and announce presence.
-    room.participants.lock().expect("participants").insert(conn_id, (name.clone(), color.clone()));
-    let _ = room.tx.send(presence_frame(&room));
-
-    // Forward room frames to this socket.
-    let forward_room = room.clone();
-    let mut forward = tokio::spawn(async move {
-        loop {
-            match rx.recv().await {
-                Ok(frame) => {
-                    let deliver = match frame.target {
-                        Target::All => true,
-                        Target::Others(src) => src != conn_id,
-                        Target::Only(c) => c == conn_id,
-                    };
-                    if deliver && sender.send(Message::Text(frame.text.as_ref().to_string().into())).await.is_err() {
-                        break;
-                    }
-                }
-                // The client fell too far behind and missed broadcasts; tell it to
-                // reload so it does not diverge, instead of dropping it.
-                Err(broadcast::error::RecvError::Lagged(_)) => {
-                    let reset = json!({ "type": "reset" }).to_string();
-                    if sender.send(Message::Text(reset.into())).await.is_err() {
-                        break;
-                    }
-                }
-                Err(broadcast::error::RecvError::Closed) => break,
-            }
-        }
-        let _ = forward_room; // keep the room alive for the task's lifetime
-    });
-
-    // Read client messages until the socket closes.
     let mut recheck = tokio::time::interval(RECHECK);
+    // Checks that take long don't follow each other without a break.
+    recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     recheck.tick().await;
     loop {
-        tokio::select! {
-            _ = recheck.tick() => match entry.seat() {
-                Ok(s) if s.doc_id == doc_id => can_write = s.write,
-                _ => break,
-            },
-            msg = receiver.next() => {
-                match msg {
-                    Some(Ok(Message::Text(t))) => handle_client_frame(&app, &room, conn_id, author_id, doc_id, can_write, &name, &color, t.as_str()),
-                    Some(Ok(Message::Close(_))) | None => break,
-                    Some(Ok(_)) => {}
-                    Some(Err(_)) => break,
+        let pause = CURSOR_PAUSE.saturating_sub(me.told.elapsed());
+        let other = async {
+            tokio::select! {
+                _ = recheck.tick() => Due::Access,
+                _ = tokio::time::sleep(pause), if me.cursor.is_some() => Due::Cursor,
+                (made, text) = here.waiting.next() => Due::News(made, text),
+            }
+        };
+        match socket.next(other).await {
+            Next::Text(text) => me.said(app, &here, &text).await,
+            Next::End => break,
+            // What the text sent at the beginning has in it already.
+            Next::Other(Due::News(made, _)) if made > 0 && made <= rev => {}
+            Next::Other(Due::News(_, text)) => {
+                if !socket.send(text).await {
+                    break;
                 }
             }
-            _ = &mut forward => break,
+            Next::Other(Due::Cursor) => {
+                if let Some(place) = me.cursor.take() {
+                    here.room.tell(Target::Others(here.conn_id), 0, &place);
+                    me.told = Instant::now();
+                }
+            }
+            Next::Other(Due::Access) => match entry.seat() {
+                Ok(s) if s.doc_id == me.doc_id => me.write = s.write,
+                _ => break,
+            },
         }
     }
+}
 
-    forward.abort();
-    room.participants.lock().expect("participants").remove(&conn_id);
-    let _ = room.tx.send(presence_frame(&room));
-    HUB.drop_if_empty(doc_id);
+/// Stores a change of a document and tells everyone who has it open.
+#[allow(clippy::too_many_arguments)]
+fn commit(store: &crate::store::Store, room: &Room, author: i64, base: i64, op: &Value, by: &str, from: Option<u64>) -> anyhow::Result<()> {
+    let _order = lock(&room.order);
+    let (rev, op) = store.apply_op(room.doc_id, author, base, op)?;
+    let news = json!({ "type": "op", "rev": rev, "op": op, "by": by });
+    let Some(from) = from else {
+        room.tell(Target::All, rev, &news);
+        return Ok(());
+    };
+    // The sender gets it back as it was stored.
+    room.tell(Target::Only(from), 0, &json!({ "type": "ack", "rev": rev, "op": op }));
+    room.tell(Target::Others(from), rev, &news);
+    Ok(())
 }
 
 /// Replace a document's text from outside the editor (a page changed in a
@@ -350,46 +467,74 @@ pub fn replace_text(store: &crate::store::Store, doc_id: i64, user_id: i64, by: 
     if suffix > 0 {
         op.push(json!(suffix));
     }
-    let (rev, transformed) = store.apply_op(doc_id, user_id, doc.revision, &Value::Array(op))?;
-    let room = HUB.rooms.lock().expect("hub").get(&doc_id).cloned();
-    if let Some(room) = room {
-        let frame = json!({ "type": "op", "rev": rev, "op": transformed, "by": by });
-        let _ = room.tx.send(Frame { target: Target::All, text: Arc::from(frame.to_string().as_str()) });
-    }
-    Ok(())
+    commit(store, &Room::of(doc_id), user_id, doc.revision, &Value::Array(op), by, None)
 }
 
-#[allow(clippy::too_many_arguments)]
-fn handle_client_frame(app: &Shared, room: &Room, conn_id: u64, author_id: i64, doc_id: i64, can_write: bool, name: &str, color: &str, text: &str) {
-    let Ok(v) = serde_json::from_str::<Value>(text) else { return };
-    match v.get("type").and_then(|t| t.as_str()) {
-        Some("op") => {
-            if !can_write {
-                let _ = room.tx.send(Frame { target: Target::Only(conn_id), text: Arc::from(json!({ "type": "error", "message": "read-only" }).to_string().as_str()) });
-                return;
-            }
-            let base = v.get("rev").and_then(|r| r.as_i64()).unwrap_or(-1);
-            let op = v.get("op").cloned().unwrap_or(Value::Null);
-            match app.store.apply_op(doc_id, author_id, base, &op) {
-                Ok((rev, transformed)) => {
-                    // Acknowledge to the sender with the committed (transformed) op.
-                    let ack = json!({ "type": "ack", "rev": rev, "op": transformed });
-                    let _ = room.tx.send(Frame { target: Target::Only(conn_id), text: Arc::from(ack.to_string().as_str()) });
-                    // Broadcast to the other participants.
-                    let frame = json!({ "type": "op", "rev": rev, "op": transformed, "by": name });
-                    let _ = room.tx.send(Frame { target: Target::Others(conn_id), text: Arc::from(frame.to_string().as_str()) });
+/// What a connection has to do besides listening.
+enum Due {
+    /// See whether they may still have the document open.
+    Access,
+    /// Tell where their cursor went.
+    Cursor,
+    /// Send what happened in the document.
+    News(i64, Utf8Bytes),
+}
+
+/// Of the places a cursor goes to within this time only the last is told.
+const CURSOR_PAUSE: Duration = Duration::from_millis(30);
+
+/// Someone who has a document open.
+struct Me {
+    doc_id: i64,
+    write: bool,
+    author_id: i64,
+    name: String,
+    color: String,
+    /// Where their cursor went, until everyone else is told.
+    cursor: Option<Value>,
+    /// When they were told last.
+    told: Instant,
+}
+
+impl Me {
+    /// A message from their editor.
+    async fn said(&mut self, app: &Shared, here: &Here, text: &str) {
+        let Ok(v) = serde_json::from_str::<Value>(text) else { return };
+        match v["type"].as_str() {
+            Some("op") => {
+                let refused = if self.write { change(app, self, here, &v).await } else { Err(anyhow::anyhow!("read-only")) };
+                if let Err(e) = refused {
+                    let rev = app.store.doc_revision(self.doc_id).ok().flatten();
+                    here.room.tell(Target::Only(here.conn_id), 0, &json!({ "type": "error", "message": e.to_string(), "rev": rev }));
+                    // Their text has the change and this one doesn't.
+                    here.room.tell(Target::Only(here.conn_id), 0, &json!({ "type": "reset" }));
                 }
-                Err(e) => {
-                    let _ = room.tx.send(Frame { target: Target::Only(conn_id), text: Arc::from(json!({ "type": "error", "message": e.to_string(), "rev": app.store.doc(doc_id).ok().flatten().map(|d| d.revision) }).to_string().as_str()) });
-                }
             }
+            // Everyone else hears of it, so it is short.
+            Some("cursor") if text.len() <= 4096 => {
+                self.cursor = Some(json!({ "type": "cursor", "by": here.conn_id, "name": self.name, "color": self.color, "pos": v["pos"], "anchor": v["anchor"] }));
+            }
+            _ => {}
         }
-        Some("cursor") => {
-            let frame = json!({ "type": "cursor", "by": conn_id, "name": name, "color": color, "pos": v.get("pos"), "anchor": v.get("anchor") });
-            let _ = room.tx.send(Frame { target: Target::Others(conn_id), text: Arc::from(frame.to_string().as_str()) });
-        }
-        _ => {}
     }
+}
+
+/// Makes a change. Of one document only one is made at a time, and after one
+/// that took long (each stores the whole text again) the next waits twice as
+/// long: whatever people do in a document, also a guest, the server gets to
+/// store other things.
+async fn change(app: &Shared, me: &Me, here: &Here, v: &Value) -> anyhow::Result<()> {
+    let turn = here.room.turn.clone().lock_owned().await;
+    let begun = Instant::now();
+    let done = crate::blocking(|| commit(&app.store, &here.room, me.author_id, v["rev"].as_i64().unwrap_or(-1), &v["op"], &me.name, Some(here.conn_id)));
+    let rest = (begun.elapsed().saturating_sub(Duration::from_millis(5)) * 2).min(Duration::from_secs(5));
+    if !rest.is_zero() {
+        tokio::spawn(async move {
+            tokio::time::sleep(rest).await;
+            drop(turn);
+        });
+    }
+    done
 }
 
 // -------------------------------------------------------------- REST API
@@ -598,7 +743,7 @@ fn add_comment(app: &Shared, user: &User, id: &str, body: &Bytes) -> ApiResult {
     let id = owned_or_shared(app, user, id)?;
     let b: Body = parse(body)?;
     let cid = app.store.add_comment(id, user.id, b.parent, b.start, b.end, &b.body).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
-    HUB.notify(id, "comments");
+    notify(id, "comments");
     let no_access = notify_mentions(app, user, id, &b.body);
     Ok(json!({ "id": cid, "noAccess": no_access }))
 }
@@ -618,7 +763,7 @@ fn resolve_comment(app: &Shared, user: &User, id: &str, cid: &str, body: &Bytes)
         return Err((StatusCode::FORBIDDEN, "You can't do that.".into()));
     }
     app.store.set_comment_resolved(cid, b.resolved).map_err(ise)?;
-    HUB.notify(id, "comments");
+    notify(id, "comments");
     Ok(json!({ "ok": true }))
 }
 
@@ -635,7 +780,7 @@ fn delete_comment(app: &Shared, user: &User, id: &str, cid: &str) -> ApiResult {
         return Err((StatusCode::FORBIDDEN, "You can't do that.".into()));
     }
     app.store.delete_comment(cid).map_err(ise)?;
-    HUB.notify(id, "comments");
+    notify(id, "comments");
     Ok(json!({ "ok": true }))
 }
 
@@ -643,7 +788,7 @@ fn delete_comment(app: &Shared, user: &User, id: &str, cid: &str) -> ApiResult {
 /// who can open the document, and those who can't.
 fn mentioned(app: &Shared, author: &User, doc_id: i64, text: &str) -> (Vec<User>, Vec<User>) {
     let (mut can, mut cannot): (Vec<User>, Vec<User>) = (Vec::new(), Vec::new());
-    for word in text.split_whitespace().filter_map(|w| w.strip_prefix('@')) {
+    for word in text.split_whitespace().filter_map(|w| w.strip_prefix('@')).take(200) {
         let addr = word.trim_end_matches(|c: char| !c.is_alphanumeric());
         if !addr.contains('@') {
             continue;
@@ -861,7 +1006,7 @@ fn history(app: &Shared, user: &User, id: &str) -> ApiResult {
 fn content_at(app: &Shared, user: &User, id: &str, rev: &str) -> ApiResult {
     let id = owned_or_shared(app, user, id)?;
     let rev: i64 = rev.parse().map_err(|_| (StatusCode::BAD_REQUEST, "bad revision".into()))?;
-    let content = app.store.doc_content_at(id, rev).map_err(ise)?;
+    let content = crate::blocking(|| app.store.doc_content_at(id, rev)).map_err(ise)?;
     Ok(json!({ "rev": rev, "content": content }))
 }
 
@@ -1023,6 +1168,118 @@ mod entry_tests {
         // Shared with her in person, she sees it again.
         share_doc(&app, &niklas, &id, &body(json!({ "email": "anna@example.com", "canWrite": false }))).unwrap();
         assert!(app.store.doc_access(anna.id, doc).unwrap().is_some_and(|a| a.read && !a.write));
+    }
+}
+
+#[cfg(test)]
+mod socket_tests {
+    use super::*;
+    use crate::app::App;
+    use crate::websocket::tests::Client;
+
+    /// A document of the test account, opened by two guests.
+    async fn two(write: bool) -> (Shared, i64, String, Arc<Pool>, Client, Client) {
+        let (app, user) = App::test();
+        // The rooms are the same for all tests, the documents aren't.
+        static NEXT: AtomicU64 = AtomicU64::new(1000);
+        let doc = NEXT.fetch_add(1, Ordering::Relaxed) as i64;
+        app.store.db().execute("INSERT INTO collab_docs (id, owner_id, name, created, updated) VALUES (?1, ?2, 'Plan', 0, 0)", [doc, user.id]).unwrap();
+        app.store.apply_op(doc, user.id, 0, &json!(["Hallo"])).unwrap();
+        let link = format!("/collab/ws?link={}", app.store.create_link(doc, write, None).unwrap());
+        let pool = Pool::connections(1000, 1000);
+        let mut a = Client::open(&app, &pool, &link, "").await.ok().unwrap();
+        let init = a.next("init").await.unwrap();
+        assert_eq!((&init["content"], &init["rev"], &init["write"]), (&json!("Hallo"), &json!(1), &json!(write)));
+        let mut b = Client::open(&app, &pool, &link, "").await.ok().unwrap();
+        b.next("init").await.unwrap();
+        assert_eq!(b.next("presence").await.unwrap()["users"].as_array().unwrap().len(), 2);
+        (app, doc, link, pool, a, b)
+    }
+
+    #[tokio::test]
+    async fn changes_reach_everyone_in_order() {
+        let (app, doc, link, pool, mut a, mut b) = two(true).await;
+        a.say(json!({ "type": "op", "rev": 1, "op": [5, " Welt"] })).await;
+        assert_eq!(a.next("ack").await.unwrap()["rev"], 2);
+        assert_eq!(b.next("op").await.unwrap()["op"], json!([5, " Welt"]));
+        // Behind by one: fitted in.
+        b.say(json!({ "type": "op", "rev": 1, "op": ["O, ", 5] })).await;
+        assert_eq!(b.next("ack").await.unwrap()["op"], json!(["O, ", 10]));
+        assert_eq!(a.next("op").await.unwrap()["rev"], 3);
+        // From outside the editor, to both.
+        replace_text(&app.store, doc, 0, "Mail", "O, Hallo Welt!").unwrap();
+        assert_eq!((a.next("op").await.unwrap()["rev"].clone(), b.next("op").await.unwrap()["rev"].clone()), (json!(4), json!(4)));
+        // What can't be done is said, and the text comes again.
+        a.say(json!({ "type": "op", "rev": 4, "op": [99] })).await;
+        assert_eq!(a.next("error").await.unwrap()["rev"], 4);
+        assert!(a.next("reset").await.is_some());
+        // Who comes later gets the text with all that, and nothing twice.
+        let mut c = Client::open(&app, &pool, &link, "").await.ok().unwrap();
+        assert_eq!(c.next("init").await.unwrap()["content"], "O, Hallo Welt!");
+        a.say(json!({ "type": "op", "rev": 4, "op": [14, "!"] })).await;
+        assert_eq!(c.next("op").await.unwrap()["rev"], 5);
+        // Everyone gone: so are the room and what was counted.
+        drop((a, b, c));
+        while pool.used() > 0 || lock(&ROOMS).contains_key(&doc) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(app.web_room().used(), 0);
+    }
+
+    #[tokio::test]
+    async fn a_guest_who_may_only_read_changes_nothing() {
+        let (app, doc, _, _, mut a, mut b) = two(false).await;
+        a.say(json!({ "type": "op", "rev": 1, "op": [5, "!"] })).await;
+        assert_eq!(a.next("error").await.unwrap()["message"], "read-only");
+        assert_eq!(app.store.doc(doc).unwrap().unwrap().content, "Hallo");
+        // A cursor is short, and isn't told each time it moves; but where it
+        // stays is.
+        for n in 0..200 {
+            a.say(json!({ "type": "cursor", "pos": n, "anchor": n })).await;
+        }
+        a.say(json!({ "type": "cursor", "pos": "x".repeat(10_000) })).await;
+        let begun = Instant::now();
+        let mut seen = Vec::new();
+        while seen.last() != Some(&json!(199)) {
+            seen.push(b.next("cursor").await.unwrap()["pos"].clone());
+        }
+        assert!(seen.len() as u128 <= begun.elapsed().as_millis() / 30 + 3, "{seen:?}");
+    }
+
+    #[tokio::test]
+    async fn guests_give_way_and_count() {
+        let (app, _, link, pool, mut a, _b) = two(true).await;
+        // Two of them, each with its messages.
+        assert_eq!((app.web_room().used(), pool.used()), (2 * GUESTS_ROOM, 2));
+        // Their connection is given to someone else.
+        let few = Pool::connections(1, 1);
+        let mut c = Client::open(&app, &few, &link, "").await.ok().unwrap();
+        assert!(c.next("init").await.is_some());
+        let _next = few.admit("203.0.113.1".parse().unwrap()).unwrap();
+        assert!(c.next("never").await.is_none());
+        a.say(json!({ "type": "op", "rev": 1, "op": [5, "!"] })).await;
+        assert!(a.next("ack").await.is_some());
+    }
+
+    #[tokio::test]
+    async fn who_fetches_nothing_starts_again() {
+        let waiting = Waiting::default();
+        let text = |n: usize| Utf8Bytes::from("x".repeat(n));
+        (1..=3).for_each(|n| waiting.push(n, &text(10)));
+        assert_eq!((waiting.next().await.0, waiting.next().await.0), (1, 2));
+        // Too much to keep: only that, then what follows.
+        (4..=9).for_each(|n| waiting.push(n, &text(1 << 20)));
+        waiting.push(10, &text(5));
+        let mut left = Vec::new();
+        while !lock(&waiting.texts).0.is_empty() {
+            let (rev, text) = waiting.next().await;
+            left.push((rev, text.len()));
+        }
+        assert_eq!(left, [(0, RESET.len()), (8, 1 << 20), (9, 1 << 20), (10, 5)]);
+        assert_eq!(lock(&waiting.texts).1, 0);
+        // Many small ones as well.
+        (0..5000).for_each(|n| waiting.push(n, &text(1)));
+        assert!(lock(&waiting.texts).0.len() <= 1024);
     }
 }
 

@@ -73,9 +73,9 @@ its drive. The endpoints here operate on an existing document by id.
 | `POST /docs/{id}/link/update` | Owner only. Change a link's permission. Body `{ "token": "…", "canWrite": false }`. |
 | `POST /docs/{id}/link/revoke` | Owner only. Body `{ "token": "…" }`. |
 | `GET /link/{token}` | **Public, no auth.** Resolve a share link to `{ "docId": N, "title": "…", "canWrite": … }`. |
-| `GET /docs/{id}/ops?since=R` | Operations committed after revision `R` (for reconnect/catch-up). |
+| `GET /docs/{id}/ops?since=R` | Operations committed after revision `R` (for reconnect/catch-up), oldest first and at most 1,000 at a time: ask again with the last revision until none come. |
 | `GET /docs/{id}/history` | Revision log: each entry has `rev`, editor `email`/`name`, `ts`, and `added`/`removed` unit counts. |
-| `GET /docs/{id}/at/{rev}` | The document content as it stood at revision `rev` (replayed from the log). |
+| `GET /docs/{id}/at/{rev}` | The document content as it stood at revision `rev` (replayed from the log), as long as it is [kept](#limits). |
 | `GET /docs/{id}/comments` | All comments, oldest first: `id`, `parentId` (replies), `author`, `email`, `start`/`end` (anchored range), `quote`, `body`, `created`, `resolved`. |
 | `POST /docs/{id}/comments` | Add a comment or reply. Body `{ "body": "…", "start": N, "end": M, "parent": null }`. Returns `{ "id": N, "noAccess": ["…"] }`. Needs read access. |
 | `POST /docs/{id}/comments/{cid}/resolve` | Body `{ "resolved": true }`. The comment's author or anyone who can edit. |
@@ -129,7 +129,11 @@ deletes 3. Positions are UTF-16 code units, matching JavaScript string offsets.
 - `{"type":"comments"}` — the comments changed (added, resolved or deleted);
   fetch them again.
 - `{"type":"error","message":"…","rev":R}` — a rejected operation; `rev` is the
-  current server revision so the client can resynchronise.
+  current server revision. A `reset` follows, since the client's text has a
+  change in it that the document doesn't have.
+- `{"type":"reset"}` — the client's text can no longer be brought up to date
+  message by message: it fell too far behind, or a change of its own was
+  rejected. Load the document again (connect anew) before editing further.
 
 **Client → server**
 
@@ -139,6 +143,30 @@ deletes 3. Positions are UTF-16 code units, matching JavaScript string offsets.
 - `{"type":"cursor","pos":N,"anchor":M}` — report your caret (broadcast to
   others). The webmail shows each remote caret as a coloured marker with the
   participant's name.
+
+### Limits
+
+A guest with a link that allows editing can do all of this too, so a document
+takes only so much of the server:
+
+- A message may have 1 MiB, a document 2,000,000 units and 5,000 comments. An
+  operation has at most 10,000 parts and is made against one of the last 500
+  revisions; otherwise it is rejected.
+- Changes of one document are made one after the other. After one that took
+  long (each stores the whole text) the next waits for twice that time.
+- 300 people can be in a document at once, and an account can have 100 open
+  (guests: 100 from one address). Beyond that the connection is answered
+  `503`; try again after the time in `Retry-After`.
+- What waits for a client that doesn't fetch it is dropped beyond 4 MB or 1,024
+  messages, and a `reset` takes its place.
+- Of a caret's places only the last within 30 ms is passed on, and none longer
+  than 4,096 characters. A comment can mention 200 people.
+- The server sends a ping every minute (browsers answer it by themselves) and
+  closes the connection when a message isn't fetched within a minute, large
+  ones within a little more.
+- The log of changes keeps at least the last 32 MB of a document. Whatever is
+  older is cut off when twice that has come together, with the versions only
+  it could show; the history then begins later.
 
 ### Client algorithm
 

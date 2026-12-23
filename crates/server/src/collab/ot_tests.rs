@@ -1,6 +1,6 @@
 //! Tests for the OT engine, including a randomised convergence property.
 
-use super::ot::{from_u16, to_u16, TextOp};
+use super::ot::{from_u16, to_u16, Parts, TextOp};
 use serde_json::json;
 
 fn op(base: &str, json: serde_json::Value) -> TextOp {
@@ -228,4 +228,39 @@ fn transform_index_follows_edits() {
     assert_eq!(o.transform_index(6, false), 5);
     // The end of the text moves with everything before it.
     assert_eq!(o.transform_index(11, false), 14);
+}
+
+/// Going through a log in parts gives the same as applying each to the whole.
+#[test]
+fn a_log_in_parts_gives_the_same_text() {
+    let mut rng = Rng(0x5EED_1234_5678_9AB0);
+    let mut below = |n: usize| rng.below(n.max(1));
+    for (rounds, large) in [(3000, 40), (300, 30_000)] {
+        let mut whole: Vec<u16> = Vec::new();
+        let mut parts = Parts::new(&whole);
+        for round in 0..rounds {
+            let mut o = TextOp::new();
+            let mut left = whole.len();
+            for _ in 0..1 + below(4) {
+                let n = if below(3) == 0 { left } else { below(left + 1) };
+                o.retain(n as u32);
+                left -= n;
+                if below(2) == 0 {
+                    o.insert(&vec![round as u16; below(large)]);
+                }
+                let n = below(left + 1).min(below(large));
+                o.delete(n as u32);
+                left -= n;
+            }
+            o.retain(left as u32);
+            whole = o.apply(&whole).unwrap();
+            parts.apply(&o).unwrap();
+        }
+        assert!(whole.len() > large, "{}", whole.len());
+        assert!(parts.into_text() == whole);
+    }
+    // One that is for another text changes nothing.
+    let mut parts = Parts::new(&to_u16("abc"));
+    assert!(parts.apply(&op("abcd", json!([4, "x"]))).is_err());
+    assert_eq!(from_u16(&parts.into_text()), "abc");
 }
