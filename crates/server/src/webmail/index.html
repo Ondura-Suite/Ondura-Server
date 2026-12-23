@@ -10953,6 +10953,7 @@ async function openPlainText(it) {
   const url = "/mail/api/cloud/download/" + it.id;
   let text = "";
   try { const r = await fetch(url, { credentials: "same-origin" }); if (!r.ok) throw new Error(); text = await r.text(); } catch (e) { toast(t("txeSaveFailed")); return; }
+  if ($("#viewer")) return; // the second click of a double click
   const md = /\.(md|markdown)$/i.test(it.name) || (it.contentType || "").startsWith("text/markdown");
   const ov = document.createElement("div");
   ov.id = "viewer"; ov.className = "txe";
