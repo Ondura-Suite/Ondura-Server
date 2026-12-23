@@ -169,9 +169,11 @@ pub fn parse_eas_blob(b64: &str) -> Option<TzRule> {
         let month = u16_at(o + 2);
         (month != 0).then(|| Transition { month, weekday: u16_at(o + 4), week: u16_at(o + 6), hour: u16_at(o + 8), minute: u16_at(o + 10) })
     };
-    let bias = i32_at(0);
-    let std_bias = i32_at(84);
-    let dst_bias = i32_at(168);
+    let (bias, std_bias, dst_bias) = (i32_at(0), i32_at(84), i32_at(168));
+    // No clock is more than a day away from UTC.
+    if [bias, std_bias, dst_bias].iter().any(|b| b.unsigned_abs() > 24 * 60) {
+        return None;
+    }
     let to_std = st(68);
     let to_dst = st(152);
     let std_offset = -(bias + std_bias);
@@ -367,6 +369,12 @@ mod tests {
         let tokyo = parse_eas_blob(&eas_blob(chrono_tz::Asia::Tokyo)).unwrap();
         assert_eq!(tokyo.std_offset, 540);
         assert!(tokyo.to_dst.is_none());
+        // Whatever numbers a client sends for the offsets.
+        for (at, n) in [(0, i32::MIN), (0, i32::MAX), (84, i32::MIN), (168, i32::MAX), (0, 24 * 60 + 1)] {
+            let mut b = B64.decode(&blob).unwrap();
+            b[at..at + 4].copy_from_slice(&n.to_le_bytes());
+            assert!(parse_eas_blob(&B64.encode(b)).is_none(), "{n} at {at}");
+        }
     }
 
     #[test]

@@ -258,9 +258,9 @@ pub fn check_client_data(json: &[u8], kind: &str, rp_id: &str) -> Result<String>
 /// a domain it belongs to), or plain http on localhost (for testing).
 pub fn origin_matches(origin: &str, rp_id: &str) -> bool {
     let host_ok = |rest: &str| {
-        let host = rest.split(':').next().unwrap_or("").to_ascii_lowercase();
-        let rp = rp_id.to_ascii_lowercase();
-        (host == rp || host.ends_with(&format!(".{rp}"))) && rest.split(':').nth(1).is_none_or(|p| p.parse::<u16>().is_ok()) && !rest.contains('/')
+        let (host, port) = rest.split_once(':').unwrap_or((rest, "443"));
+        let (host, rp) = (host.to_ascii_lowercase(), rp_id.to_ascii_lowercase());
+        (host == rp || host.ends_with(&format!(".{rp}"))) && host.bytes().all(|b| b.is_ascii_alphanumeric() || b"-._".contains(&b)) && port.parse::<u16>().is_ok()
     };
     if let Some(rest) = origin.strip_prefix("https://") {
         return host_ok(rest);
@@ -513,6 +513,10 @@ mod tests {
         assert!(!origin_matches("https://evil.example.com", "mail.example.com"));
         assert!(!origin_matches("https://mail.example.com.evil.net", "mail.example.com"));
         assert!(!origin_matches("https://mail.example.com:x", "mail.example.com"));
+        assert!(!origin_matches("https://mail.example.com:1:2", "mail.example.com"));
+        for other in ["evil.net/", "evil.net#", "evil.net?", "evil.net\\", "a@evil.net ", "evil.net\0"] {
+            assert!(!origin_matches(&format!("https://{other}.mail.example.com"), "mail.example.com"), "{other:?}");
+        }
         assert_eq!(rp_id_from_host("Mail.Example.com:443").as_deref(), Some("mail.example.com"));
         assert_eq!(rp_id_from_host("127.0.0.1:8099"), None);
         assert_eq!(rp_id_from_host("[::1]:80"), None);

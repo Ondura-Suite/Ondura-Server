@@ -345,19 +345,13 @@ pub fn escape(v: &str) -> String {
 }
 
 fn item(s: &str) -> Result<Vec<u8>> {
-    let (lhs, op, value) = if let Some((l, v)) = s.split_once(":=") {
-        (l, ":=", v)
-    } else if let Some((l, v)) = s.split_once(">=") {
-        (l, ">=", v)
-    } else if let Some((l, v)) = s.split_once("<=") {
-        (l, "<=", v)
-    } else if let Some((l, v)) = s.split_once("~=") {
-        (l, "~=", v)
-    } else if let Some((l, v)) = s.split_once('=') {
-        (l, "=", v)
-    } else {
-        bail!("no comparison in ({s})");
-    };
+    // The first `=` ends the attribute's name, and what stands before it says
+    // how to compare. In the value the same signs are text: `(cn=a<=b)`.
+    let Some((name, value)) = s.split_once('=') else { bail!("no comparison in ({s})") };
+    let (lhs, op) = [(":", ":="), (">", ">="), ("<", "<="), ("~", "~=")]
+        .into_iter()
+        .find_map(|(sign, op)| name.strip_suffix(sign).map(|l| (l, op)))
+        .unwrap_or((name, "="));
     let attr = lhs.trim();
     match op {
         ":=" => {
@@ -441,5 +435,12 @@ mod tests {
         assert!(parse_filter("(&(a=b)").is_err());
         assert!(parse_filter(&format!("{}(a=b){}", "(!".repeat(100_000), ")".repeat(100_000))).is_err());
         assert_eq!(escape("a*(b)"), "a\\2a\\28b\\29");
+        // Signs of a comparison in a value are part of it.
+        for v in ["a<=b", "a>=b", "a~=b", "a:=b", "a=b", "=", "<="] {
+            assert_eq!(parse_filter(&format!("(cn={v})")).unwrap(), asn1::tlv(0xa3, &[asn1::octets(b"cn"), asn1::octets(v.as_bytes())].concat()));
+        }
+        assert_eq!(hex(&parse_filter("(age>=5)").unwrap()), "a5080403616765040135");
+        assert_eq!(hex(&parse_filter("(age<=5)").unwrap()), "a6080403616765040135");
+        assert_eq!(hex(&parse_filter("(cn~=b)").unwrap()), "a8070402636e040162");
     }
 }

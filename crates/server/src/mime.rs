@@ -681,13 +681,18 @@ pub fn strip_bcc(raw: &[u8]) -> Vec<u8> {
     without_fields(raw, |name, _| name.eq_ignore_ascii_case("bcc") || name.eq_ignore_ascii_case("resent-bcc")).into_owned()
 }
 
-/// Offset just past the blank line ending the header (or the end).
+/// Offset just past the first empty line, which ends the header (or the end).
+/// Mail that was imported may mix both kinds of line ends, and what one
+/// program takes for the text must not be the header for another.
 pub fn find_header_end(raw: &[u8]) -> usize {
-    raw.windows(4)
-        .position(|w| w == b"\r\n\r\n")
-        .map(|p| p + 4)
-        .or_else(|| raw.windows(2).position(|w| w == b"\n\n").map(|p| p + 2))
-        .unwrap_or(raw.len())
+    let mut end = 0;
+    for line in raw.split_inclusive(|b| *b == b'\n') {
+        end += line.len();
+        if line == b"\r\n" || line == b"\n" {
+            break;
+        }
+    }
+    end
 }
 
 /// Whether the header section contains `name`.
@@ -1036,6 +1041,11 @@ mod tests {
         let raw = b"To: a@b.c\r\nBcc : secret@x\r\n\tsecret@y\r\nSubject: caf\xe9 \xc3\xa4\r\nRESENT-BCC:secret@z\r\n\r\nBcc: text\r\n";
         assert_eq!(strip_bcc(raw), b"To: a@b.c\r\nSubject: caf\xe9 \xc3\xa4\r\n\r\nBcc: text\r\n");
         assert_eq!(strip_bcc("\u{e4}cc: a\r\n\r\n".as_bytes()), "\u{e4}cc: a\r\n\r\n".as_bytes());
+        // The first empty line ends the header, however its lines end.
+        for (raw, end) in [("A: b\r\n\r\nx\r\n\r\n", 8), ("A: b\n\nx\r\n\r\n", 6), ("A: b\n\r\nx\n\n", 7), ("A: b\r\n\nx\n\n", 7), ("\r\nx\r\n\r\n", 2), ("\nx", 1), ("A: b\r\n", 6), ("A: b", 4), ("", 0)] {
+            assert_eq!(find_header_end(raw.as_bytes()), end, "{raw:?}");
+        }
+        assert_eq!(strip_bcc(b"To: a\nBcc: b\r\n\r\nBcc: text\n\r\n\r\n"), b"To: a\n\r\nBcc: text\n\r\n\r\n");
     }
 
     #[test]
