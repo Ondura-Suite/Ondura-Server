@@ -1,6 +1,7 @@
 //! Folder and item operations.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::fmt::Write as _;
 
 use base64::Engine;
@@ -8,12 +9,13 @@ use base64::engine::general_purpose::STANDARD as B64;
 
 use super::read::{self, parse_time};
 use super::write::{event_xml, folder_xml, item_xml, utc};
-use super::{Ctx, EwsError, EwsResult, ItemRef, Shape, class_element, folder_in, item_id_xml, item_ref, load_item, message, resolve_folder, wrap};
+use super::{Ctx, EwsError, EwsResult, ItemRef, MESSAGE_FLAGS, Shape, class_element, each, folder_in, item_id_xml, item_ref, load_item, message, property_tag, resolve_folder, wrap};
 use crate::calendar;
+use crate::ical::MAX_CHANGES;
 use crate::mime;
 use crate::model::{Event, FolderClass, ItemKind, Person, Response, flags};
 use crate::smtp::submit;
-use crate::store::{Change, Folder, Item, NewMail, now};
+use crate::store::{ChangeKind, Folder, Interest, Item, NewMail, SyncPoint, now};
 use crate::xml::Node;
 
 const WRITER: &str = "ews";
@@ -30,48 +32,27 @@ fn visible(f: &Folder) -> bool {
     f.class != FolderClass::Root
 }
 
-fn subfolders(ctx: &Ctx, parent: &Folder, deep: bool) -> EwsResult<Vec<Folder>> {
-    let all = ctx.app.store.folders(parent.user_id)?;
-    let mut out = Vec::new();
-    let mut queue = vec![parent.id];
-    while let Some(p) = queue.pop() {
-        let mut children: Vec<Folder> = all.iter().filter(|f| f.parent_id == Some(p)).cloned().collect();
-        children.sort_by_key(|f| f.id);
-        for c in children {
-            if deep {
-                queue.push(c.id);
-            }
-            out.push(c);
-        }
-    }
-    out.sort_by_key(|f| f.id);
-    Ok(out)
-}
-
 // ------------------------------------------------------------------ folders
 
 pub fn get_folder(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let shape = Shape::parse(op.child("FolderShape"));
-    let mut out = String::new();
-    for r in folder_refs(op.child("FolderIds")) {
-        let res = resolve_folder(ctx, r).map(|f| format!("<m:Folders>{}</m:Folders>", folder_xml(ctx, &f, &shape)));
-        out.push_str(&message("GetFolder", res));
-    }
+    let out = each(ctx, "GetFolder", folder_refs(op.child("FolderIds")), |r| {
+        let f = resolve_folder(ctx, r)?;
+        Ok(format!("<m:Folders>{}</m:Folders>", folder_xml(ctx, &f, &shape)?))
+    });
     Ok(wrap("GetFolder", &out))
 }
 
 pub fn find_folder(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let shape = Shape::parse(op.child("FolderShape"));
     let deep = op.attr("Traversal").is_some_and(|t| t == "Deep");
-    let mut out = String::new();
-    for r in folder_refs(op.child("ParentFolderIds")) {
-        let res = resolve_folder(ctx, r).and_then(|parent| {
-            let list: Vec<Folder> = subfolders(ctx, &parent, deep)?.into_iter().filter(visible).collect();
-            let inner: String = list.iter().map(|f| folder_xml(ctx, f, &shape)).collect();
-            Ok(format!(r#"<m:RootFolder TotalItemsInView="{}" IncludesLastItemInRange="true"><t:Folders>{inner}</t:Folders></m:RootFolder>"#, list.len()))
-        });
-        out.push_str(&message("FindFolder", res));
-    }
+    let out = each(ctx, "FindFolder", folder_refs(op.child("ParentFolderIds")), |r| {
+        let parent = resolve_folder(ctx, r)?;
+        let tree = ctx.tree(parent.user_id)?;
+        let list: Vec<&Folder> = tree.below(parent.id, deep).into_iter().filter(|f| visible(f)).collect();
+        let inner = list.iter().map(|f| folder_xml(ctx, f, &shape)).collect::<EwsResult<String>>()?;
+        Ok(format!(r#"<m:RootFolder TotalItemsInView="{}" IncludesLastItemInRange="true"><t:Folders>{inner}</t:Folders></m:RootFolder>"#, list.len()))
+    });
     Ok(wrap("FindFolder", &out))
 }
 
@@ -90,85 +71,64 @@ fn refused(e: anyhow::Error, code: &'static str) -> EwsError {
 
 pub fn create_folder(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let parent = folder_in(ctx, op.child("ParentFolderId")).unwrap_or_else(|| Err(EwsError::folder_not_found()));
-    let mut out = String::new();
-    for f in op.child("Folders").map(|f| f.children.as_slice()).unwrap_or_default() {
-        let res = parent.as_ref().map_err(|e| EwsError::new(e.code, e.message.clone())).and_then(|p| {
-            let class = match f.name.as_str() {
-                "CalendarFolder" => FolderClass::Calendar,
-                "ContactsFolder" => FolderClass::Contacts,
-                "TasksFolder" => FolderClass::Tasks,
-                _ => f.text_of("FolderClass").map(FolderClass::from_ipf).unwrap_or(FolderClass::Mail),
-            };
-            let name = f.text_of("DisplayName").unwrap_or_default();
-            let created = ctx.app.store.create_folder(p.user_id, Some(p.id), name, class, WRITER).map_err(|e| refused(e, "ErrorInvalidOperation"))?;
-            Ok(format!("<m:Folders><t:{0}>{1}</t:{0}></m:Folders>", class_element(created.class), super::folder_id(&created)))
-        });
-        out.push_str(&message("CreateFolder", res));
-    }
+    let out = each(ctx, "CreateFolder", op.child("Folders").map(|f| f.children.as_slice()).unwrap_or_default(), |f| {
+        let p = parent.as_ref().map_err(EwsError::clone)?;
+        let class = match f.name.as_str() {
+            "CalendarFolder" => FolderClass::Calendar,
+            "ContactsFolder" => FolderClass::Contacts,
+            "TasksFolder" => FolderClass::Tasks,
+            _ => f.text_of("FolderClass").map(FolderClass::from_ipf).unwrap_or(FolderClass::Mail),
+        };
+        let name = f.text_of("DisplayName").unwrap_or_default();
+        let created = ctx.app.store.create_folder(p.user_id, Some(p.id), name, class, WRITER).map_err(|e| refused(e, "ErrorInvalidOperation"))?;
+        Ok(format!("<m:Folders><t:{0}>{1}</t:{0}></m:Folders>", class_element(created.class), super::folder_id(&created)))
+    });
     Ok(wrap("CreateFolder", &out))
 }
 
 pub fn delete_folder(ctx: &Ctx, op: &Node) -> EwsResult<String> {
-    let mut out = String::new();
-    for r in folder_refs(op.child("FolderIds")) {
-        let res = resolve_folder(ctx, r).and_then(|f| {
-            if f.role.is_some() {
-                return Err(EwsError::new("ErrorDeleteDistinguishedFolder", "Distinguished folders cannot be deleted."));
-            }
-            ctx.app.store.delete_folder(f.id, WRITER)?;
-            Ok(String::new())
-        });
-        out.push_str(&message("DeleteFolder", res));
-    }
+    let out = each(ctx, "DeleteFolder", folder_refs(op.child("FolderIds")), |r| {
+        let f = resolve_folder(ctx, r)?;
+        if f.role.is_some() {
+            return Err(EwsError::new("ErrorDeleteDistinguishedFolder", "Distinguished folders cannot be deleted."));
+        }
+        ctx.app.store.delete_folder(f.id, WRITER)?;
+        Ok(String::new())
+    });
     Ok(wrap("DeleteFolder", &out))
 }
 
 pub fn update_folder(ctx: &Ctx, op: &Node) -> EwsResult<String> {
-    let mut out = String::new();
-    for change in op.child("FolderChanges").map(|c| c.children.as_slice()).unwrap_or_default() {
-        let target = change.children.iter().find(|c| c.name == "FolderId" || c.name == "DistinguishedFolderId");
-        let res = target.ok_or_else(EwsError::folder_not_found).and_then(|t| resolve_folder(ctx, t)).and_then(|f| {
-            let mut name = None;
-            if let Some(updates) = change.child("Updates") {
-                let mut names = Vec::new();
-                updates.find_all("DisplayName", &mut names);
-                name = names.first().map(|n| n.text.trim().to_string());
-            }
-            let f = ctx.app.store.update_folder(f.id, name.as_deref(), None).map_err(|e| refused(e, "ErrorInvalidOperation"))?;
-            Ok(format!("<m:Folders><t:{0}>{1}</t:{0}></m:Folders>", class_element(f.class), super::folder_id(&f)))
-        });
-        out.push_str(&message("UpdateFolder", res));
-    }
+    let out = each(ctx, "UpdateFolder", op.child("FolderChanges").map(|c| c.children.as_slice()).unwrap_or_default(), |change| {
+        let target = change.children.iter().find(|c| c.name == "FolderId" || c.name == "DistinguishedFolderId").ok_or_else(EwsError::folder_not_found)?;
+        let f = resolve_folder(ctx, target)?;
+        let name = change.child("Updates").and_then(|u| u.find("DisplayName")).map(|n| n.text.trim().to_string());
+        let f = ctx.app.store.update_folder(f.id, name.as_deref(), None).map_err(|e| refused(e, "ErrorInvalidOperation"))?;
+        Ok(format!("<m:Folders><t:{0}>{1}</t:{0}></m:Folders>", class_element(f.class), super::folder_id(&f)))
+    });
     Ok(wrap("UpdateFolder", &out))
 }
 
 pub fn move_folder(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let target = folder_in(ctx, op.child("ToFolderId")).unwrap_or_else(|| Err(EwsError::folder_not_found()));
-    let mut out = String::new();
-    for r in folder_refs(op.child("FolderIds")) {
-        let res = target.as_ref().map_err(|e| EwsError::new(e.code, e.message.clone())).and_then(|to| {
-            let f = resolve_folder(ctx, r)?;
-            if f.user_id != to.user_id {
-                return Err(EwsError::new("ErrorMoveCopyFailed", "Folders cannot be moved between mailboxes."));
-            }
-            let f = ctx.app.store.update_folder(f.id, None, Some(to.id)).map_err(|e| refused(e, "ErrorMoveCopyFailed"))?;
-            Ok(format!("<m:Folders><t:{0}>{1}</t:{0}></m:Folders>", class_element(f.class), super::folder_id(&f)))
-        });
-        out.push_str(&message("MoveFolder", res));
-    }
+    let out = each(ctx, "MoveFolder", folder_refs(op.child("FolderIds")), |r| {
+        let to = target.as_ref().map_err(EwsError::clone)?;
+        let f = resolve_folder(ctx, r)?;
+        if f.user_id != to.user_id {
+            return Err(EwsError::new("ErrorMoveCopyFailed", "Folders cannot be moved between mailboxes."));
+        }
+        let f = ctx.app.store.update_folder(f.id, None, Some(to.id)).map_err(|e| refused(e, "ErrorMoveCopyFailed"))?;
+        Ok(format!("<m:Folders><t:{0}>{1}</t:{0}></m:Folders>", class_element(f.class), super::folder_id(&f)))
+    });
     Ok(wrap("MoveFolder", &out))
 }
 
 pub fn empty_folder(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let sub = op.attr("DeleteSubFolders").is_some_and(|v| v == "true");
-    let mut out = String::new();
-    for r in folder_refs(op.child("FolderIds")) {
-        let res = resolve_folder(ctx, r).and_then(|f| {
-            ctx.app.store.empty_folder(f.id, sub, WRITER)?;
-            Ok(String::new())
-        });
-        out.push_str(&message("EmptyFolder", res));
-    }
+    let out = each(ctx, "EmptyFolder", folder_refs(op.child("FolderIds")), |r| {
+        ctx.app.store.empty_folder(resolve_folder(ctx, r)?.id, sub, WRITER)?;
+        Ok(String::new())
+    });
     Ok(wrap("EmptyFolder", &out))
 }
 
@@ -179,16 +139,15 @@ pub fn sync_folder_hierarchy(ctx: &Ctx, op: &Node) -> EwsResult<String> {
         None => ctx.user.id,
     };
     let since = match op.text_of("SyncState").filter(|s| !s.is_empty()) {
-        Some(s) => s.strip_prefix('H').and_then(|m| m.parse().ok()).ok_or_else(|| EwsError::new("ErrorInvalidSyncStateData", "Synchronization state data is corrupt or otherwise invalid."))?,
+        Some(s) => s.strip_prefix('H').and_then(|m| m.parse().ok()).ok_or_else(broken_state)?,
         None => 0,
     };
     let ch = ctx.app.store.hierarchy_changes(owner, since)?;
     let mut changes = String::new();
-    for f in ch.added.iter().filter(|f| visible(f)) {
-        let _ = write!(changes, "<t:Create>{}</t:Create>", folder_xml(ctx, f, &shape));
-    }
-    for f in ch.updated.iter().filter(|f| visible(f)) {
-        let _ = write!(changes, "<t:Update>{}</t:Update>", folder_xml(ctx, f, &shape));
+    for (tag, list) in [("Create", &ch.added), ("Update", &ch.updated)] {
+        for f in list.iter().filter(|f| visible(f)) {
+            let _ = write!(changes, "<t:{tag}>{}</t:{tag}>", folder_xml(ctx, f, &shape)?);
+        }
     }
     for f in ch.deleted.iter().filter(|f| visible(f)) {
         let _ = write!(changes, r#"<t:Delete><t:FolderId Id="F.{}"/></t:Delete>"#, f.id);
@@ -197,62 +156,109 @@ pub fn sync_folder_hierarchy(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     Ok(wrap("SyncFolderHierarchy", &message("SyncFolderHierarchy", Ok(inner))))
 }
 
+fn broken_state() -> EwsError {
+    EwsError::new("ErrorInvalidSyncStateData", "Synchronization state data is corrupt or otherwise invalid.")
+}
+
+/// How far a client is according to the state it was given:
+/// `S<folder>:<changed>:<added>` (see [`SyncPoint`]), or from an earlier
+/// version `S<folder>:<both>`.
+fn sync_state(state: &str, folder: i64) -> Option<SyncPoint> {
+    let numbers = state.strip_prefix('S')?.split(':').map(|n| n.parse::<i64>().ok().filter(|n| *n >= 0)).collect::<Option<Vec<i64>>>()?;
+    match numbers[..] {
+        [of, both] if of == folder => Some(SyncPoint::at(both)),
+        [of, changed, added] if of == folder => Some(SyncPoint { changed, added }),
+        _ => None,
+    }
+}
+
 pub fn sync_folder_items(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let shape = Shape::parse(op.child("ItemShape"));
     let res = (|| {
         let folder = folder_in(ctx, op.child("SyncFolderId")).unwrap_or_else(|| Err(EwsError::folder_not_found()))?;
         let max: usize = op.text_of("MaxChangesReturned").and_then(|m| m.parse().ok()).unwrap_or(512).clamp(1, 512);
-        let base: i64 = match op.text_of("SyncState").filter(|s| !s.is_empty()) {
-            Some(s) => s
-                .strip_prefix('S')
-                .and_then(|x| x.split_once(':'))
-                .filter(|(f, _)| f.parse::<i64>().ok() == Some(folder.id))
-                .and_then(|(_, m)| m.parse().ok())
-                .ok_or_else(|| EwsError::new("ErrorInvalidSyncStateData", "Synchronization state data is corrupt or otherwise invalid."))?,
-            None => 0,
+        let from = match op.text_of("SyncState").filter(|s| !s.is_empty()) {
+            Some(s) => sync_state(s, folder.id).ok_or_else(broken_state)?,
+            None => SyncPoint::default(),
         };
-        let current = ctx.app.store.current_modseq(folder.user_id)?;
-        let mut changes: Vec<Change> = ctx.app.store.changes(folder.id, base, None)?.into_iter().filter(|c| c.modseq() <= current).collect();
-        if base == 0 {
-            changes.retain(|c| !matches!(c, Change::Delete { .. }));
+        // It would never hear of what was deleted since, or of what comes next
+        // when the server was set back to a backup: it starts over.
+        let store = &ctx.app.store;
+        if from != SyncPoint::default() && !(store.forgotten(folder.user_id)?..=store.current_modseq(folder.user_id)?).contains(&from.changed) {
+            return Err(broken_state());
         }
-        let mut out = String::new();
-        let mut last = base;
-        let mut more = false;
-        for (count, c) in changes.into_iter().enumerate() {
-            if count >= max && c.modseq() != last {
-                more = true;
-                break;
-            }
-            last = c.modseq();
-            match c {
-                Change::Add(i) => {
-                    let _ = write!(out, "<t:Create>{}</t:Create>", item_xml(ctx, &i, &shape, true));
-                }
-                Change::Update(i) => {
-                    let _ = write!(out, "<t:Update>{}</t:Update>", item_xml(ctx, &i, &shape, true));
-                }
-                Change::Delete { item_id, .. } => {
-                    let _ = write!(out, r#"<t:Delete><t:ItemId Id="I.{item_id}"/></t:Delete>"#);
-                }
-            }
-        }
-        let state = if more { last } else { current };
+        let (out, more, point) = new_items(ctx, &folder, from, max, &shape)?;
         Ok(format!(
-            "<m:SyncState>S{}:{state}</m:SyncState><m:IncludesLastItemInRange>{}</m:IncludesLastItemInRange><m:Changes>{out}</m:Changes>",
-            folder.id,
-            !more
+            "<m:SyncState>S{}:{}:{}</m:SyncState><m:IncludesLastItemInRange>{}</m:IncludesLastItemInRange><m:Changes>{out}</m:Changes>",
+            folder.id, point.changed, point.added, !more
         ))
     })();
     Ok(wrap("SyncFolderItems", &message("SyncFolderItems", res)))
 }
 
+/// What happened in a folder that a client at `from` doesn't know, up to
+/// about `max` of it and as much as there is room for; whether there is
+/// more, and how far the client is then.
+fn new_items(ctx: &Ctx, folder: &Folder, from: SyncPoint, max: usize, shape: &Shape) -> EwsResult<(String, bool, SyncPoint)> {
+    let store = &ctx.app.store;
+    let changes = store.changes(folder, from, Interest::default(), max)?;
+    let mut items = store.items_by_number(changes.to_load()).peekable();
+    let mut out = String::new();
+    let (mut point, mut count) = (from, 0);
+    // Before what happened at once, which is told at once.
+    let mut before = (from, 0);
+    for c in &changes.list {
+        if c.then != point {
+            if count >= max {
+                return Ok((out, true, point));
+            }
+            before = (point, out.len());
+            point = c.then;
+        }
+        count += 1;
+        let tag = match c.kind {
+            ChangeKind::Delete => {
+                let _ = write!(out, r#"<t:Delete><t:ItemId Id="I.{}"/></t:Delete>"#, c.item_id);
+                continue;
+            }
+            ChangeKind::Add => "Create",
+            ChangeKind::Update => "Update",
+        };
+        let loaded = match items.peek() {
+            Some(Ok(i)) if i.id != c.item_id => None,
+            _ => items.next().transpose()?,
+        };
+        // One deleted or moved on meanwhile is told of next time.
+        let Some(item) = loaded.filter(|i| i.folder_id == folder.id) else { continue };
+        match item_xml(ctx, &item, shape, true) {
+            Ok(x) => {
+                let _ = write!(out, "<t:{tag}>{x}</t:{tag}>");
+            }
+            Err(e) if e.is_busy() && before.0 != from => {
+                out.truncate(before.1);
+                return Ok((out, true, before.0));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok((out, changes.more, changes.then))
+}
+
 // ------------------------------------------------------------ restrictions
 
-fn field_value(ctx: &Ctx, item: &Item, uri: &str) -> Option<String> {
-    Some(match uri {
-        "item:DateTimeReceived" | "item:DateTimeSent" | "item:DateTimeCreated" | "item:LastModifiedTime" => utc(item.received),
-        "item:Subject" => item.subject.clone(),
+/// What an item has in a field, to search and sort by.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum Value {
+    Time(i64),
+    Text(String),
+}
+
+fn field_value(ctx: &Ctx, item: &Item, uri: &str) -> EwsResult<Option<Value>> {
+    let text = match uri {
+        "item:DateTimeReceived" | "item:DateTimeSent" | "item:DateTimeCreated" | "item:LastModifiedTime" => return Ok(Some(Value::Time(item.received))),
+        "calendar:Start" => return Ok(item.event().map(|e| Value::Time(e.start))),
+        "calendar:End" => return Ok(item.event().map(|e| Value::Time(e.end))),
+        "item:Subject" | "contacts:DisplayName" | "contacts:FileAs" => item.subject.clone(),
         "item:ItemClass" => item.message_class.clone(),
         "item:Importance" => item.importance.ews().to_string(),
         "item:HasAttachments" => item.has_attachments.to_string(),
@@ -261,178 +267,307 @@ fn field_value(ctx: &Ctx, item: &Item, uri: &str) -> Option<String> {
         "message:From" | "message:Sender" => item.sender.as_ref().map(|p| format!("{} {}", p.name, p.email)).unwrap_or_default(),
         "message:InternetMessageId" => item.message_id.clone().unwrap_or_default(),
         "item:Body" | "item:Preview" => item.preview.clone(),
-        "calendar:Start" => utc(item.event()?.start),
-        "calendar:End" => utc(item.event()?.end),
-        "contacts:DisplayName" | "contacts:FileAs" => item.subject.clone(),
         "item:ParentFolderId" => format!("F.{}", item.folder_id),
-        "item:InferenceClassification" => (if ctx.app.store.is_other(item.id).unwrap_or(false) { "Other" } else { "Focused" }).to_string(),
-        _ => {
-            let _ = ctx;
-            return None;
-        }
-    })
+        "item:InferenceClassification" => (if ctx.app.store.is_other(item.id)? { "Other" } else { "Focused" }).to_string(),
+        _ => return Ok(None),
+    };
+    Ok(Some(Value::Text(text)))
 }
 
-fn constant(n: &Node) -> Option<String> {
-    n.find("Constant").and_then(|c| c.attr("Value")).map(str::to_string)
+/// A restriction, made ready to be held against every item of a folder.
+enum Test {
+    All(Vec<Test>),
+    Any(Vec<Test>),
+    None(Vec<Test>),
+    Exists(String),
+    Contains { uri: String, text: String, any_case: bool, whole: bool, start: bool },
+    Compare { uri: String, text: String, time: Option<i64>, holds: fn(Ordering) -> bool },
+    /// A kind there is no answer to: it leaves out nothing.
+    Unknown,
 }
 
-fn compare(a: &str, b: &str) -> Ordering {
-    // Dates as timestamps, numbers as numbers, everything else as text.
-    let ta = parse_time(a, chrono_tz::UTC);
-    let tb = parse_time(b, chrono_tz::UTC);
-    if let (Some(x), Some(y)) = (ta, tb) {
-        return x.cmp(&y);
-    }
-    if let (Ok(x), Ok(y)) = (a.parse::<f64>(), b.parse::<f64>()) {
-        return x.partial_cmp(&y).unwrap_or(Ordering::Equal);
-    }
-    a.to_lowercase().cmp(&b.to_lowercase())
-}
+/// How many conditions a restriction can have, and how long the text of one
+/// can be.
+const MOST_TESTS: usize = 250;
+const LONGEST_TEXT: usize = 1_000;
 
-fn matches(ctx: &Ctx, item: &Item, r: &Node) -> bool {
-    let uri = || r.children.iter().find(|c| c.name == "FieldURI" || c.name == "IndexedFieldURI").and_then(|f| f.attr("FieldURI")).unwrap_or_default();
-    match r.name.as_str() {
-        "And" => r.children.iter().all(|c| matches(ctx, item, c)),
-        "Or" => r.children.iter().any(|c| matches(ctx, item, c)),
-        "Not" => !r.children.iter().any(|c| matches(ctx, item, c)),
-        "Exists" => field_value(ctx, item, uri()).is_some_and(|v| !v.is_empty()),
-        "Contains" => {
-            let (Some(v), Some(c)) = (field_value(ctx, item, uri()), constant(r)) else { return false };
-            let ignore = r.attr("ContainmentComparison").is_none_or(|m| m.contains("Ignore") || m == "Loose");
-            let (v, c) = if ignore { (v.to_lowercase(), c.to_lowercase()) } else { (v, c) };
-            match r.attr("ContainmentMode").unwrap_or("Substring") {
-                "FullString" => v == c,
-                "Prefixed" => v.starts_with(&c),
-                _ => v.contains(&c),
+impl Test {
+    fn read(r: &Node, left: &mut usize) -> EwsResult<Test> {
+        let too_complex = || EwsError::new("ErrorRestrictionTooComplex", "The restriction is too complex.");
+        *left = left.checked_sub(1).ok_or_else(too_complex)?;
+        let uri = || r.children.iter().find(|c| c.name == "FieldURI" || c.name == "IndexedFieldURI").and_then(|f| f.attr("FieldURI")).unwrap_or_default().to_string();
+        let text = || {
+            let text = r.find("Constant").and_then(|c| c.attr("Value")).ok_or_else(|| EwsError::invalid("The restriction compares with nothing."))?;
+            if text.len() > LONGEST_TEXT { Err(too_complex()) } else { Ok(text.to_string()) }
+        };
+        let all = |left: &mut usize| r.children.iter().map(|c| Test::read(c, left)).collect::<EwsResult<Vec<Test>>>();
+        Ok(match r.name.as_str() {
+            "And" => Test::All(all(left)?),
+            "Or" => Test::Any(all(left)?),
+            "Not" => Test::None(all(left)?),
+            "Exists" => Test::Exists(uri()),
+            "Contains" => {
+                let any_case = r.attr("ContainmentComparison").is_none_or(|m| m.contains("Ignore") || m == "Loose");
+                let mode = r.attr("ContainmentMode").unwrap_or("Substring");
+                let text = text()?;
+                Test::Contains { uri: uri(), text: if any_case { text.to_lowercase() } else { text }, any_case, whole: mode == "FullString", start: mode == "Prefixed" }
             }
-        }
-        "IsEqualTo" | "IsNotEqualTo" | "IsGreaterThan" | "IsGreaterThanOrEqualTo" | "IsLessThan" | "IsLessThanOrEqualTo" => {
-            let (Some(v), Some(c)) = (field_value(ctx, item, uri()), constant(r)) else { return false };
-            let o = compare(&v, &c);
-            match r.name.as_str() {
-                "IsEqualTo" => o == Ordering::Equal,
-                "IsNotEqualTo" => o != Ordering::Equal,
-                "IsGreaterThan" => o == Ordering::Greater,
-                "IsGreaterThanOrEqualTo" => o != Ordering::Less,
-                "IsLessThan" => o == Ordering::Less,
-                _ => o != Ordering::Greater,
+            "IsEqualTo" | "IsNotEqualTo" | "IsGreaterThan" | "IsGreaterThanOrEqualTo" | "IsLessThan" | "IsLessThanOrEqualTo" => {
+                let text = text()?;
+                Test::Compare {
+                    uri: uri(),
+                    time: parse_time(&text, chrono_tz::UTC),
+                    text: text.to_lowercase(),
+                    holds: match r.name.as_str() {
+                        "IsEqualTo" => Ordering::is_eq,
+                        "IsNotEqualTo" => Ordering::is_ne,
+                        "IsGreaterThan" => Ordering::is_gt,
+                        "IsGreaterThanOrEqualTo" => Ordering::is_ge,
+                        "IsLessThan" => Ordering::is_lt,
+                        _ => Ordering::is_le,
+                    },
+                }
             }
-        }
-        _ => true,
+            _ => Test::Unknown,
+        })
+    }
+
+    fn holds(&self, ctx: &Ctx, item: &Item) -> EwsResult<bool> {
+        let any = |list: &[Test], is: bool| -> EwsResult<bool> {
+            for t in list {
+                if t.holds(ctx, item)? == is {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        };
+        Ok(match self {
+            Test::All(list) => !any(list, false)?,
+            Test::Any(list) => any(list, true)?,
+            Test::None(list) => !any(list, true)?,
+            Test::Exists(uri) => match field_value(ctx, item, uri)? {
+                Some(Value::Text(t)) => !t.is_empty(),
+                v => v.is_some(),
+            },
+            Test::Contains { uri, text, any_case, whole, start } => {
+                let has = match field_value(ctx, item, uri)? {
+                    Some(Value::Text(t)) if *any_case => t.to_lowercase(),
+                    Some(Value::Text(t)) => t,
+                    Some(Value::Time(t)) if *any_case => utc(t).to_lowercase(),
+                    Some(Value::Time(t)) => utc(t),
+                    None => return Ok(false),
+                };
+                if *whole { has == *text } else if *start { has.starts_with(text) } else { has.contains(text) }
+            }
+            Test::Compare { uri, text, time, holds } => match (field_value(ctx, item, uri)?, time) {
+                (Some(Value::Text(t)), _) => holds(t.to_lowercase().cmp(text)),
+                (Some(Value::Time(t)), Some(with)) => holds(t.cmp(with)),
+                _ => false,
+            },
+            Test::Unknown => true,
+        })
     }
 }
 
-fn sort_items(ctx: &Ctx, items: &mut [Item], order: Option<&Node>) {
-    let Some(fo) = order.and_then(|o| o.child("FieldOrder")) else { return };
-    let uri = fo.children.first().and_then(|f| f.attr("FieldURI")).unwrap_or("item:DateTimeReceived").to_string();
-    let desc = fo.attr("Order").is_none_or(|o| o == "Descending");
-    items.sort_by(|a, b| {
-        let o = compare(&field_value(ctx, a, &uri).unwrap_or_default(), &field_value(ctx, b, &uri).unwrap_or_default());
-        if desc { o.reverse() } else { o }
-    });
+/// What a list is sorted by.
+struct Order {
+    uri: String,
+    descending: bool,
+}
+
+impl Order {
+    /// As the client wants it. Contacts come by their names otherwise,
+    /// everything else (`None`) newest first.
+    fn read(op: &Node, folder: &Folder) -> Option<Order> {
+        match op.child("SortOrder") {
+            Some(o) => {
+                let by = o.child("FieldOrder")?;
+                let uri = by.children.first().and_then(|f| f.attr("FieldURI")).unwrap_or("item:DateTimeReceived").to_string();
+                Some(Order { uri, descending: by.attr("Order").is_none_or(|o| o == "Descending") })
+            }
+            None => (folder.class == FolderClass::Contacts).then(|| Order { uri: "item:Subject".into(), descending: false }),
+        }
+    }
+
+    /// The place of an item. Everything of a field is of one kind, so that
+    /// there is an order; the start of a long text is enough for it.
+    fn key(&self, ctx: &Ctx, item: &Item) -> EwsResult<Option<Value>> {
+        Ok(match field_value(ctx, item, &self.uri)? {
+            Some(Value::Text(t)) => Some(Value::Text(t.chars().take(200).collect::<String>().to_lowercase())),
+            v => v,
+        })
+    }
 }
 
 // -------------------------------------------------------------- FindItem
 
+/// The most items in one answer; for the others the client asks again.
+const MAX_PAGE: usize = 5_000;
+
 pub fn find_item(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let shape = Shape::parse(op.child("ItemShape"));
-    let mut out = String::new();
     let associated = op.attr("Traversal").is_some_and(|t| t == "Associated");
-    for r in folder_refs(op.child("ParentFolderIds")) {
-        let res = resolve_folder(ctx, r).and_then(|folder| {
-            if associated {
-                return Ok(r#"<m:RootFolder TotalItemsInView="0" IncludesLastItemInRange="true"><t:Items/></m:RootFolder>"#.to_string());
-            }
-            if let Some(view) = op.child("CalendarView") {
-                return calendar_view(ctx, &folder, view, &shape);
-            }
-            let mut items: Vec<Item> = match op.text_of("QueryString").filter(|q| !q.is_empty()) {
-                Some(q) => ctx.app.store.search(folder.user_id, &[folder.id], q, 5000)?,
-                None => ctx.app.store.items(folder.id, 0, 100_000)?,
-            };
-            if let Some(restriction) = op.child("Restriction").and_then(|r| r.children.first()) {
-                items.retain(|i| matches(ctx, i, restriction));
-            }
-            if folder.class == FolderClass::Contacts && op.child("SortOrder").is_none() {
-                items.sort_by_key(|i| i.subject.to_lowercase());
-            }
-            sort_items(ctx, &mut items, op.child("SortOrder"));
-            let total = items.len();
-            let (offset, max) = match op.child("IndexedPageItemView").or(op.child("FractionalPageItemView")).or(op.child("ContactsView")) {
-                Some(v) => {
-                    let max: usize = v.attr("MaxEntriesReturned").and_then(|m| m.parse().ok()).unwrap_or(total);
-                    let off: usize = v.attr("Offset").and_then(|m| m.parse().ok()).unwrap_or(0);
-                    let off = if v.attr("BasePoint") == Some("End") { total.saturating_sub(off + max) } else { off };
-                    (off, max)
-                }
-                None => (0, total),
-            };
-            let page: Vec<&Item> = items.iter().skip(offset).take(max).collect();
-            let inner: String = page.iter().map(|i| item_xml(ctx, i, &shape, true)).collect();
-            let next = offset + page.len();
-            Ok(format!(
-                r#"<m:RootFolder IndexedPagingOffset="{next}" TotalItemsInView="{total}" IncludesLastItemInRange="{}"><t:Items>{inner}</t:Items></m:RootFolder>"#,
-                next >= total
-            ))
-        });
-        out.push_str(&message("FindItem", res));
-    }
+    let test = op.child("Restriction").and_then(|r| r.children.first()).map(|r| Test::read(r, &mut { MOST_TESTS })).transpose()?;
+    let out = each(ctx, "FindItem", folder_refs(op.child("ParentFolderIds")), |r| {
+        let folder = resolve_folder(ctx, r)?;
+        if associated {
+            return Ok(r#"<m:RootFolder TotalItemsInView="0" IncludesLastItemInRange="true"><t:Items/></m:RootFolder>"#.to_string());
+        }
+        match op.child("CalendarView") {
+            Some(view) => calendar_view(ctx, &folder, view, &shape),
+            None => find_in(ctx, op, &folder, test.as_ref(), &shape),
+        }
+    });
     Ok(wrap("FindItem", &out))
 }
 
+fn find_in(ctx: &Ctx, op: &Node, folder: &Folder, test: Option<&Test>, shape: &Shape) -> EwsResult<String> {
+    let store = &ctx.app.store;
+    let mut rows = match op.text_of("QueryString").filter(|q| !q.is_empty()) {
+        Some(q) => store.search_numbers(folder.user_id, &[folder.id], None, q, 5000)?,
+        None => store.numbers_in(folder.id, 100_000)?,
+    };
+    ctx.room.spend(100 * rows.len() as i64);
+    let order = Order::read(op, folder);
+    if test.is_some() || order.is_some() {
+        // Of a folder with a hundred thousand messages only the numbers and
+        // what they are sorted by are kept.
+        let mut found = Vec::new();
+        for item in store.outlines(rows.clone()) {
+            let item = item?;
+            ctx.room.spend(500 + item.data.as_ref().map_or(0, |d| d.len() as i64));
+            if test.map_or(Ok(true), |t| t.holds(ctx, &item))? {
+                let key = order.as_ref().map(|o| o.key(ctx, &item)).transpose()?.flatten();
+                found.push((key, item.id));
+            }
+        }
+        match &order {
+            Some(o) if o.descending => found.sort_by(|a, b| b.0.cmp(&a.0)),
+            Some(_) => found.sort_by(|a, b| a.0.cmp(&b.0)),
+            None => {}
+        }
+        let sizes: HashMap<i64, i64> = rows.into_iter().collect();
+        rows = found.into_iter().map(|(_, id)| (id, sizes.get(&id).copied().unwrap_or(0))).collect();
+    }
+    let total = rows.len();
+    let (offset, max) = match op.child("IndexedPageItemView").or(op.child("FractionalPageItemView")).or(op.child("ContactsView")) {
+        Some(v) => {
+            let max: usize = v.attr("MaxEntriesReturned").and_then(|m| m.parse().ok()).unwrap_or(total);
+            let off: usize = v.attr("Offset").and_then(|m| m.parse().ok()).unwrap_or(0);
+            (if v.attr("BasePoint") == Some("End") { total.saturating_sub(off.saturating_add(max)) } else { off.min(total) }, max)
+        }
+        None => (0, total),
+    };
+    let page: Vec<(i64, i64)> = rows.into_iter().skip(offset).take(max.min(MAX_PAGE)).collect();
+    let mut next = offset + page.len();
+    let mut inner = String::new();
+    for item in store.items_by_number(page.clone()) {
+        let item = item?;
+        match item_xml(ctx, &item, shape, true) {
+            Ok(x) => inner.push_str(&x),
+            // There is no room for the rest of the page.
+            Err(e) if e.is_busy() && !inner.is_empty() => {
+                next = offset + page.iter().position(|p| p.0 == item.id).unwrap_or(0);
+                break;
+            }
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(format!(
+        r#"<m:RootFolder IndexedPagingOffset="{next}" TotalItemsInView="{total}" IncludesLastItemInRange="{}"><t:Items>{inner}</t:Items></m:RootFolder>"#,
+        next >= total
+    ))
+}
+
 fn calendar_view(ctx: &Ctx, folder: &Folder, view: &Node, shape: &Shape) -> EwsResult<String> {
-    let from = view.attr("StartDate").and_then(|s| parse_time(s, ctx.tz)).ok_or_else(|| EwsError::new("ErrorInvalidRequest", "CalendarView needs StartDate"))?;
-    let to = view.attr("EndDate").and_then(|s| parse_time(s, ctx.tz)).ok_or_else(|| EwsError::new("ErrorInvalidRequest", "CalendarView needs EndDate"))?;
+    let from = view.attr("StartDate").and_then(|s| parse_time(s, ctx.tz)).ok_or_else(|| EwsError::invalid("CalendarView needs StartDate"))?;
+    let to = view.attr("EndDate").and_then(|s| parse_time(s, ctx.tz)).ok_or_else(|| EwsError::invalid("CalendarView needs EndDate"))?;
     if to.saturating_sub(from) > 2 * 366 * 86_400 {
         return Err(EwsError::new("ErrorCalendarViewRangeTooBig", "The time range of a calendar view may be at most two years."));
     }
     let max: usize = view.attr("MaxEntriesReturned").and_then(|m| m.parse().ok()).unwrap_or(1000);
-    let mut found = Vec::new();
-    for item in ctx.app.store.events_in_range(folder.id, from, to)? {
+    let store = &ctx.app.store;
+    // First only what happens when: a series comes once for each day, and a
+    // calendar can hold thousands of long texts.
+    let mut entries: Vec<(i64, i64, Option<i64>)> = Vec::new();
+    let mut sizes: HashMap<i64, i64> = HashMap::new();
+    for item in store.events_in_range(folder.id, from, to)? {
         let item = item?;
+        let size = item.data.as_ref().map_or(0, |d| d.len() as i64);
+        ctx.room.spend(500 + size);
         let Some(e) = item.event() else { continue };
-        found.push((item, e));
-    }
-    // Only what is sent gets written: a series comes once for each day.
-    let mut entries = Vec::new();
-    for (n, (_, e)) in found.iter().enumerate() {
+        sizes.insert(item.id, size);
         if e.recurrence.is_some() {
-            entries.extend(e.occurrences(from, to).into_iter().map(|o| (o.start, n, Some(o))));
+            entries.extend(e.occurrences(from, to).into_iter().map(|o| (o.start, item.id, Some(o.original_start))));
         } else if e.start < to && (e.end > from || e.start >= from) {
-            entries.push((e.start, n, None));
+            entries.push((e.start, item.id, None));
         }
-        if entries.len() > crate::calendar::MOST_SHOWN {
+        if entries.len() > calendar::MOST_SHOWN {
             break;
         }
     }
     entries.sort_by_key(|(start, ..)| *start);
     let total = entries.len();
-    let inner: String = entries.iter().take(max.min(crate::calendar::MOST_SHOWN)).map(|(_, n, o)| event_xml(ctx, &found[*n].0, &found[*n].1, o.as_ref(), shape, true)).collect();
-    Ok(format!(r#"<m:RootFolder TotalItemsInView="{total}" IncludesLastItemInRange="{}"><t:Items>{inner}</t:Items></m:RootFolder>"#, total <= max))
+    entries.truncate(max.min(calendar::MOST_SHOWN));
+    // Then each item once, in the order in which they come first, and what
+    // is written of it goes to its places.
+    let mut places: HashMap<i64, Vec<usize>> = HashMap::new();
+    let mut load = Vec::new();
+    for (at, (_, id, _)) in entries.iter().enumerate() {
+        places.entry(*id).or_insert_with(|| {
+            load.push((*id, sizes.get(id).copied().unwrap_or(0)));
+            Vec::new()
+        }).push(at);
+    }
+    let mut pieces: Vec<Option<String>> = vec![None; entries.len()];
+    let mut end = entries.len();
+    'items: for item in store.items_by_number(load) {
+        let item = item?;
+        let Some(e) = item.event() else { continue };
+        for at in places.remove(&item.id).unwrap_or_default() {
+            let occurrence = match entries[at].2 {
+                Some(original) => match e.occurrence(original) {
+                    Some(o) => Some(o),
+                    None => continue,
+                },
+                None => None,
+            };
+            match event_xml(ctx, &item, &e, occurrence.as_ref(), shape, true) {
+                Ok(x) => pieces[at] = Some(x),
+                // Without room for all of it, the answer ends before the
+                // first that is missing.
+                Err(e) if e.is_busy() => {
+                    end = places.values().flatten().copied().fold(at, usize::min);
+                    if end == 0 {
+                        return Err(e);
+                    }
+                    break 'items;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+    let inner: String = pieces.into_iter().take(end).flatten().collect();
+    Ok(format!(r#"<m:RootFolder TotalItemsInView="{total}" IncludesLastItemInRange="{}"><t:Items>{inner}</t:Items></m:RootFolder>"#, total <= max && end == entries.len()))
 }
 
 // --------------------------------------------------------------- GetItem
 
-pub fn render_ref(ctx: &Ctx, r: ItemRef, shape: &Shape) -> EwsResult<String> {
+fn render_ref(ctx: &Ctx, r: ItemRef, shape: &Shape) -> EwsResult<String> {
     let item = load_item(ctx, r)?;
     match r {
         ItemRef::Occurrence(_, original) => {
             let e = item.event().ok_or_else(EwsError::not_found)?;
             let o = e.occurrence(original).ok_or_else(|| EwsError::new("ErrorItemNotFound", "The occurrence does not exist."))?;
-            Ok(event_xml(ctx, &item, &e, Some(&o), shape, false))
+            event_xml(ctx, &item, &e, Some(&o), shape, false)
         }
-        ItemRef::Item(_) => Ok(item_xml(ctx, &item, shape, false)),
+        ItemRef::Item(_) => item_xml(ctx, &item, shape, false),
     }
 }
 
 pub fn get_item(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let shape = Shape::parse(op.child("ItemShape"));
-    let mut out = String::new();
-    for r in item_refs(op.child("ItemIds")) {
-        let res = item_ref(ctx, r).and_then(|r| render_ref(ctx, r, &shape)).map(|x| format!("<m:Items>{x}</m:Items>"));
-        out.push_str(&message("GetItem", res));
-    }
+    let out = each(ctx, "GetItem", item_refs(op.child("ItemIds")), |r| Ok(format!("<m:Items>{}</m:Items>", render_ref(ctx, item_ref(ctx, r)?, &shape)?)));
     Ok(wrap("GetItem", &out))
 }
 
@@ -452,10 +587,7 @@ fn saved_folder(ctx: &Ctx, op: &Node, role: &str) -> EwsResult<Folder> {
 /// PR_MESSAGE_FLAGS (0x0E07) in a message element: (read, draft).
 fn message_flag_prop(n: &Node) -> Option<(bool, bool)> {
     n.children_named("ExtendedProperty").find_map(|p| {
-        let tag = p.child("ExtendedFieldURI")?.attr("PropertyTag")?;
-        let t = tag.trim().to_ascii_lowercase();
-        let num = t.strip_prefix("0x").map(|h| u32::from_str_radix(h, 16).ok()).unwrap_or_else(|| t.parse().ok())?;
-        if num != 0x0E07 {
+        if property_tag(p.child("ExtendedFieldURI")?.attr("PropertyTag")?)? != MESSAGE_FLAGS {
             return None;
         }
         let v: i64 = p.text_of("Value")?.parse().ok()?;
@@ -473,9 +605,71 @@ fn invitations_requested(v: Option<&str>) -> bool {
 
 fn raw_message(ctx: &Ctx, n: &Node) -> EwsResult<Vec<u8>> {
     match n.text_of("MimeContent") {
-        Some(b64) => B64.decode(b64.split_whitespace().collect::<String>()).map_err(|_| EwsError::new("ErrorMimeContentInvalid", "The MIME content is not valid base64.")),
+        Some(b64) => mime_content(b64),
         None => Ok(read::outgoing_from_fields(n, ctx.user.person()).build(ctx.app.hostname())),
     }
+}
+
+fn mime_content(b64: &str) -> EwsResult<Vec<u8>> {
+    B64.decode(b64.split_whitespace().collect::<String>()).map_err(|_| EwsError::new("ErrorMimeContentInvalid", "The MIME content is not valid base64."))
+}
+
+/// A message as it is about to be stored: every way of doing that goes
+/// through here, also changing a draft, or adding something to it.
+pub async fn check_message(ctx: &Ctx, what: &str, raw: &[u8]) -> EwsResult<()> {
+    let most = ctx.app.cfg.smtp.max_message_size;
+    if raw.len() > most {
+        return Err(EwsError::new("ErrorMessageSizeExceeded", format!("The message is larger than the allowed {} MB.", most / 1024 / 1024)));
+    }
+    crate::antivirus::check_stored_mail(&ctx.app, &ctx.user.email, what, raw).await.map_err(|m| EwsError::new("ErrorVirusDetected", m))
+}
+
+/// The message of an item, as long as the request may read more.
+pub fn message_of(ctx: &Ctx, item: &Item) -> EwsResult<Vec<u8>> {
+    let raw = ctx.room.read(item.size, || ctx.app.store.mime(item.id)).ok_or_else(EwsError::busy)??;
+    raw.ok_or_else(EwsError::not_found)
+}
+
+/// Whether the person may invite to this meeting, change it for everybody
+/// and cancel it.
+fn organizes(ctx: &Ctx, e: &Event) -> EwsResult<bool> {
+    let me = ctx.owner(ctx.user.id)?;
+    Ok(e.organizer.as_ref().is_none_or(|o| me.is(&o.email)))
+}
+
+/// Tells the attendees of a meeting. What keeps it from being sent is for
+/// the person to know.
+async fn tell_attendees(ctx: &Ctx, e: &Event, method: &str, occurrence: Option<i64>) -> EwsResult<()> {
+    calendar::send_invitations(&ctx.app, &ctx.user, e, method, None, occurrence).await.map_err(|e| EwsError::new("ErrorMessageSubmissionBlocked", e.to_string()))
+}
+
+fn too_many_changes(e: &Event, original: i64) -> EwsResult<()> {
+    if e.exceptions.len() >= MAX_CHANGES && !e.exceptions.iter().any(|x| x.original_start == original) {
+        return Err(EwsError::new("ErrorDataSizeLimitExceeded", "Too many dates of this series were changed."));
+    }
+    Ok(())
+}
+
+/// Takes a calendar item away, or one occurrence of it, and with `cancel`
+/// tells the attendees that the meeting won't be.
+async fn remove_event(ctx: &Ctx, r: ItemRef, item: &Item, cancel: bool) -> EwsResult<()> {
+    let store = &ctx.app.store;
+    let mut e = item.event().ok_or_else(EwsError::not_found)?;
+    let cancel = cancel && !e.attendees.is_empty() && !e.cancelled && organizes(ctx, &e)?;
+    if let ItemRef::Occurrence(_, original) = r {
+        too_many_changes(&e, original)?;
+        e.exception_mut(original).deleted = true;
+        store.update_pim(item.id, &serde_json::to_string(&e).map_err(anyhow::Error::from)?, WRITER)?;
+        if cancel {
+            tell_attendees(ctx, &e, "CANCEL", Some(original)).await?;
+        }
+        return Ok(());
+    }
+    if cancel {
+        tell_attendees(ctx, &e, "CANCEL", None).await?;
+    }
+    store.delete_item(item.id, WRITER)?;
+    Ok(())
 }
 
 /// Recipients of a Message element that are not part of the MIME (Bcc).
@@ -513,7 +707,7 @@ async fn create_one(ctx: &Ctx, op: &Node, n: &Node) -> EwsResult<String> {
                 f |= flags::DRAFT;
             }
             let raw = mime::complete_headers(&raw, ctx.app.hostname());
-            crate::antivirus::check_stored_mail(&ctx.app, &ctx.user.email, "EWS CreateItem", &raw).await.map_err(|m| EwsError::new("ErrorVirusDetected", m))?;
+            check_message(ctx, "EWS CreateItem", &raw).await?;
             let id = store.insert_mail(NewMail { user_id: folder.user_id, folder_id: folder.id, mime: &raw, flags: f, received: now(), writer: "ews" })?;
             let item = store.item(id)?.ok_or_else(EwsError::not_found)?;
             Ok(id_only("Message", id, item.modseq))
@@ -527,7 +721,7 @@ async fn create_one(ctx: &Ctx, op: &Node, n: &Node) -> EwsResult<String> {
             }
             let id = store.insert_pim(folder.user_id, folder.id, ItemKind::Event, &serde_json::to_string(&e).map_err(anyhow::Error::from)?, Some(&e.uid), WRITER)?;
             if !e.attendees.is_empty() && invitations_requested(op.attr("SendMeetingInvitations")) {
-                calendar::send_invitations(&ctx.app, &ctx.user, &e, "REQUEST", None, None).await?;
+                tell_attendees(ctx, &e, "REQUEST", None).await?;
             }
             let item = store.item(id)?.ok_or_else(EwsError::not_found)?;
             Ok(id_only("CalendarItem", id, item.modseq))
@@ -564,31 +758,33 @@ async fn create_one(ctx: &Ctx, op: &Node, n: &Node) -> EwsResult<String> {
                 _ => None,
             };
             let comment = n.child("Body").map(|b| mime::html_to_text(&b.text)).unwrap_or_default();
-            calendar::respond(&ctx.app, &ctx.user, event.id, answer, occurrence, disposition != "SaveOnly", &comment).await?;
+            calendar::respond(&ctx.app, &ctx.user, event.id, answer, occurrence, disposition != "SaveOnly", &comment).await.map_err(|e| EwsError::new("ErrorMessageSubmissionBlocked", e.to_string()))?;
             Ok(String::new())
         }
         "CancelCalendarItem" => {
             let r = n.child("ReferenceItemId").ok_or_else(EwsError::not_found).and_then(|x| item_ref(ctx, x))?;
             let item = load_item(ctx, r)?;
-            let e = item.event().ok_or_else(EwsError::not_found)?;
-            calendar::send_invitations(&ctx.app, &ctx.user, &e, "CANCEL", None, None).await?;
-            store.delete_item(item.id, WRITER)?;
+            // Who was invited can't call it off for the others.
+            if !organizes(ctx, &item.event().ok_or_else(EwsError::not_found)?)? {
+                return Err(EwsError::new("ErrorCalendarIsNotOrganizer", "Only the meeting organizer can cancel the meeting."));
+            }
+            remove_event(ctx, r, &item, true).await?;
             Ok(String::new())
         }
         "ReplyToItem" | "ReplyAllToItem" | "ForwardItem" => {
             let r = n.child("ReferenceItemId").ok_or_else(EwsError::not_found).and_then(|x| item_ref(ctx, x))?;
             let original = load_item(ctx, r)?;
-            let orig_raw = store.mime(original.id)?.unwrap_or_default();
+            let orig_raw = message_of(ctx, &original)?;
             let forward = n.name == "ForwardItem";
-            let me = store.send_as_addresses(ctx.user.id)?;
+            let me = ctx.owner(ctx.user.id)?;
             let mut to: Vec<Person> = read::persons(n.child("ToRecipients"));
             let mut cc: Vec<Person> = read::persons(n.child("CcRecipients"));
             if !forward && to.is_empty() {
                 let reply_to = if original.recipients.reply_to.is_empty() { original.sender.clone().into_iter().collect() } else { original.recipients.reply_to.clone() };
                 to = reply_to;
                 if n.name == "ReplyAllToItem" {
-                    to.extend(original.recipients.to.iter().filter(|p| !me.iter().any(|m| m.eq_ignore_ascii_case(&p.email))).cloned());
-                    cc.extend(original.recipients.cc.iter().filter(|p| !me.iter().any(|m| m.eq_ignore_ascii_case(&p.email))).cloned());
+                    to.extend(original.recipients.to.iter().filter(|p| !me.is(&p.email)).cloned());
+                    cc.extend(original.recipients.cc.iter().filter(|p| !me.is(&p.email)).cloned());
                 }
             }
             let prefix = if forward { "FW: " } else { "RE: " };
@@ -619,7 +815,7 @@ async fn create_one(ctx: &Ctx, op: &Node, n: &Node) -> EwsResult<String> {
                 Ok(String::new())
             } else {
                 let drafts = saved_folder(ctx, op, "drafts")?;
-                crate::antivirus::check_stored_mail(&ctx.app, &ctx.user.email, "EWS draft", &combined).await.map_err(|m| EwsError::new("ErrorVirusDetected", m))?;
+                check_message(ctx, "EWS draft", &combined).await?;
                 let id = store.insert_mail(NewMail { user_id: drafts.user_id, folder_id: drafts.id, mime: &combined, flags: flags::READ | flags::DRAFT, received: now(), writer: WRITER })?;
                 let item = store.item(id)?.ok_or_else(EwsError::not_found)?;
                 Ok(id_only("Message", id, item.modseq))
@@ -632,7 +828,8 @@ async fn create_one(ctx: &Ctx, op: &Node, n: &Node) -> EwsResult<String> {
 pub async fn create_item(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let mut out = String::new();
     for n in op.child("Items").map(|i| i.children.as_slice()).unwrap_or_default() {
-        let res = create_one(ctx, op, n).await.map(|x| if x.is_empty() { "<m:Items/>".to_string() } else { format!("<m:Items>{x}</m:Items>") });
+        let res = if ctx.room.is_left() { create_one(ctx, op, n).await } else { Err(EwsError::busy()) };
+        let res = res.map(|x| if x.is_empty() { "<m:Items/>".to_string() } else { format!("<m:Items>{x}</m:Items>") });
         out.push_str(&message("CreateItem", res));
     }
     Ok(wrap("CreateItem", &out))
@@ -640,29 +837,34 @@ pub async fn create_item(ctx: &Ctx, op: &Node) -> EwsResult<String> {
 
 // ------------------------------------------------------------ UpdateItem
 
-/// All item-field values of the Set/Append updates merged into one element.
+/// Lists of which an update names one entry at a time (e-mail addresses,
+/// phones).
+const COLLECTED: [&str; 4] = ["EmailAddresses", "PhoneNumbers", "PhysicalAddresses", "ImAddresses"];
+
+/// All item-field values of the Set/Append updates merged into one element,
+/// and the fields to clear.
 fn merged_updates(updates: &Node) -> (Node, Vec<(String, Option<String>)>) {
     let mut merged = Node { name: "Item".into(), ..Default::default() };
+    // Where each field is; the last of a name counts.
+    let mut places: HashMap<&str, usize> = HashMap::new();
     let mut deletes = Vec::new();
+    let is_uri = |c: &Node| matches!(c.name.as_str(), "FieldURI" | "IndexedFieldURI" | "ExtendedFieldURI");
     for u in &updates.children {
-        let uri_node = u.children.iter().find(|c| matches!(c.name.as_str(), "FieldURI" | "IndexedFieldURI" | "ExtendedFieldURI"));
         match u.name.as_str() {
             "SetItemField" | "AppendToItemField" => {
-                if let Some(item) = u.children.iter().find(|c| !matches!(c.name.as_str(), "FieldURI" | "IndexedFieldURI" | "ExtendedFieldURI")) {
-                    for c in &item.children {
-                        // Indexed entries (e-mail addresses, phones) accumulate.
-                        match merged.children.iter_mut().find(|m| m.name == c.name && matches!(c.name.as_str(), "EmailAddresses" | "PhoneNumbers" | "PhysicalAddresses" | "ImAddresses")) {
-                            Some(m) => m.children.extend(c.children.clone()),
-                            None => {
-                                merged.children.retain(|m| m.name != c.name || c.name == "ExtendedProperty");
-                                merged.children.push(c.clone());
-                            }
+                for c in u.children.iter().find(|c| !is_uri(c)).map(|i| i.children.as_slice()).unwrap_or_default() {
+                    match places.get(c.name.as_str()) {
+                        Some(at) if COLLECTED.contains(&c.name.as_str()) => merged.children[*at].children.extend(c.children.iter().cloned()),
+                        Some(at) if c.name != "ExtendedProperty" => merged.children[*at] = c.clone(),
+                        _ => {
+                            places.insert(&c.name, merged.children.len());
+                            merged.children.push(c.clone());
                         }
                     }
                 }
             }
             "DeleteItemField" => {
-                if let Some(f) = uri_node {
+                if let Some(f) = u.children.iter().find(|c| is_uri(c)) {
                     deletes.push((f.attr("FieldURI").unwrap_or_default().to_string(), f.attr("FieldIndex").map(str::to_string)));
                 }
             }
@@ -677,7 +879,7 @@ async fn update_one(ctx: &Ctx, op: &Node, change: &Node) -> EwsResult<String> {
     let target = change.children.iter().find(|c| matches!(c.name.as_str(), "ItemId" | "OccurrenceItemId" | "RecurringMasterItemId")).ok_or_else(EwsError::not_found)?;
     let r = item_ref(ctx, target)?;
     let item = load_item(ctx, r)?;
-    let (merged, deletes) = merged_updates(change.child("Updates").ok_or_else(|| EwsError::new("ErrorInvalidRequest", "ItemChange without Updates"))?);
+    let (merged, deletes) = merged_updates(change.child("Updates").ok_or_else(|| EwsError::invalid("ItemChange without Updates"))?);
     let disposition = op.attr("MessageDisposition").unwrap_or("SaveOnly");
     match item.kind {
         ItemKind::Mail | ItemKind::Note => {
@@ -705,13 +907,14 @@ async fn update_one(ctx: &Ctx, op: &Node, change: &Node) -> EwsResult<String> {
             let content_change = ["Subject", "Body", "ToRecipients", "CcRecipients", "BccRecipients", "Importance", "MimeContent"].iter().any(|f| merged.child(f).is_some());
             if content_change && item.flags & flags::DRAFT != 0 {
                 let raw = match merged.text_of("MimeContent") {
-                    Some(b64) => B64.decode(b64.split_whitespace().collect::<String>()).map_err(|_| EwsError::new("ErrorMimeContentInvalid", "Invalid MIME content"))?,
+                    Some(b64) => mime_content(b64)?,
                     None => rebuild_draft(ctx, &item, &merged)?,
                 };
+                check_message(ctx, "EWS UpdateItem", &raw).await?;
                 store.replace_mime(item.id, &raw, WRITER)?;
             }
             if sends(disposition) {
-                let raw = store.mime(item.id)?.unwrap_or_default();
+                let raw = message_of(ctx, &store.item(item.id)?.ok_or_else(EwsError::not_found)?)?;
                 submit::send(&ctx.app, &ctx.user, raw, submit::Options { save_copy: disposition == "SendAndSaveCopy", ..Default::default() })
                     .await
                     .map_err(|e| EwsError::new("ErrorMessageSubmissionBlocked", e.to_string()))?;
@@ -726,6 +929,7 @@ async fn update_one(ctx: &Ctx, op: &Node, change: &Node) -> EwsResult<String> {
             let occurrence = match r {
                 ItemRef::Occurrence(_, original) => {
                     let o = e.occurrence(original).ok_or_else(EwsError::not_found)?;
+                    too_many_changes(&e, original)?;
                     // Apply onto a single event shaped like the occurrence, then store the differences.
                     let mut one = e.clone();
                     one.recurrence = None;
@@ -762,9 +966,7 @@ async fn update_one(ctx: &Ctx, op: &Node, change: &Node) -> EwsResult<String> {
                     None
                 }
             };
-            let me = store.send_as_addresses(ctx.user.id)?;
-            let organizer = e.organizer.as_ref().is_none_or(|o| me.iter().any(|m| m.eq_ignore_ascii_case(&o.email)));
-            let notify = organizer && !e.attendees.is_empty() && invitations_requested(op.attr("SendMeetingInvitationsOrCancellations"));
+            let notify = !e.attendees.is_empty() && invitations_requested(op.attr("SendMeetingInvitationsOrCancellations")) && organizes(ctx, &e)?;
             if notify {
                 e.sequence += 1;
                 if e.organizer.is_none() {
@@ -773,7 +975,7 @@ async fn update_one(ctx: &Ctx, op: &Node, change: &Node) -> EwsResult<String> {
             }
             store.update_pim(item.id, &serde_json::to_string(&e).map_err(anyhow::Error::from)?, WRITER)?;
             if notify {
-                calendar::send_invitations(&ctx.app, &ctx.user, &e, "REQUEST", None, occurrence).await?;
+                tell_attendees(ctx, &e, "REQUEST", occurrence).await?;
             }
             let fresh = store.item(item.id)?.ok_or_else(EwsError::not_found)?;
             Ok(match occurrence {
@@ -811,7 +1013,7 @@ async fn update_one(ctx: &Ctx, op: &Node, change: &Node) -> EwsResult<String> {
 
 /// New MIME for a draft whose fields changed (attachments are kept).
 fn rebuild_draft(ctx: &Ctx, item: &Item, merged: &Node) -> EwsResult<Vec<u8>> {
-    let raw = ctx.app.store.mime(item.id)?.unwrap_or_default();
+    let raw = message_of(ctx, item)?;
     let meta = mime::parse_meta(&raw);
     let (text, html) = mime::bodies(&raw);
     let fields = read::outgoing_from_fields(merged, meta.from.clone().unwrap_or_else(|| ctx.user.person()));
@@ -837,9 +1039,8 @@ fn rebuild_draft(ctx: &Ctx, item: &Item, merged: &Node) -> EwsResult<Vec<u8>> {
 pub async fn update_item(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let mut out = String::new();
     for change in op.child("ItemChanges").map(|c| c.children.as_slice()).unwrap_or_default() {
-        let res = update_one(ctx, op, change)
-            .await
-            .map(|x| format!("<m:Items>{x}</m:Items><m:ConflictResults><t:Count>0</t:Count></m:ConflictResults>"));
+        let res = if ctx.room.is_left() { update_one(ctx, op, change).await } else { Err(EwsError::busy()) };
+        let res = res.map(|x| format!("<m:Items>{x}</m:Items><m:ConflictResults><t:Count>0</t:Count></m:ConflictResults>"));
         out.push_str(&message("UpdateItem", res));
     }
     Ok(wrap("UpdateItem", &out))
@@ -857,21 +1058,7 @@ pub async fn delete_item(ctx: &Ctx, op: &Node) -> EwsResult<String> {
             let r = item_ref(ctx, r)?;
             let item = load_item(ctx, r)?;
             if item.kind == ItemKind::Event {
-                let mut e = item.event().ok_or_else(EwsError::not_found)?;
-                let me = store.send_as_addresses(ctx.user.id)?;
-                let organizer = e.organizer.as_ref().is_none_or(|o| me.iter().any(|m| m.eq_ignore_ascii_case(&o.email)));
-                if let ItemRef::Occurrence(_, original) = r {
-                    e.exception_mut(original).deleted = true;
-                    store.update_pim(item.id, &serde_json::to_string(&e).map_err(anyhow::Error::from)?, WRITER)?;
-                    if cancel && organizer && !e.attendees.is_empty() {
-                        calendar::send_invitations(&ctx.app, &ctx.user, &e, "CANCEL", None, Some(original)).await?;
-                    }
-                    return Ok(String::new());
-                }
-                if cancel && organizer && !e.attendees.is_empty() && !e.cancelled {
-                    calendar::send_invitations(&ctx.app, &ctx.user, &e, "CANCEL", None, None).await?;
-                }
-                store.delete_item(item.id, WRITER)?;
+                remove_event(ctx, r, &item, cancel).await?;
                 return Ok(String::new());
             }
             let folder = store.folder(item.folder_id)?;
@@ -893,31 +1080,29 @@ pub fn move_or_copy(ctx: &Ctx, op: &Node, copy: bool) -> EwsResult<String> {
     let name = if copy { "CopyItem" } else { "MoveItem" };
     let target = folder_in(ctx, op.child("ToFolderId")).unwrap_or_else(|| Err(EwsError::folder_not_found()));
     let store = &ctx.app.store;
-    let mut out = String::new();
-    for r in item_refs(op.child("ItemIds")) {
-        let res = target.as_ref().map_err(|e| EwsError::new(e.code, e.message.clone())).and_then(|to| {
-            let item = load_item(ctx, item_ref(ctx, r)?)?;
-            let new_id = if copy || item.user_id != to.user_id {
-                let id = store.copy_item(item.id, to.id, WRITER)?;
-                if !copy {
-                    store.delete_item(item.id, WRITER)?;
-                }
-                id
-            } else {
-                store.move_item(item.id, to.id, WRITER)?;
-                item.id
-            };
-            let fresh = store.item(new_id)?.ok_or_else(EwsError::not_found)?;
-            let el = match fresh.kind {
-                ItemKind::Event => "CalendarItem",
-                ItemKind::Contact => "Contact",
-                ItemKind::Task => "Task",
-                _ => "Message",
-            };
-            Ok(format!("<m:Items>{}</m:Items>", id_only(el, fresh.id, fresh.modseq)))
-        });
-        out.push_str(&message(name, res));
-    }
+    let out = each(ctx, name, item_refs(op.child("ItemIds")), |r| {
+        let to = target.as_ref().map_err(EwsError::clone)?;
+        let item = load_item(ctx, item_ref(ctx, r)?)?;
+        let new_id = if copy || item.user_id != to.user_id {
+            ctx.room.spend(item.size);
+            let id = store.copy_item(item.id, to.id, WRITER)?;
+            if !copy {
+                store.delete_item(item.id, WRITER)?;
+            }
+            id
+        } else {
+            store.move_item(item.id, to.id, WRITER)?;
+            item.id
+        };
+        let fresh = store.item(new_id)?.ok_or_else(EwsError::not_found)?;
+        let el = match fresh.kind {
+            ItemKind::Event => "CalendarItem",
+            ItemKind::Contact => "Contact",
+            ItemKind::Task => "Task",
+            _ => "Message",
+        };
+        Ok(format!("<m:Items>{}</m:Items>", id_only(el, fresh.id, fresh.modseq)))
+    });
     Ok(wrap(name, &out))
 }
 
@@ -928,24 +1113,19 @@ pub fn mark_as_junk(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let junk = op.attr("IsJunk").is_some_and(|v| v == "true");
     let move_item = op.attr("MoveItem").is_some_and(|v| v == "true");
     let store = &ctx.app.store;
-    let mut out = String::new();
-    for r in item_refs(op.child("ItemIds")) {
-        let res = (|| {
-            let item = load_item(ctx, item_ref(ctx, r)?)?;
-            let raw = store.mime(item.id)?.unwrap_or_default();
-            if let Some(from) = crate::mime::parse_meta(&raw).from.filter(|p| !p.email.is_empty()) {
-                store.junk_sender_of_mail(item.user_id, &from.email, junk)?;
-            }
-            if !move_item {
-                return Ok(String::new());
-            }
-            let to = store.ensure_folder(item.user_id, if junk { "junkemail" } else { "inbox" })?;
-            store.move_item(item.id, to.id, WRITER)?;
-            let fresh = store.item(item.id)?.ok_or_else(EwsError::not_found)?;
-            Ok(format!(r#"<m:MovedItemId Id="I.{}" ChangeKey="C{}"/>"#, fresh.id, fresh.modseq))
-        })();
-        out.push_str(&message("MarkAsJunk", res));
-    }
+    let out = each(ctx, "MarkAsJunk", item_refs(op.child("ItemIds")), |r| {
+        let item = load_item(ctx, item_ref(ctx, r)?)?;
+        if let Some(from) = mime::parse_meta(&message_of(ctx, &item)?).from.filter(|p| !p.email.is_empty()) {
+            store.junk_sender_of_mail(item.user_id, &from.email, junk)?;
+        }
+        if !move_item {
+            return Ok(String::new());
+        }
+        let to = store.ensure_folder(item.user_id, if junk { "junkemail" } else { "inbox" })?;
+        store.move_item(item.id, to.id, WRITER)?;
+        let fresh = store.item(item.id)?.ok_or_else(EwsError::not_found)?;
+        Ok(format!(r#"<m:MovedItemId Id="I.{}" ChangeKey="C{}"/>"#, fresh.id, fresh.modseq))
+    });
     Ok(wrap("MarkAsJunk", &out))
 }
 
@@ -955,7 +1135,7 @@ pub async fn send_item(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     for r in item_refs(op.child("ItemIds")) {
         let res: EwsResult<String> = async {
             let item = load_item(ctx, item_ref(ctx, r)?)?;
-            let raw = ctx.app.store.mime(item.id)?.ok_or_else(EwsError::not_found)?;
+            let raw = message_of(ctx, &item)?;
             submit::send(&ctx.app, &ctx.user, raw, submit::Options { save_copy: save, ..Default::default() })
                 .await
                 .map_err(|e| EwsError::new("ErrorMessageSubmissionBlocked", e.to_string()))?;
@@ -970,17 +1150,10 @@ pub async fn send_item(ctx: &Ctx, op: &Node) -> EwsResult<String> {
 
 pub fn mark_all_read(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let read = op.text_of("ReadFlag").is_none_or(|v| v == "true");
-    let mut out = String::new();
-    for r in folder_refs(op.child("FolderIds")) {
-        let res = resolve_folder(ctx, r).and_then(|f| {
-            for item in ctx.app.store.items(f.id, 0, 1_000_000)? {
-                let (set, clear) = if read { (flags::READ, 0) } else { (0, flags::READ) };
-                ctx.app.store.update_flags(item.id, set, clear, None, WRITER)?;
-            }
-            Ok(String::new())
-        });
-        out.push_str(&message("MarkAllItemsAsRead", res));
-    }
+    let out = each(ctx, "MarkAllItemsAsRead", folder_refs(op.child("FolderIds")), |r| {
+        let changed = ctx.app.store.mark_folder_read(&resolve_folder(ctx, r)?, read, WRITER)?;
+        ctx.room.spend(500 * changed as i64);
+        Ok(String::new())
+    });
     Ok(wrap("MarkAllItemsAsRead", &out))
 }
-

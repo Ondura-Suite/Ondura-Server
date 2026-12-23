@@ -30,7 +30,7 @@ use serde::Deserialize;
 use crate::app::Shared;
 use crate::http::{Line, Peer};
 use crate::model::flags;
-use crate::store::{Change, Item, NewMail, User};
+use crate::store::{ChangeKind, MailboxChanges, Item, NewMail, User};
 use crate::webmail::{self, ApiResult, bad, internal, own_item};
 use crate::websocket::{Held, Next, Socket, too_many};
 
@@ -124,16 +124,13 @@ async fn route(app: Shared, user: User, method: Method, rest: &str, query: &str,
         (&Method::GET, p) if p.starts_with("/bimi/") => crate::bimi::sender_response(&app, p.trim_start_matches("/bimi/")).await,
         // Incremental sync: changes across the mailbox since a modseq.
         (&Method::GET, "/sync") => {
-            let since: i64 = query_value(query, "since").and_then(|v| v.parse().ok()).unwrap_or(0);
-            let store = app.store.clone();
-            let uid = user.id;
-            match tokio::task::spawn_blocking(move || store.account_changes(uid, since)).await {
-                Ok(Ok((changes, modseq))) => {
-                    let items: Vec<Value> = changes.iter().map(change_json).collect();
-                    axum::Json(json!({ "modseq": modseq, "changes": items })).into_response()
+            let since: i64 = query_value(query, "since").and_then(|v| v.parse().ok()).unwrap_or(0).max(0);
+            match crate::blocking(|| feed(&app, &user, since)) {
+                Ok(text) => ([(axum::http::header::CONTENT_TYPE, "application/json")], text).into_response(),
+                Err(e) => {
+                    let (status, text) = internal(e);
+                    (status, axum::Json(json!({ "error": text }))).into_response()
                 }
-                Ok(Err(e)) => (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({ "error": e.to_string() }))).into_response(),
-                Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
             }
         }
         // Raw message source (RFC 5322), so the client renders and files
@@ -486,6 +483,51 @@ fn destroy(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "ok": true }))
 }
 
+/// How many changes are looked up for one answer of `/sync`, and about how
+/// long it gets. A client that was away for long fetches the rest with
+/// further requests.
+const FEED_CHANGES: usize = 5_000;
+const FEED_SIZE: usize = if cfg!(test) { 5_000 } else { 8 << 20 };
+
+/// GET /sync — what happened in the mailbox after the change number `since`,
+/// in that order.
+fn feed(app: &Shared, user: &User, since: i64) -> anyhow::Result<String> {
+    let store = &app.store;
+    let forgotten = store.forgotten(user.id)?;
+    let MailboxChanges { list: changes, mut upto, current } = store.mailbox_changes(user.id, since, FEED_CHANGES)?;
+    let to_load = changes.iter().filter(|(_, c)| c.kind != ChangeKind::Delete).map(|(_, c)| (c.item_id, c.size)).collect();
+    let mut items = store.items_by_number(to_load).peekable();
+    let mut list = String::new();
+    let mut last = since;
+    for (at, c) in &changes {
+        // What happened at once (a folder was emptied) is told at once.
+        if list.len() >= FEED_SIZE && *at != last {
+            upto = last;
+            break;
+        }
+        last = *at;
+        let change = if c.kind == ChangeKind::Delete {
+            json!({ "type": "delete", "id": c.item_id, "modseq": at })
+        } else {
+            let item = match items.peek() {
+                Some(Ok(i)) if i.id != c.item_id => None,
+                _ => items.next().transpose()?,
+            };
+            // One deleted meanwhile is told of next time.
+            let Some(i) = item else { continue };
+            json!({ "type": if c.kind == ChangeKind::Add { "add" } else { "update" }, "folder": i.folder_id, "item": item_json(&i) })
+        };
+        if !list.is_empty() {
+            list.push(',');
+        }
+        list.push_str(&change.to_string());
+    }
+    // It would never hear of what was deleted since then, or knows more than
+    // there is (the server was set back to a backup).
+    let reset = 0 < since && since < forgotten || current < since && since < i64::MAX;
+    Ok(format!(r#"{{"modseq":{upto},"more":{},"reset":{reset},"changes":[{list}]}}"#, upto < current))
+}
+
 /// Compact wire form of an item for the sync feed.
 fn item_json(i: &Item) -> Value {
     json!({
@@ -509,14 +551,6 @@ fn item_json(i: &Item) -> Value {
         "messageClass": i.message_class,
         "data": i.data,
     })
-}
-
-fn change_json(c: &Change) -> Value {
-    match c {
-        Change::Add(i) => json!({ "type": "add", "folder": i.folder_id, "item": item_json(i) }),
-        Change::Update(i) => json!({ "type": "update", "folder": i.folder_id, "item": item_json(i) }),
-        Change::Delete { item_id, modseq } => json!({ "type": "delete", "id": item_id, "modseq": modseq }),
-    }
 }
 
 fn content_type_header(headers: &HeaderMap) -> Option<&str> {
@@ -913,6 +947,60 @@ mod tests {
         let status = r.status();
         let bytes = axum::body::to_bytes(r.into_body(), 1 << 22).await.unwrap().to_vec();
         (status, serde_json::from_slice(&bytes).unwrap_or(Value::Null), bytes)
+    }
+
+    /// A client gets a long list of changes piece by piece, each of them
+    /// once, and hears when it has to start over.
+    #[tokio::test]
+    async fn sync_in_portions() {
+        let (app, user) = App::test();
+        let mut h = HeaderMap::new();
+        h.insert(AUTHORIZATION, HeaderValue::from_str(&basic(&user.email, "secret")).unwrap());
+        h.insert(CLIENT_HEADER, HeaderValue::from_static("Ondura-Mail/test"));
+        let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap().id;
+        let kept = app.store.create_folder(user.id, None, "Projekt", crate::model::FolderClass::Mail, "web").unwrap().id;
+        let mail = |i: i64| {
+            let mime = format!("From: a@b.de\r\nSubject: Nr. {i}\r\n\r\n{}", "x".repeat(300));
+            app.store.insert_mail(crate::store::NewMail { user_id: user.id, folder_id: inbox, mime: mime.as_bytes(), flags: 0, received: 1_800_000_000 + i, writer: "test" }).unwrap()
+        };
+        // Everything from `since` on: the changes, where that ends, and in
+        // how many pieces it came.
+        let all = async |since: i64| {
+            let (mut changes, mut at, mut pieces) = (Vec::new(), since, 0);
+            loop {
+                let (status, v, _) = call(&app, &h, Method::GET, "/api/v1/sync", &format!("since={at}"), Value::Null).await;
+                assert_eq!((status, &v["reset"]), (StatusCode::OK, &json!(false)));
+                changes.extend(v["changes"].as_array().unwrap().iter().map(|c| (c["type"].as_str().unwrap().to_string(), c["item"]["id"].as_i64().or(c["id"].as_i64()).unwrap(), c["folder"].as_i64())));
+                let next = v["modseq"].as_i64().unwrap();
+                pieces += 1;
+                if v["more"] == false {
+                    return (changes, next, pieces);
+                }
+                assert!(next > at);
+                at = next;
+            }
+        };
+        let ids: Vec<i64> = (0..40).map(mail).collect();
+        let (changes, at, pieces) = all(0).await;
+        assert_eq!(changes, ids.iter().map(|id| ("add".to_string(), *id, Some(inbox))).collect::<Vec<_>>());
+        assert!(pieces > 2, "{pieces}");
+        // Read long after it came, moved, deleted.
+        app.store.update_flags(ids[3], flags::READ, 0, None, "web").unwrap();
+        app.store.move_item(ids[5], kept, "web").unwrap();
+        app.store.delete_item(ids[7], "web").unwrap();
+        let (changes, at, _) = all(at).await;
+        let expected = [("update", ids[3], Some(inbox)), ("delete", ids[5], None), ("add", ids[5], Some(kept)), ("delete", ids[7], None)];
+        assert_eq!(changes, expected.map(|(kind, id, folder)| (kind.to_string(), id, folder)));
+        assert_eq!(all(at).await, (vec![], at, 1));
+        // It knows more than there is, or misses what is forgotten.
+        let reset = async |since: i64| call(&app, &h, Method::GET, "/api/v1/sync", &format!("since={since}"), Value::Null).await.1["reset"] == true;
+        assert!(reset(at + 1).await);
+        for i in 0..60 {
+            app.store.delete_item(mail(100 + i), "web").unwrap();
+        }
+        app.store.prune(60).unwrap();
+        assert!(reset(at).await);
+        assert!(!reset(0).await);
     }
 
     #[tokio::test]

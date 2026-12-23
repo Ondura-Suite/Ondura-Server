@@ -226,7 +226,7 @@ impl Cert {
     }
 
     /// Whether the key may sign messages (digitalSignature, nonRepudiation).
-    fn may_sign(&self) -> bool {
+    pub fn may_sign(&self) -> bool {
         self.usage.is_none_or(|u| u & 0xc0 != 0)
     }
 

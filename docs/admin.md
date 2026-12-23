@@ -1132,6 +1132,8 @@ Actions: put a text in front of the subject (once), append a notice (disclaimer)
 
 Below, *Revocation lists* shows the certificate revocation lists the server has fetched for signed mail: issuer, address, number of entries, when it was fetched (with a note when the last fetch failed) and when the next list is due. The server fetches them by itself; see [webmail.md](webmail.md). Endpoint: `GET /admin/api/smime-crls`. *OCSP checks* shows the answers of OCSP responders for certificates that name no list: certificate, responder, status (good, revoked, unknown), when it was fetched (with a note when the last fetch failed) and until when the answer holds. Endpoint: `GET /admin/api/smime-ocsp`.
 
+Phones that leave the check of a certificate to the server (ActiveSync `ValidateCert`) get the same answer as the web app: valid only when it leads to one of these certificates, is meant for e-mail, has not expired and is on no revocation list. Without entries here such a phone shows signers as unknown.
+
 A shared mailbox's own S/MIME certificate is imported on its *Signature* tab (PKCS#12 with its password, or PEM; it must be for one of the mailbox's addresses). See [webmail.md](webmail.md) for how it is used. Endpoints: `POST /admin/api/mailboxes/<id>/smime` (`{ "data": <base64>, "password" }`), `DELETE /admin/api/mailboxes/<id>/smime/<certificate id>`; recorded as `mailbox.smime.import` / `mailbox.smime.delete`.
 
 ### eDiscovery
@@ -1380,15 +1382,21 @@ Classic Outlook for Windows (MAPI) is not supported; use Ondura Mail on Windows.
 
 **Relay**: if port 25 is blocked or you want a provider to send for you, set `smtp.relay` (STARTTLS on port 587, or implicit TLS on port 465) and optionally `relay_username`/`relay_password`.
 
-**Automatic replies** are sent at most once every four days per sender, never to mailing lists, bounces or other automatic messages.
+**Automatic replies** are sent at most once every four days per sender, never to mailing lists, bounces or other automatic messages. A reply has at most 128 KB.
 
 ## Mobile devices
 
 Devices that sync with ActiveSync appear in the Admin Center under *Mobile devices* and in each mailbox. With `provisioning = true`, a device must accept the server's security policy before it syncs; `require_password = true` makes the policy demand a device PIN of `min_password_length`.
 
 - **Block** stops a device from syncing until unblocked.
-- **Remote wipe** resets the device to factory settings the next time it connects – use it for lost phones. The status changes to *Wiped* when the device confirms.
-- **Remove** forgets the device; it sets up its sync again on the next connection.
+- **Remote wipe** resets the device to factory settings the next time it connects – use it for lost phones. From then on the device gets nothing but that order. The status changes to *Wiped* when the device confirms; it is refused completely after that, also if it only claimed to have done it.
+- **Remove** forgets the device; it sets up its sync again on the next connection. A phone that was wiped and is used again (or was found again) has to be removed here first.
+
+Only administrators can remove a device that is blocked, or is to be wiped or was: in their own list in the web app people can remove the others.
+
+All of this goes by the id a device names itself, as ActiveSync has it. Someone who has the phone *and* gets at the password in it can sign in with another device, so for a stolen phone also change the account's password, or remove the app password the phone was set up with.
+
+An account can have 100 devices. When there are more, the one that hasn't synced for the longest time is forgotten (never a blocked or wiped one).
 
 ## Spam filtering
 
@@ -1618,6 +1626,10 @@ Install the new package over the old one (`apt install ./ondura-server_<new>.deb
 | Exchange Web Services | Folders (get, find, create, update, move, delete, empty, hierarchy sync), items (find with paging, restrictions, sorting and search; calendar view with recurring series; get with MIME content; create, update, delete, move, copy, send; item sync), meeting requests, replies and cancellations, attachments, ResolveNames, automatic replies, free/busy (GetUserAvailability), room lists, streaming and pull notifications, mail tips |
 | Autodiscover | POX (`/autodiscover/autodiscover.xml`, Outlook and mobile schema) and JSON (`/autodiscover/autodiscover.json`) |
 | iCalendar (iTIP) | Invitations, replies and cancellations by mail with other systems. A message brings at most 100 meetings into the calendar (a room answers 10); calendars with more events are imported as a file |
+
+**Limits of EWS and ActiveSync.** One request can name up to 5,000 things over EWS and as many as the protocol allows over ActiveSync (512 changes, 1,000 moves, 100 recipients or certificates, folders each once). It reads up to 400 MB of mail and gets up to 64 MB as the answer; a sync up to 200 MB and 16 MB. What doesn't fit is answered with "server busy" (EWS), "more available" or a status for the single item, and programs fetch the rest with their next request. A search over EWS has up to 250 conditions, a list up to 5,000 entries a page, a calendar view covers up to two years.
+
+A program that wasn't connected for so long that 50,000 newer deletions have happened in the mailbox fetches its folders anew, because the server no longer knows what was deleted before that.
 
 **Notes over EWS and ActiveSync.** A note's notebook and section appear as
 the categories `Notebook: <name>` and `Section: <name>`; changing or adding

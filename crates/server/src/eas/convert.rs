@@ -1,11 +1,14 @@
 //! Conversion between stored items and ActiveSync `ApplicationData`
 //! (MS-ASEMAIL, MS-ASCAL, MS-ASCNTC, MS-ASTASK, MS-ASNOTE).
 
+use std::collections::HashMap;
+
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use ondura_wbxml::Element;
 
+use crate::ical::{MAX_CHANGES, MAX_PEOPLE};
 use crate::mime;
 use crate::model::{
     self, Address, Attendee, AttendeeKind, BusyStatus, Contact, Event, Exception, Frequency, Importance, Note, Person, Recurrence, Response, Sensitivity, Task,
@@ -29,16 +32,12 @@ fn thread_key(item: &Item) -> String {
     if let Some(mid) = item.message_id.as_deref().filter(|s| !s.is_empty()) {
         return mid.to_ascii_lowercase();
     }
-    let mut s = item.subject.trim().to_ascii_lowercase();
-    loop {
-        let t = s.trim_start();
-        let stripped = ["re:", "aw:", "fwd:", "wg:", "fw:"].iter().find_map(|p| t.strip_prefix(p));
-        match stripped {
-            Some(rest) => s = rest.trim_start().to_string(),
-            None => break,
-        }
+    let subject = item.subject.trim().to_ascii_lowercase();
+    let mut s = subject.as_str();
+    while let Some(rest) = ["re:", "aw:", "fwd:", "wg:", "fw:"].iter().find_map(|p| s.strip_prefix(p)) {
+        s = rest.trim_start();
     }
-    s
+    s.to_string()
 }
 
 // ------------------------------------------------------------------ dates
@@ -607,10 +606,13 @@ pub fn apply_event(d: &Element, mut e: Event, user: &Person) -> Event {
         e.organizer = Some(Person::new(t("OrganizerName").unwrap_or_default(), email));
     }
     if let Some(list) = d.child("Calendar:Attendees") {
-        let old = std::mem::take(&mut e.attendees);
-        for a in list.children_named("Calendar:Attendee") {
+        let mut answers: HashMap<String, Response> = HashMap::new();
+        for a in std::mem::take(&mut e.attendees) {
+            answers.entry(a.person.email.to_ascii_lowercase()).or_insert(a.status);
+        }
+        for a in list.children_named("Calendar:Attendee").take(MAX_PEOPLE) {
             let email = a.text_of("Calendar:Email").unwrap_or_default();
-            let prev = old.iter().find(|o| o.person.email.eq_ignore_ascii_case(&email));
+            let known = answers.get(&email.to_ascii_lowercase()).copied();
             e.attendees.push(Attendee {
                 person: Person::new(a.text_of("Calendar:Name").unwrap_or_default(), email.clone()),
                 kind: match a.text_of("Calendar:AttendeeType").as_deref().map(str::trim) {
@@ -622,7 +624,7 @@ pub fn apply_event(d: &Element, mut e: Event, user: &Person) -> Event {
                     .text_of("Calendar:AttendeeStatus")
                     .map(|s| parse_attendee_status(&s))
                     .filter(|s| *s != Response::None)
-                    .or(prev.map(|p| p.status))
+                    .or(known)
                     .unwrap_or(Response::NotResponded),
             });
         }
@@ -664,7 +666,7 @@ pub fn apply_event(d: &Element, mut e: Event, user: &Person) -> Event {
     if let Some(list) = d.child("Calendar:Exceptions") {
         let duration = e.end - e.start;
         let mut exceptions = Vec::new();
-        for x in list.children_named("Calendar:Exception") {
+        for x in list.children_named("Calendar:Exception").take(MAX_CHANGES) {
             let Some(original) = x.text_of("Calendar:ExceptionStartTime").and_then(|v| parse_date(&v)) else { continue };
             let mut ex = Exception { original_start: original, ..Default::default() };
             ex.deleted = x.text_of("Calendar:Deleted").is_some_and(|v| v.trim() == "1");

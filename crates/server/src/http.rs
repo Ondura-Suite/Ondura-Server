@@ -3,6 +3,7 @@
 use std::net::{IpAddr, SocketAddr};
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -317,6 +318,52 @@ pub fn signed_in(account: i64) {
     });
 }
 
+/// How much one request of a phone or mail program may read, and how long
+/// its answer gets. They ask for hundreds of messages at once, in any number
+/// of folders and as often as they like, and each can have fifty megabytes.
+/// What is left over they get with their next request.
+pub struct Room {
+    read: AtomicUsize,
+    told: AtomicUsize,
+}
+
+impl Room {
+    pub fn new(read: usize, told: usize) -> Room {
+        Room { read: AtomicUsize::new(read), told: AtomicUsize::new(told) }
+    }
+
+    /// Whether there is room for more. There always is for the first.
+    pub fn is_left(&self) -> bool {
+        self.read.load(Ordering::Relaxed) > 0 && self.told.load(Ordering::Relaxed) > 0
+    }
+
+    /// Runs `make`, which reads something of `size` bytes, with that counted
+    /// as the memory it needs meanwhile. `None` when there is no room for it.
+    pub fn read<T>(&self, size: i64, make: impl FnOnce() -> T) -> Option<T> {
+        let size = usize::try_from(size).unwrap_or(0);
+        if !self.is_left() || !HANDLED.try_with(|h| h.room.grow(size)).unwrap_or(true) {
+            return None;
+        }
+        let made = make();
+        let _ = HANDLED.try_with(|h| h.room.shrink(size));
+        self.read.store(self.read.load(Ordering::Relaxed).saturating_sub(size), Ordering::Relaxed);
+        Some(made)
+    }
+
+    /// Counts `size` bytes that are gone through one after the other, so that
+    /// only the time they take matters.
+    pub fn spend(&self, size: i64) {
+        self.read.store(self.read.load(Ordering::Relaxed).saturating_sub(usize::try_from(size).unwrap_or(0)), Ordering::Relaxed);
+    }
+
+    /// Counts a piece of the answer, which is kept until the client has
+    /// fetched all of it.
+    pub fn tell(&self, size: usize) {
+        let left = if HANDLED.try_with(|h| h.room.grow(size)).unwrap_or(true) { self.told.load(Ordering::Relaxed).saturating_sub(size) } else { 0 };
+        self.told.store(left, Ordering::Relaxed);
+    }
+}
+
 /// How long a client may take for the next piece of an upload.
 const UPLOAD_STALL: Duration = Duration::from_secs(60);
 
@@ -365,7 +412,7 @@ async fn receive(req: Request, limit: usize, room: &Hold) -> std::result::Result
 }
 
 /// Too much is being received or waits to be fetched, by this client or in all.
-fn no_room() -> Response {
+pub fn no_room() -> Response {
     (StatusCode::SERVICE_UNAVAILABLE, [(header::RETRY_AFTER, "5")], "Too many large transfers at once, try again shortly").into_response()
 }
 
@@ -508,12 +555,12 @@ async fn answer(app: Shared, req: Request, ip: IpAddr, line: Option<Arc<Hold>>, 
                 return unauthorized();
             }
             match basic_auth(&app, &headers, ip).await {
-                Ok(user) => eas::handle(app.clone(), user, method, &query, &headers, body).await,
+                Ok(user) => eas::handle(app.clone(), user, method, &query, &headers, body, ip).await,
                 Err(r) => *r,
             }
         }
         "/ews/exchange.asmx" | "/ews/services.wsdl" => match basic_auth(&app, &headers, ip).await {
-            Ok(user) => ews::handle(app.clone(), user, &headers, body).await,
+            Ok(user) => ews::handle(app.clone(), user, &headers, body, ip).await,
             Err(r) => *r,
         },
         p if p.starts_with("/autodiscover/autodiscover.json") => autodiscover::json(&app, &path, &query),

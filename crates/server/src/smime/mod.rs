@@ -467,10 +467,9 @@ const CRL_RETRY: i64 = 900;
 impl Store {
     /// The stored list for an address (DER).
     pub fn smime_crl(&self, url: &str) -> Option<Vec<u8>> {
-        let db = self.db();
-        let (data, used): (String, i64) = db.query_row("SELECT data, used FROM smime_crls WHERE url = ?1", [url], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok()??;
+        let (data, used): (String, i64) = self.db_read().query_row("SELECT data, used FROM smime_crls WHERE url = ?1", [url], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok()??;
         if used < now() - 86_400 {
-            let _ = db.execute("UPDATE smime_crls SET used = ?2 WHERE url = ?1", params![url, now()]);
+            let _ = self.db().execute("UPDATE smime_crls SET used = ?2 WHERE url = ?1", params![url, now()]);
         }
         if data.is_empty() { None } else { STANDARD.decode(data).ok() }
     }
@@ -549,10 +548,9 @@ pub const MAX_OCSP_BYTES: usize = 64 * 1024;
 impl Store {
     /// The stored response for a request address (DER).
     pub fn smime_ocsp(&self, url: &str) -> Option<Vec<u8>> {
-        let db = self.db();
-        let (data, used): (String, i64) = db.query_row("SELECT data, used FROM smime_ocsp WHERE url = ?1", [url], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok()??;
+        let (data, used): (String, i64) = self.db_read().query_row("SELECT data, used FROM smime_ocsp WHERE url = ?1", [url], |r| Ok((r.get(0)?, r.get(1)?))).optional().ok()??;
         if used < now() - 86_400 {
-            let _ = db.execute("UPDATE smime_ocsp SET used = ?2 WHERE url = ?1", params![url, now()]);
+            let _ = self.db().execute("UPDATE smime_ocsp SET used = ?2 WHERE url = ?1", params![url, now()]);
         }
         if data.is_empty() { None } else { STANDARD.decode(data).ok() }
     }
@@ -605,6 +603,16 @@ impl Store {
             let responder = url.rsplit_once('/').map_or(url.clone(), |(b, _)| format!("{b}/"));
             Ok(OcspInfo { responder, subject: r.get(1)?, status: r.get(2)?, this_update: r.get(3)?, next_update: r.get(4)?, fetched: r.get(5)?, error: r.get(6)? })
         })
+    }
+}
+
+/// Has the lists and answers fetched that were missing in a check, so the
+/// next one has them.
+pub fn fetch_wanted(app: &crate::app::Shared, w: &Wanted) {
+    let noted = (!w.crls.is_empty() && app.store.want_smime_crls(&w.crls).is_ok()) | (!w.ocsp.is_empty() && app.store.want_smime_ocsp(&w.ocsp).is_ok());
+    if noted && let Ok(rt) = tokio::runtime::Handle::try_current() {
+        let app = app.clone();
+        rt.spawn(async move { refresh_crls(&app.store).await });
     }
 }
 

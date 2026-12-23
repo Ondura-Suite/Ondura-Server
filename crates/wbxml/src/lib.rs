@@ -28,12 +28,18 @@ pub enum Error {
     Unsupported(&'static str),
     InvalidUtf8,
     TooDeep,
+    TooMany,
 }
 
 /// Maximum element nesting the decoder accepts. ActiveSync payloads are only a
 /// handful of levels deep; this cap keeps a hostile, deeply nested document from
 /// overflowing the stack during recursive decoding.
 const MAX_DEPTH: usize = 100;
+
+/// Maximum number of elements the decoder accepts. An empty one is a single
+/// byte in the document and about fifty in memory. The largest requests, a
+/// few hundred contacts at once, have some ten thousand.
+const MAX_ELEMENTS: usize = 250_000;
 
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -44,6 +50,7 @@ impl fmt::Display for Error {
             Error::Unsupported(what) => write!(f, "unsupported WBXML feature: {what}"),
             Error::InvalidUtf8 => write!(f, "invalid UTF-8 in WBXML string"),
             Error::TooDeep => write!(f, "WBXML document nested beyond the depth limit"),
+            Error::TooMany => write!(f, "WBXML document with too many elements"),
         }
     }
 }
@@ -238,6 +245,16 @@ impl Element {
         None
     }
 
+    /// About how many bytes this takes when it is encoded.
+    pub fn weight(&self) -> usize {
+        let of = |c: &Node| match c {
+            Node::Element(e) => 2 + e.weight(),
+            Node::Text(t) => 2 + t.len(),
+            Node::Opaque(o) => 6 + o.len(),
+        };
+        self.children.iter().map(of).sum()
+    }
+
     // ------------------------------------------------------------- coding
 
     /// Encode as a WBXML document.
@@ -284,7 +301,7 @@ impl Element {
 
     /// Decode a WBXML document.
     pub fn decode(data: &[u8]) -> Result<Element> {
-        let mut r = Reader { data, pos: 0 };
+        let mut r = Reader { data, pos: 0, elements: 0 };
         let _version = r.byte()?;
         let public_id = r.mb_u32()?;
         if public_id == 0 {
@@ -292,7 +309,7 @@ impl Element {
         }
         let _charset = r.mb_u32()?;
         let strtbl_len = r.mb_u32()? as usize;
-        let strtbl = r.take(strtbl_len)?.to_vec();
+        r.take(strtbl_len)?;
         let mut page = 0u8;
         // Skip anything before the root element (processing instructions are not used by EAS).
         loop {
@@ -304,7 +321,7 @@ impl Element {
                 break;
             }
         }
-        r.element(&mut page, &strtbl, 0)
+        r.element(&mut page, 0)
     }
 
     /// Indented XML rendering, for logs and tests.
@@ -375,6 +392,8 @@ fn write_mb_u32(out: &mut Vec<u8>, mut v: u32) {
 struct Reader<'a> {
     data: &'a [u8],
     pos: usize,
+    /// Those read so far (and pieces of opaque data).
+    elements: usize,
 }
 
 impl<'a> Reader<'a> {
@@ -415,10 +434,16 @@ impl<'a> Reader<'a> {
         Ok(s)
     }
 
-    fn element(&mut self, page: &mut u8, strtbl: &[u8], depth: usize) -> Result<Element> {
+    fn count(&mut self) -> Result<()> {
+        self.elements += 1;
+        if self.elements > MAX_ELEMENTS { Err(Error::TooMany) } else { Ok(()) }
+    }
+
+    fn element(&mut self, page: &mut u8, depth: usize) -> Result<Element> {
         if depth >= MAX_DEPTH {
             return Err(Error::TooDeep);
         }
+        self.count()?;
         let b = self.byte()?;
         if b & 0x80 != 0 {
             return Err(Error::Unsupported("attributes"));
@@ -444,14 +469,9 @@ impl<'a> Reader<'a> {
                     let s = self.cstring()?;
                     push_text(&mut el, s);
                 }
-                STR_T => {
-                    self.byte()?;
-                    let idx = self.mb_u32()? as usize;
-                    let rest = strtbl.get(idx..).ok_or(Error::UnexpectedEnd)?;
-                    let len = rest.iter().position(|b| *b == 0).unwrap_or(rest.len());
-                    let s = std::str::from_utf8(&rest[..len]).map_err(|_| Error::InvalidUtf8)?.to_string();
-                    push_text(&mut el, s);
-                }
+                // ActiveSync doesn't use them ([MS-ASWBXML]). Two bytes could
+                // ask for a copy of a megabyte, any number of times.
+                STR_T => return Err(Error::Unsupported("string tables")),
                 ENTITY => {
                     self.byte()?;
                     let c = self.mb_u32()?;
@@ -461,12 +481,13 @@ impl<'a> Reader<'a> {
                     self.byte()?;
                     let len = self.mb_u32()? as usize;
                     let data = self.take(len)?.to_vec();
+                    self.count()?;
                     el.children.push(Node::Opaque(data));
                 }
                 LITERAL => return Err(Error::Unsupported("literal tags")),
                 0x40..=0x44 | 0x80..=0x82 | 0xc0..=0xc2 => return Err(Error::Unsupported("extension tokens")),
                 _ => {
-                    let child = self.element(page, strtbl, depth + 1)?;
+                    let child = self.element(page, depth + 1)?;
                     el.children.push(Node::Element(child));
                 }
             }
@@ -542,12 +563,41 @@ mod tests {
         assert!(matches!(Element::decode(&bytes), Err(Error::TooDeep)));
     }
 
+    /// A small document must not take much more memory than its size.
+    #[test]
+    fn rejects_what_grows() {
+        // A string table, and a text that refers to it.
+        let table = [0x03u8, 0x01, 0x6a, 0x02, b'x', 0x00, 0x00, 0x07, 0x56, STR_T, 0x00, END];
+        assert_eq!(Element::decode(&table), Err(Error::Unsupported("string tables")));
+        // Empty elements, a byte each.
+        let many = |n: usize| {
+            let mut b = vec![0x03u8, 0x01, 0x6a, 0x00, 0x00, 0x07, 0x56];
+            b.resize(b.len() + n, 0x12);
+            b.push(END);
+            Element::decode(&b).map(|e| e.elements().count())
+        };
+        assert_eq!(many(MAX_ELEMENTS - 1), Ok(MAX_ELEMENTS - 1));
+        assert_eq!(many(MAX_ELEMENTS), Err(Error::TooMany));
+        // Empty pieces of data.
+        let mut b = vec![0x03u8, 0x01, 0x6a, 0x00, 0x00, 0x07, 0x56];
+        b.extend([OPAQUE, 0x00].repeat(MAX_ELEMENTS));
+        b.push(END);
+        assert_eq!(Element::decode(&b), Err(Error::TooMany));
+    }
+
+    #[test]
+    fn weighs_what_it_takes() {
+        let doc = Element::new("AirSync:Sync").with_text("AirSync:Status", "1").with(Element::new("AirSyncBase:Data").opaque(vec![7; 1000]));
+        let len = doc.encode().len();
+        assert!((len - 10..=len + 10).contains(&doc.weight()), "{} {len}", doc.weight());
+    }
+
     #[test]
     fn multibyte_integers() {
         let mut v = Vec::new();
         write_mb_u32(&mut v, 0xA0);
         assert_eq!(v, vec![0x81, 0x20]);
-        let mut r = Reader { data: &v, pos: 0 };
+        let mut r = Reader { data: &v, pos: 0, elements: 0 };
         assert_eq!(r.mb_u32().unwrap(), 0xA0);
     }
 

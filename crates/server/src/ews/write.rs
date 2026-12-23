@@ -7,7 +7,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use chrono::DateTime;
 use chrono_tz::Tz;
 
-use super::{Ctx, Shape, bool_str, class_element, folder_id, push};
+use super::{Ctx, EwsError, EwsResult, Extended, MESSAGE_FLAGS, MESSAGE_SIZE, Shape, bool_str, class_element, folder_id, push};
 use crate::mime;
 use crate::model::{
     AttendeeKind, BusyStatus, Contact, Event, Frequency, ItemKind, Occurrence, Person, Recurrence, Response, Task, WEEKDAYS, day_of, flags,
@@ -20,19 +20,25 @@ pub fn utc(ts: i64) -> String {
     DateTime::from_timestamp(ts, 0).unwrap_or_default().format("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
-fn ext_prop(tag: &str, kind: &str, value: &str) -> String {
-    format!(r#"<t:ExtendedProperty><t:ExtendedFieldURI PropertyTag="{tag}" PropertyType="{kind}"/><t:Value>{}</t:Value></t:ExtendedProperty>"#, escape(value))
+fn ext_prop(p: &Extended, value: i64) -> String {
+    format!(r#"<t:ExtendedProperty><t:ExtendedFieldURI PropertyTag="{}" PropertyType="{}"/><t:Value>{value}</t:Value></t:ExtendedProperty>"#, escape(&p.tag), escape(&p.kind))
 }
 
-fn is_tag(tag: &str, num: u32) -> bool {
-    let t = tag.trim().to_ascii_lowercase();
-    let parsed = t.strip_prefix("0x").map(|h| u32::from_str_radix(h, 16).ok()).unwrap_or_else(|| t.parse().ok());
-    parsed == Some(num)
+/// A piece of the answer, written when the request has room for it. `read`
+/// is how much is read for it.
+fn told(ctx: &Ctx, read: i64, write: impl FnOnce() -> EwsResult<String>) -> EwsResult<String> {
+    let piece = ctx.room.read(read, write).ok_or_else(EwsError::busy)??;
+    ctx.room.tell(piece.len());
+    Ok(piece)
 }
 
 // ----------------------------------------------------------------- folders
 
-pub fn folder_xml(ctx: &Ctx, f: &Folder, shape: &Shape) -> String {
+pub fn folder_xml(ctx: &Ctx, f: &Folder, shape: &Shape) -> EwsResult<String> {
+    told(ctx, 0, || write_folder(ctx, f, shape))
+}
+
+fn write_folder(ctx: &Ctx, f: &Folder, shape: &Shape) -> EwsResult<String> {
     let el = class_element(f.class);
     let mut s = format!("<t:{el}>");
     s.push_str(&folder_id(f));
@@ -48,18 +54,15 @@ pub fn folder_xml(ctx: &Ctx, f: &Folder, shape: &Shape) -> String {
     if all || shape.wants("folder:DisplayName", false) {
         push(&mut s, "DisplayName", &f.name);
     }
-    let (total, unread) = ctx.app.store.unread_count(f.id).unwrap_or((0, 0));
+    let (total, unread) = ctx.count(f.id)?;
     if all || shape.wants("folder:TotalCount", false) {
         push(&mut s, "TotalCount", &total.to_string());
     }
     if all || shape.wants("folder:ChildFolderCount", false) {
-        let children = ctx.app.store.folders(f.user_id).map(|l| l.iter().filter(|c| c.parent_id == Some(f.id)).count()).unwrap_or(0);
-        push(&mut s, "ChildFolderCount", &children.to_string());
+        push(&mut s, "ChildFolderCount", &ctx.tree(f.user_id)?.children(f.id).to_string());
     }
-    for (tag, kind) in &shape.extended {
-        if is_tag(tag, 0x0E08) {
-            s.push_str(&ext_prop(tag, kind, &ctx.app.store.folder_size(f.id).unwrap_or(0).to_string()));
-        }
+    if let Some(p) = shape.extended.iter().find(|p| p.number == MESSAGE_SIZE) {
+        s.push_str(&ext_prop(p, ctx.size(f.id)?));
     }
     if shape.base == "AllProperties" || shape.wants("folder:EffectiveRights", false) || shape.base == "Default" {
         let own = f.user_id == ctx.user.id || ctx.app.store.can_access(ctx.user.id, f.user_id);
@@ -73,7 +76,7 @@ pub fn folder_xml(ctx: &Ctx, f: &Folder, shape: &Shape) -> String {
         push(&mut s, "UnreadCount", &unread.to_string());
     }
     let _ = write!(s, "</t:{el}>");
-    s
+    Ok(s)
 }
 
 // ------------------------------------------------------------------- items
@@ -126,7 +129,16 @@ fn display_list(list: &[Person]) -> String {
     list.iter().map(|p| p.display().to_string()).collect::<Vec<_>>().join("; ")
 }
 
-pub fn attachment_xml(item_id: i64, a: &mime::AttachmentInfo, content: Option<&[u8]>) -> String {
+/// One attachment with its content.
+pub fn whole_attachment_xml(ctx: &Ctx, item: &Item, index: usize) -> EwsResult<String> {
+    told(ctx, item.size, || {
+        let raw = ctx.app.store.mime(item.id)?.ok_or_else(EwsError::not_found)?;
+        let (info, data) = mime::attachment_data(&raw, index).ok_or_else(|| EwsError::new("ErrorAttachmentNotFound", "The attachment was not found."))?;
+        Ok(attachment_xml(item.id, &info, Some(&data)))
+    })
+}
+
+fn attachment_xml(item_id: i64, a: &mime::AttachmentInfo, content: Option<&[u8]>) -> String {
     let mut s = String::from("<t:FileAttachment>");
     let _ = write!(s, r#"<t:AttachmentId Id="A.{item_id}.{}"/>"#, a.index);
     push(&mut s, "Name", &a.name);
@@ -157,16 +169,19 @@ fn mail_element(item: &Item) -> &'static str {
 }
 
 /// Item element for responses. `find` = list views (no body by default).
-pub fn item_xml(ctx: &Ctx, item: &Item, shape: &Shape, find: bool) -> String {
-    match item.kind {
+pub fn item_xml(ctx: &Ctx, item: &Item, shape: &Shape, find: bool) -> EwsResult<String> {
+    let loaded = item.data.as_ref().map_or(0, |d| d.len() as i64) + if reads_message(item, shape, find) { item.size } else { 0 };
+    told(ctx, loaded, || match item.kind {
         ItemKind::Mail | ItemKind::Note => mail_xml(ctx, item, shape, find),
-        ItemKind::Event => {
-            let e = item.event().unwrap_or_default();
-            event_xml(ctx, item, &e, None, shape, find)
-        }
-        ItemKind::Contact => contact_xml(item, &item.contact().unwrap_or_default(), shape, find),
-        ItemKind::Task => task_xml(item, &item.task().unwrap_or_default(), shape, find),
-    }
+        ItemKind::Event => write_event(ctx, item, &item.event().unwrap_or_default(), None, shape, find),
+        ItemKind::Contact => Ok(contact_xml(item, &item.contact().unwrap_or_default(), shape, find)),
+        ItemKind::Task => Ok(task_xml(item, &item.task().unwrap_or_default(), shape, find)),
+    })
+}
+
+/// Whether the message itself is needed for what is asked for.
+fn reads_message(item: &Item, shape: &Shape, find: bool) -> bool {
+    item.kind == ItemKind::Mail && (shape.include_mime || shape.wants("item:Body", !find) || shape.wants("item:Attachments", !find) || shape.wants("item:MimeContent", false))
 }
 
 fn common_head(s: &mut String, item: &Item, shape: &Shape, item_class: &str) {
@@ -179,15 +194,11 @@ fn common_head(s: &mut String, item: &Item, shape: &Shape, item_class: &str) {
     }
 }
 
-fn mail_xml(ctx: &Ctx, item: &Item, shape: &Shape, find: bool) -> String {
+fn mail_xml(ctx: &Ctx, item: &Item, shape: &Shape, find: bool) -> EwsResult<String> {
     let el = if item.kind == ItemKind::Note { "Message" } else { mail_element(item) };
-    let raw = if (shape.include_mime || shape.wants("item:Body", !find) || shape.wants("item:Attachments", !find) || shape.wants("item:MimeContent", false)) && item.kind == ItemKind::Mail {
-        ctx.app.store.mime(item.id).ok().flatten()
-    } else {
-        None
-    };
+    let raw = if reads_message(item, shape, find) { ctx.app.store.mime(item.id)? } else { None };
     let mut s = format!("<t:{el}>");
-    if let Some(raw) = raw.as_deref().filter(|_| shape.include_mime || shape.fields.iter().any(|f| f == "item:MimeContent")) {
+    if let Some(raw) = raw.as_deref().filter(|_| shape.include_mime || shape.names("item:MimeContent")) {
         let _ = write!(s, r#"<t:MimeContent CharacterSet="UTF-8">{}</t:MimeContent>"#, B64.encode(raw));
     }
     let class = if item.kind == ItemKind::Note { "IPM.StickyNote".to_string() } else if item.message_class.is_empty() { "IPM.Note".into() } else { item.message_class.clone() };
@@ -266,13 +277,9 @@ fn mail_xml(ctx: &Ctx, item: &Item, shape: &Shape, find: bool) -> String {
     if shape.wants("item:HasAttachments", true) {
         push(&mut s, "HasAttachments", bool_str(item.has_attachments));
     }
-    for (tag, kind) in &shape.extended {
-        if is_tag(tag, 0x0E08) {
-            s.push_str(&ext_prop(tag, kind, &item.size.to_string()));
-        } else if is_tag(tag, 0x0E07) {
-            let v = (if item.flags & flags::READ != 0 { 1 } else { 0 }) | (if draft { 8 } else { 0 });
-            s.push_str(&ext_prop(tag, kind, &v.to_string()));
-        }
+    for p in &shape.extended {
+        let read = if item.flags & flags::READ != 0 { 1 } else { 0 };
+        s.push_str(&ext_prop(p, if p.number == MESSAGE_FLAGS { read | if draft { 8 } else { 0 } } else { item.size }));
     }
     if shape.wants("item:LastModifiedTime", false) {
         push(&mut s, "LastModifiedTime", &utc(item.received));
@@ -295,8 +302,8 @@ fn mail_xml(ctx: &Ctx, item: &Item, shape: &Shape, find: bool) -> String {
     }
     // Focused Inbox (Exchange 2016 schema): only when asked for by name, as
     // older clients don't know the element.
-    if item.kind == ItemKind::Mail && shape.fields.iter().any(|f| f == "item:InferenceClassification") {
-        push(&mut s, "InferenceClassification", if ctx.app.store.is_other(item.id).unwrap_or(false) { "Other" } else { "Focused" });
+    if item.kind == ItemKind::Mail && shape.names("item:InferenceClassification") {
+        push(&mut s, "InferenceClassification", if ctx.app.store.is_other(item.id)? { "Other" } else { "Focused" });
     }
     // MessageType
     if shape.wants("message:Sender", false)
@@ -337,7 +344,7 @@ fn mail_xml(ctx: &Ctx, item: &Item, shape: &Shape, find: bool) -> String {
     }
     if (el == "MeetingRequest" || el == "MeetingCancellation")
         && let Some(e) = ctx.app.store.meeting_text(item).and_then(|t| crate::ical::parse(&t).events.into_iter().next()) {
-            let own = crate::calendar::find_by_uid(&ctx.app, item.user_id, &e.uid).ok().flatten();
+            let own = crate::calendar::find_by_uid(&ctx.app, item.user_id, &e.uid)?;
             if let Some(o) = &own {
                 let _ = write!(s, r#"<t:AssociatedCalendarItemId Id="I.{}" ChangeKey="C{}"/>"#, o.id, o.modseq);
             }
@@ -362,7 +369,7 @@ fn mail_xml(ctx: &Ctx, item: &Item, shape: &Shape, find: bool) -> String {
             }
         }
     let _ = write!(s, "</t:{el}>");
-    s
+    Ok(s)
 }
 
 pub fn response_name(r: Response) -> &'static str {
@@ -478,7 +485,7 @@ fn iso_duration(secs: i64) -> String {
     s
 }
 
-fn occurrence_info(e: &Event, item: &Item, o: &Occurrence) -> String {
+fn occurrence_info(item: &Item, o: &Occurrence) -> String {
     format!(
         r#"<t:ItemId Id="O.{}.{}"/><t:Start>{}</t:Start><t:End>{}</t:End><t:OriginalStart>{}</t:OriginalStart>"#,
         item.id,
@@ -487,11 +494,14 @@ fn occurrence_info(e: &Event, item: &Item, o: &Occurrence) -> String {
         utc(o.end),
         utc(o.original_start)
     )
-    .replace("{e}", &e.uid)
 }
 
-/// Calendar item; `occ` renders one occurrence of a series.
-pub fn event_xml(ctx: &Ctx, item: &Item, e: &Event, occ: Option<&Occurrence>, shape: &Shape, find: bool) -> String {
+/// One occurrence of a series, or a calendar item that was read already.
+pub fn event_xml(ctx: &Ctx, item: &Item, e: &Event, occ: Option<&Occurrence>, shape: &Shape, find: bool) -> EwsResult<String> {
+    told(ctx, 0, || write_event(ctx, item, e, occ, shape, find))
+}
+
+fn write_event(ctx: &Ctx, item: &Item, e: &Event, occ: Option<&Occurrence>, shape: &Shape, find: bool) -> EwsResult<String> {
     let tz = e.zone();
     let ex = occ.and_then(|o| o.exception.as_ref());
     let subject = ex.and_then(|x| x.subject.clone()).unwrap_or_else(|| e.subject.clone());
@@ -500,8 +510,8 @@ pub fn event_xml(ctx: &Ctx, item: &Item, e: &Event, occ: Option<&Occurrence>, sh
     let busy = ex.and_then(|x| x.busy).unwrap_or(e.busy);
     let reminder = ex.and_then(|x| x.reminder).unwrap_or(e.reminder);
     let (start, end) = occ.map(|o| (o.start, o.end)).unwrap_or((e.start, e.end));
-    let me: Vec<String> = ctx.app.store.send_as_addresses(item.user_id).unwrap_or_default();
-    let organizer_is_me = e.organizer.as_ref().is_none_or(|o| o.email.is_empty() || me.iter().any(|m| m.eq_ignore_ascii_case(&o.email)));
+    let me = ctx.owner(item.user_id)?;
+    let organizer_is_me = e.organizer.as_ref().is_none_or(|o| o.email.is_empty() || me.is(&o.email));
     let meeting = !e.attendees.is_empty() || !organizer_is_me;
 
     let mut s = String::from("<t:CalendarItem>");
@@ -622,8 +632,7 @@ pub fn event_xml(ctx: &Ctx, item: &Item, e: &Event, occ: Option<&Occurrence>, sh
         push(&mut s, "MyResponseType", if r == Response::None { "Organizer" } else { response_name(r) });
     }
     if shape.wants("calendar:Organizer", true) {
-        let org = e.organizer.clone().unwrap_or_else(|| ctx.app.store.user(item.user_id).ok().flatten().map(|u| u.person()).unwrap_or_default());
-        s.push_str(&single("Organizer", &org));
+        s.push_str(&single("Organizer", e.organizer.as_ref().unwrap_or(&me.person)));
     }
     if shape.wants("calendar:RequiredAttendees", !find) {
         s.push_str(&attendee_list("RequiredAttendees", &e.attendees.iter().filter(|a| a.kind == AttendeeKind::Required).collect::<Vec<_>>()));
@@ -656,18 +665,18 @@ pub fn event_xml(ctx: &Ctx, item: &Item, e: &Event, occ: Option<&Occurrence>, sh
         if shape.wants("calendar:FirstOccurrence", !find)
             && let Some(f) = e.first_occurrence()
         {
-            let _ = write!(s, "<t:FirstOccurrence>{}</t:FirstOccurrence>", occurrence_info(e, item, &f));
+            let _ = write!(s, "<t:FirstOccurrence>{}</t:FirstOccurrence>", occurrence_info(item, &f));
         }
         if shape.wants("calendar:LastOccurrence", !find)
             && let Some(l) = e.last_occurrence()
         {
-            let _ = write!(s, "<t:LastOccurrence>{}</t:LastOccurrence>", occurrence_info(e, item, &l));
+            let _ = write!(s, "<t:LastOccurrence>{}</t:LastOccurrence>", occurrence_info(item, &l));
         }
         let modified = if shape.wants("calendar:ModifiedOccurrences", !find) { e.changed_occurrences() } else { vec![] };
         if !modified.is_empty() {
             s.push_str("<t:ModifiedOccurrences>");
             for o in &modified {
-                let _ = write!(s, "<t:Occurrence>{}</t:Occurrence>", occurrence_info(e, item, o));
+                let _ = write!(s, "<t:Occurrence>{}</t:Occurrence>", occurrence_info(item, o));
             }
             s.push_str("</t:ModifiedOccurrences>");
         }
@@ -688,7 +697,7 @@ pub fn event_xml(ctx: &Ctx, item: &Item, e: &Event, occ: Option<&Occurrence>, sh
         push(&mut s, "IsOnlineMeeting", bool_str(e.online_meeting_url.is_some()));
     }
     s.push_str("</t:CalendarItem>");
-    s
+    Ok(s)
 }
 
 fn contact_xml(item: &Item, c: &Contact, shape: &Shape, find: bool) -> String {

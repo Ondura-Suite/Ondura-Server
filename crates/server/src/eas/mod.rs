@@ -7,6 +7,7 @@ pub mod sync;
 mod device_tests;
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 
 use axum::body::{Body, Bytes};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
@@ -17,8 +18,10 @@ use ondura_wbxml::Element;
 use tracing::{debug, warn};
 
 use crate::app::Shared;
+use crate::auth::Standing;
+use crate::http::Room;
 use crate::model::FolderClass;
-use crate::store::{Folder, User};
+use crate::store::{Device, Folder, User};
 
 pub const VERSIONS: &str = "12.0,12.1,14.0,14.1";
 pub const COMMANDS: &str = "Sync,SendMail,SmartForward,SmartReply,GetAttachment,GetHierarchy,CreateCollection,DeleteCollection,MoveCollection,FolderSync,FolderCreate,FolderDelete,FolderUpdate,MoveItems,GetItemEstimate,MeetingResponse,Search,Settings,Ping,ItemOperations,Provision,ResolveRecipients,ValidateCert";
@@ -34,12 +37,27 @@ pub struct Ctx {
     pub me: Vec<String>,
     pub params: HashMap<String, String>,
     pub save_in_sent: bool,
+    /// What the sign-in rests on, for the commands that wait for news.
+    standing: Option<Standing>,
 }
 
 impl Ctx {
     pub fn param(&self, name: &str) -> Option<&str> {
         self.params.get(&name.to_ascii_lowercase()).map(String::as_str)
     }
+
+    /// Whether the phone may still have what it waits for. Meanwhile the
+    /// password can have been changed, or an administrator has blocked the
+    /// phone or wants it wiped.
+    fn may_go_on(&self) -> bool {
+        let store = &self.app.store;
+        self.standing.as_ref().is_none_or(|s| s.mailbox_user(store).is_some()) && store.device(self.user.id, &self.device_id).ok().flatten().is_some_and(|d| !d.blocked && d.wipe == 0)
+    }
+}
+
+/// How much one request reads and is told.
+fn room() -> Room {
+    if cfg!(test) { Room::new(1 << 20, 100_000) } else { Room::new(200 << 20, 16 << 20) }
 }
 
 /// Parsed request line: command plus parameters (plain or base64 form).
@@ -188,8 +206,21 @@ pub fn options_response() -> Response {
     with_server_headers(r)
 }
 
+/// Whether the device has to take the policy before it gets anything else
+/// (or the order to wipe itself: then there is nothing else any more).
+fn must_provision(app: &Shared, device: &Device, cmd: &str, policy_key: Option<u32>) -> bool {
+    if device.wipe == 1 {
+        return cmd != "Provision";
+    }
+    app.activesync_provisioning() && !matches!(cmd, "Provision" | "Ping" | "GetAttachment") && (device.policy_key == 0 || policy_key.is_none_or(|k| k as i64 != device.policy_key))
+}
+
+/// The longest name a device can give itself. The protocol has 32
+/// characters; the short form of the query makes up to 64 of them.
+const MAX_DEVICE_ID: usize = 100;
+
 /// Entry point for `/Microsoft-Server-ActiveSync`.
-pub async fn handle(app: Shared, user: User, method: Method, query: &str, headers: &HeaderMap, body: Bytes) -> Response {
+pub async fn handle(app: Shared, user: User, method: Method, query: &str, headers: &HeaderMap, body: Bytes, ip: IpAddr) -> Response {
     if method == Method::OPTIONS {
         return options_response();
     }
@@ -197,7 +228,7 @@ pub async fn handle(app: Shared, user: User, method: Method, query: &str, header
         return status(StatusCode::METHOD_NOT_ALLOWED);
     }
     let Some(q) = parse_query(query) else { return status(StatusCode::BAD_REQUEST) };
-    if q.device_id.is_empty() || q.cmd.is_empty() {
+    if q.device_id.is_empty() || q.device_id.len() > MAX_DEVICE_ID || q.cmd.is_empty() {
         return status(StatusCode::BAD_REQUEST);
     }
     let version_str = headers.get("MS-ASProtocolVersion").and_then(|v| v.to_str().ok()).map(str::to_string).or(q.version.clone()).unwrap_or_else(|| "14.1".into());
@@ -205,19 +236,28 @@ pub async fn handle(app: Shared, user: User, method: Method, query: &str, header
     let policy_key = headers.get("X-MS-PolicyKey").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u32>().ok()).or(q.policy_key);
     let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
     let device = match app.store.touch_device(user.id, &q.device_id, &q.device_type, user_agent) {
-        Ok(d) => d,
+        // One that says it has wiped itself is gone. If it comes back, it
+        // hasn't, or it is a new start; an administrator decides that.
+        Ok(Some(d)) if !d.blocked && d.wipe != 2 => d,
+        Ok(_) => return status(StatusCode::FORBIDDEN),
         Err(e) => {
             warn!("device registry: {e:#}");
             return status(StatusCode::INTERNAL_SERVER_ERROR);
         }
     };
-    if device.blocked {
-        return status(StatusCode::FORBIDDEN);
+    if must_provision(&app, &device, &q.cmd, policy_key) {
+        debug!(device = %q.device_id, "device must provision");
+        return with_server_headers(if version >= 14.0 { not_provisioned(&q.cmd) } else { status(StatusCode::from_u16(449).expect("valid status")) });
     }
     let me = app.store.send_as_addresses(user.id).unwrap_or_default();
     // Shared notebooks as notes folders (see `notebook_mirror`).
     crate::calendar_mirror::mirror_soon(&app, &user).await;
+    let standing = || {
+        let (_, password) = headers.get(header::AUTHORIZATION)?.to_str().ok().and_then(crate::auth::parse_basic)?;
+        Some(Standing::of_password(&app.store, &user, &password, Some(ip)))
+    };
     let ctx = Ctx {
+        standing: if matches!(q.cmd.as_str(), "Sync" | "Ping") { standing() } else { None },
         writer: format!("eas:{}", q.device_id),
         app: app.clone(),
         user,
@@ -227,14 +267,6 @@ pub async fn handle(app: Shared, user: User, method: Method, query: &str, header
         params: q.params,
         save_in_sent: q.save_in_sent,
     };
-
-    // Provisioning: a device must accept the policy before it may sync.
-    let needs_policy = !matches!(q.cmd.as_str(), "Provision" | "Ping" | "GetAttachment");
-    let wipe_pending = device.wipe == 1;
-    if (app.activesync_provisioning() || wipe_pending) && needs_policy && (policy_key.is_none_or(|k| k as i64 != device.policy_key) || device.policy_key == 0 || wipe_pending) {
-        debug!(device = %q.device_id, "device must provision");
-        return with_server_headers(if version >= 14.0 { not_provisioned(&q.cmd) } else { status(StatusCode::from_u16(449).expect("valid status")) });
-    }
 
     let is_wbxml = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_none_or(|c| c.contains("wbxml"));
     let doc = if body.is_empty() || !is_wbxml {
@@ -257,20 +289,20 @@ pub async fn handle(app: Shared, user: User, method: Method, query: &str, header
         "FolderUpdate" => sync::folder_update(&ctx, doc.as_ref()),
         "FolderDelete" => sync::folder_delete(&ctx, doc.as_ref()),
         "Sync" => sync::sync(&ctx, doc.as_ref()).await,
-        "GetItemEstimate" => sync::get_item_estimate(&ctx, doc.as_ref()),
+        "GetItemEstimate" => crate::blocking(|| sync::get_item_estimate(&ctx, doc.as_ref())),
         "Ping" => sync::ping(&ctx, doc.as_ref()).await,
         "Provision" => commands::provision(&ctx, doc.as_ref()),
         "SendMail" => commands::send_mail(&ctx, doc.as_ref(), &body).await,
         "SmartReply" => commands::smart(&ctx, doc.as_ref(), &body, false).await,
         "SmartForward" => commands::smart(&ctx, doc.as_ref(), &body, true).await,
-        "MoveItems" => commands::move_items(&ctx, doc.as_ref()),
-        "ItemOperations" => commands::item_operations(&ctx, doc.as_ref()),
-        "GetAttachment" => commands::get_attachment(&ctx),
+        "MoveItems" => crate::blocking(|| commands::move_items(&ctx, doc.as_ref())),
+        "ItemOperations" => crate::blocking(|| commands::item_operations(&ctx, doc.as_ref())),
+        "GetAttachment" => crate::blocking(|| commands::get_attachment(&ctx)),
         "MeetingResponse" => commands::meeting_response(&ctx, doc.as_ref()).await,
         "Settings" => commands::settings(&ctx, doc.as_ref()),
-        "ResolveRecipients" => commands::resolve_recipients(&ctx, doc.as_ref()),
-        "Search" => commands::search(&ctx, doc.as_ref()),
-        "ValidateCert" => commands::validate_cert(&ctx, doc.as_ref()),
+        "ResolveRecipients" => crate::blocking(|| commands::resolve_recipients(&ctx, doc.as_ref())),
+        "Search" => crate::blocking(|| commands::search(&ctx, doc.as_ref())),
+        "ValidateCert" => crate::blocking(|| commands::validate_cert(&ctx, doc.as_ref())),
         other => {
             warn!(cmd = other, "unsupported ActiveSync command");
             Ok(status(StatusCode::NOT_IMPLEMENTED))
@@ -302,6 +334,7 @@ fn not_provisioned(cmd: &str) -> Response {
         "Search" => "Search:Search",
         "SendMail" | "SmartReply" | "SmartForward" => "ComposeMail:SendMail",
         "ValidateCert" => "ValidateCert:ValidateCert",
+        "Ping" => "Ping:Ping",
         _ => "FolderHierarchy:FolderSync",
     };
     let ns = root.split(':').next().unwrap_or("AirSync");

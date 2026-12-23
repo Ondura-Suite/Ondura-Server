@@ -22,8 +22,8 @@ pub struct Calendar {
 /// What someone else wrote can hold any number of them, and it is gone
 /// through again whenever the calendar is shown.
 pub const MAX_EVENTS: usize = 50_000;
-const MAX_PEOPLE: usize = 5_000;
-const MAX_CHANGES: usize = 10_000;
+pub const MAX_PEOPLE: usize = 5_000;
+pub const MAX_CHANGES: usize = 10_000;
 
 /// Characters kept of a description, and of any other text.
 const MAX_BODY: usize = 1_000_000;

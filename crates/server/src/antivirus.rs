@@ -219,7 +219,8 @@ pub async fn check_mail(app: &Shared, who: &str, what: &str, raw: &[u8]) -> Verd
         return Verdict::Pass;
     }
     let (app2, who, what, raw) = (app.clone(), who.to_string(), what.to_string(), raw.to_vec());
-    tokio::task::spawn_blocking(move || check(&app2, &raw, true, &who, &what)).await.unwrap_or(Verdict::Pass)
+    let scan = tokio::task::spawn_blocking(move || check(&app2, &raw, true, &who, &what)).await;
+    scan.unwrap_or(if s.fail_closed { Verdict::Unavailable } else { Verdict::Pass })
 }
 
 #[cfg(test)]

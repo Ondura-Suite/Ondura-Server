@@ -45,7 +45,8 @@ CREATE TABLE IF NOT EXISTS users (
     created INTEGER NOT NULL,
     mailbox INTEGER NOT NULL DEFAULT 1,
     hidden INTEGER NOT NULL DEFAULT 0,
-    last_imap_uid INTEGER NOT NULL DEFAULT 0
+    last_imap_uid INTEGER NOT NULL DEFAULT 0,
+    forgotten_modseq INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS aliases (
     address TEXT PRIMARY KEY,
@@ -113,6 +114,7 @@ CREATE TABLE IF NOT EXISTS items (
     imap_uid INTEGER
 );
 CREATE INDEX IF NOT EXISTS items_folder ON items(folder_id, modseq);
+CREATE INDEX IF NOT EXISTS items_folder_created ON items(folder_id, created_modseq);
 CREATE INDEX IF NOT EXISTS items_folder_received ON items(folder_id, received);
 CREATE INDEX IF NOT EXISTS items_uid ON items(user_id, uid);
 CREATE INDEX IF NOT EXISTS items_imap_uid ON items(user_id, imap_uid);
@@ -148,6 +150,7 @@ CREATE TABLE IF NOT EXISTS sync_keys (
     sync_key INTEGER NOT NULL,
     modseq INTEGER NOT NULL,
     created INTEGER NOT NULL,
+    added INTEGER NOT NULL DEFAULT -1,
     PRIMARY KEY (user_id, device_id, collection, sync_key)
 );
 CREATE TABLE IF NOT EXISTS device_state (
@@ -1548,6 +1551,47 @@ impl<T> Iterator for Portions<'_, T> {
     }
 }
 
+/// How many deletions each mailbox keeps, for clients that ask what changed.
+const KEPT_DELETIONS: usize = if cfg!(test) { 20 } else { 50_000 };
+
+/// How many phones, tablets and mail programs an account can have (with
+/// ActiveSync, where each names itself).
+const MAX_DEVICES: i64 = if cfg!(test) { 5 } else { 100 };
+
+/// How many categories an account can have, how long their names can be, and
+/// how many of them an item can carry.
+const MAX_CATEGORIES: i64 = if cfg!(test) { 20 } else { 1_000 };
+const MAX_CATEGORY_NAME: usize = 255;
+const MAX_CATEGORIES_EACH: usize = 100;
+
+/// How many conditions and actions an inbox rule can have, and how long all
+/// rules of an account can be together (as with Exchange).
+const MAX_RULE_PARTS: usize = 100;
+const MAX_RULES_SIZE: usize = 256 * 1024;
+
+/// How long the text of an automatic reply can be. It is sent to everybody
+/// who writes.
+const MAX_REPLY: usize = 128 * 1024;
+
+/// Something that can't be kept as it is. The reason is for the person.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refused(pub &'static str);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+fn check_category(name: &str, color: &str) -> Result<()> {
+    if name.chars().count() > MAX_CATEGORY_NAME || color.len() > 50 {
+        bail!(Refused("The name of the category is too long."));
+    }
+    Ok(())
+}
+
 /// Numbers as a list for `IN (…)`.
 pub fn sql_list(numbers: &[i64]) -> String {
     numbers.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
@@ -1706,6 +1750,21 @@ pub struct OofSettings {
 }
 
 impl OofSettings {
+    /// Settings as a client sent them, unless they say something else than
+    /// they can.
+    pub fn checked(self) -> std::result::Result<OofSettings, Refused> {
+        if !["Disabled", "Enabled", "Scheduled"].contains(&self.state.as_str()) {
+            return Err(Refused("invalid out-of-office state"));
+        }
+        if !["None", "Known", "All"].contains(&self.external_audience.as_str()) {
+            return Err(Refused("invalid audience"));
+        }
+        if self.internal_reply.len() > MAX_REPLY || self.external_reply.len() > MAX_REPLY {
+            return Err(Refused("The automatic reply is too long."));
+        }
+        Ok(self)
+    }
+
     pub fn active(&self, at: i64) -> bool {
         match self.state.as_str() {
             "Enabled" => true,
@@ -1828,22 +1887,35 @@ impl Item {
 
 const ITEM_COLUMNS: &str = "id, user_id, folder_id, kind, uid, modseq, created_modseq, received, size, flags, categories, subject, sender, recipients, preview, has_attachments, importance, message_id, message_class, data, in_reply_to, refs, imap_uid";
 
-/// Evaluate an inbox rule's conditions against a delivered item.
-fn rule_matches(rule: &Rule, item: &Item) -> bool {
-    let field_text = |field: &str| -> String {
-        match field {
-            "from" => item.sender.as_ref().map(|p| format!("{} {}", p.name, p.email)).unwrap_or_default(),
-            "to" => item.recipients.to.iter().chain(item.recipients.cc.iter()).map(|p| format!("{} {}", p.name, p.email)).collect::<Vec<_>>().join(" "),
-            "subject" => item.subject.clone(),
-            _ => String::new(),
+/// What the conditions of inbox rules look at in a delivered item.
+struct RuleText {
+    from: String,
+    to: String,
+    subject: String,
+}
+
+impl RuleText {
+    fn of(item: &Item) -> RuleText {
+        let people = |list: &mut dyn Iterator<Item = &Person>| list.map(|p| format!("{} {}", p.name, p.email)).collect::<Vec<_>>().join(" ").to_lowercase();
+        RuleText {
+            from: people(&mut item.sender.iter()),
+            to: people(&mut item.recipients.to.iter().chain(&item.recipients.cc)),
+            subject: item.subject.to_lowercase(),
         }
-        .to_lowercase()
-    };
-    let hit = |c: &RuleCondition| !c.value.trim().is_empty() && field_text(&c.field).contains(&c.value.to_lowercase());
-    if rule.match_all {
-        rule.conditions.iter().all(hit)
-    } else {
-        rule.conditions.iter().any(hit)
+    }
+
+    /// Whether the conditions of a rule hold for it.
+    fn matches(&self, rule: &Rule) -> bool {
+        let hit = |c: &RuleCondition| {
+            let text = match c.field.as_str() {
+                "from" => &self.from,
+                "to" => &self.to,
+                "subject" => &self.subject,
+                _ => return false,
+            };
+            !c.value.trim().is_empty() && text.contains(&c.value.to_lowercase())
+        };
+        if rule.match_all { rule.conditions.iter().all(hit) } else { rule.conditions.iter().any(hit) }
     }
 }
 
@@ -1983,24 +2055,139 @@ fn user_from_row(r: &Row) -> Result<User> {
 
 const USER_COLUMNS: &str = "id, email, name, password, is_admin, enabled, quota, kind, created, mailbox, hidden";
 
-/// A change in a folder since some modseq.
-#[derive(Debug, Clone)]
-pub enum Change {
-    /// Item created after the sync point (new to the client).
-    Add(Item),
-    /// Item that existed at the sync point and changed since.
-    Update(Item),
-    Delete { item_id: i64, modseq: i64 },
+/// The point a sync key stands for; one from before there were two numbers
+/// has only the first.
+fn point_from(r: &Row, at: usize) -> Result<SyncPoint> {
+    let (changed, added): (i64, i64) = (r.get(at)?, r.get(at + 1)?);
+    Ok(SyncPoint { changed, added: if added < 0 { changed } else { added } })
 }
 
-impl Change {
-    pub fn modseq(&self) -> i64 {
-        match self {
-            Change::Add(i) | Change::Update(i) => i.modseq,
-            Change::Delete { modseq, .. } => *modseq,
-        }
+/// How far a client's copy of a folder goes: it has what came into the
+/// folder up to the change number `added`, the way it was at `changed`. The
+/// two differ while a client fetches a folder in portions: a message that
+/// was read long after it had come is still a new one for it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SyncPoint {
+    pub changed: i64,
+    pub added: i64,
+}
+
+impl SyncPoint {
+    /// Of a client that knows everything up to this change.
+    pub fn at(modseq: i64) -> SyncPoint {
+        SyncPoint { changed: modseq, added: modseq }
     }
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChangeKind {
+    Add,
+    Update,
+    Delete,
+}
+
+/// A change in a folder. The item itself is loaded with
+/// [`Store::items_by_number`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Change {
+    pub kind: ChangeKind,
+    pub item_id: i64,
+    /// How much there is to load, in bytes.
+    pub size: i64,
+    /// How far a client is that was told this one and those before it.
+    pub then: SyncPoint,
+}
+
+/// Some of the changes in a folder, in the order to tell them.
+#[derive(Debug, Clone)]
+pub struct Changes {
+    pub list: Vec<Change>,
+    /// How far a client is that was told all of them.
+    pub then: SyncPoint,
+    /// There are others after them.
+    pub more: bool,
+}
+
+impl Changes {
+    /// What to load for them, for [`Store::items_by_number`].
+    pub fn to_load(&self) -> Vec<(i64, i64)> {
+        self.list.iter().filter(|c| c.kind != ChangeKind::Delete).map(|c| (c.item_id, c.size)).collect()
+    }
+}
+
+/// Which changes a client wants to hear of.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Interest<'a> {
+    /// Not of those it made itself.
+    pub not_by: Option<&'a str>,
+    /// Not of new mail from before this time, or events that were over by then.
+    pub since: Option<i64>,
+}
+
+/// Some of the changes in all folders of a mailbox.
+#[derive(Debug)]
+pub struct MailboxChanges {
+    /// The number of each and what it was, in the order they happened.
+    pub list: Vec<(i64, Change)>,
+    /// There are no others up to this number.
+    pub upto: i64,
+    /// The number of the newest change.
+    pub current: i64,
+}
+
+/// Where to find the changes a client at some point doesn't know, each with
+/// what comes after `SELECT … FROM`: items it has that were changed, items
+/// that were deleted, and new ones.
+struct ChangeQueries {
+    old: String,
+    gone: String,
+    new: String,
+    writer: Vec<crate::db::Val>,
+}
+
+/// What is read of a change: its number, the item, and how much there is to
+/// load of that, in bytes.
+type Numbered = (i64, i64, i64);
+
+/// The columns with that for each of the queries.
+const OF_OLD: [&str; 3] = ["modseq", "id", LIST_SIZE];
+const OF_GONE: [&str; 3] = ["modseq", "item_id", "0"];
+const OF_NEW: [&str; 3] = ["created_modseq", "id", LIST_SIZE];
+
+impl ChangeQueries {
+    fn new(folder_id: i64, from: SyncPoint, upto: i64, of: Interest) -> ChangeQueries {
+        // Without the filter when there is nothing to leave out. (A sentinel
+        // can't be used: PostgreSQL rejects NUL in text, and the empty string
+        // is a real writer.)
+        let by = if of.not_by.is_some() { " AND writer != ?1" } else { "" };
+        let SyncPoint { changed, added } = from;
+        let since = of.since.map(|t| format!(" AND (kind = 'mail' AND received >= {t} OR kind = 'event' AND (range_end IS NULL OR range_end >= {t}) OR kind NOT IN ('mail', 'event'))")).unwrap_or_default();
+        ChangeQueries {
+            old: format!("items WHERE folder_id = {folder_id} AND modseq > {changed} AND modseq <= {upto} AND created_modseq <= {added}{by}"),
+            // Not of an item that is back.
+            gone: format!("tombstones t WHERE folder_id = {folder_id} AND modseq > {changed} AND modseq <= {upto}{by} AND NOT EXISTS (SELECT 1 FROM items i WHERE i.id = t.item_id AND i.folder_id = t.folder_id)"),
+            new: format!("items WHERE folder_id = {folder_id} AND created_modseq > {added} AND created_modseq <= {upto}{by}{since}"),
+            writer: of.not_by.map(Into::into).into_iter().collect(),
+        }
+    }
+
+    /// The first `most` rows in the order of the change number, and the
+    /// number up to which there are no others. Those with the same number
+    /// stay together, so there can be more of them.
+    fn first(&self, db: &Db, from: &str, [key, item, size]: [&str; 3], most: usize, upto: i64) -> Result<(Vec<Numbered>, i64)> {
+        let read = |r: &Row| Ok((r.get(0)?, r.get(1)?, r.get(2)?));
+        let mut rows: Vec<Numbered> = db.query_all(&format!("SELECT {key}, {item}, {size} FROM {from} ORDER BY {key} LIMIT {}", most + 1), self.writer.clone(), read)?;
+        let Some(last) = rows.get(most).map(|r| r.0) else { return Ok((rows, upto)) };
+        rows.retain(|r| r.0 < last);
+        if rows.is_empty() {
+            return Ok((db.query_all(&format!("SELECT {key}, {item}, {size} FROM {from} AND {key} = {last}"), self.writer.clone(), read)?, last));
+        }
+        Ok((rows, last - 1))
+    }
+}
+
+/// What of an item is loaded for a list, in bytes (see [`list_columns`]).
+const LIST_SIZE: &str = "octet_length(recipients) + CASE WHEN kind = 'mail' THEN 0 ELSE COALESCE(octet_length(data), 0) END";
 
 /// Changes of the folder hierarchy since some modseq.
 #[derive(Debug, Clone, Default)]
@@ -2364,6 +2551,12 @@ impl Store {
         self.notify.subscribe()
     }
 
+    /// How many wait for news at the moment.
+    #[cfg(test)]
+    pub fn listeners(&self) -> usize {
+        self.notify.receiver_count()
+    }
+
     fn notify(&self, user_id: i64, folder_id: i64) {
         let _ = self.notify.send(Notice { user_id, folder_id });
     }
@@ -2723,6 +2916,7 @@ impl Store {
     /// Create a colour category; returns its id. Names are unique per user
     /// (case-insensitive); an existing name is updated with the new colour.
     pub fn create_category(&self, user_id: i64, name: &str, color: &str) -> Result<i64> {
+        check_category(name, color)?;
         let db = self.db();
         if let Some(id) = db
             .query_row("SELECT id FROM mail_categories WHERE user_id = ?1 AND LOWER(name) = LOWER(?2)", params![user_id, name], |r| r.get::<_, i64>(0))
@@ -2730,6 +2924,9 @@ impl Store {
         {
             db.execute("UPDATE mail_categories SET color = ?1 WHERE id = ?2", params![color, id])?;
             return Ok(id);
+        }
+        if db.query_row("SELECT COUNT(*) FROM mail_categories WHERE user_id = ?1", [user_id], |r| r.get::<_, i64>(0))? >= MAX_CATEGORIES {
+            bail!(Refused("There can't be more categories than you have now. Delete one first."));
         }
         db.query_row(
             "INSERT INTO mail_categories (user_id, name, color, sort) VALUES (?1, ?2, ?3, ?4) RETURNING id",
@@ -2741,6 +2938,7 @@ impl Store {
     /// Rename and/or recolour a category, cascading a rename into the items
     /// that carry the old name so their chips keep the right colour.
     pub fn update_category(&self, user_id: i64, id: i64, name: &str, color: &str) -> Result<()> {
+        check_category(name, color)?;
         let old: Option<String> = self
             .db()
             .query_row("SELECT name FROM mail_categories WHERE id = ?1 AND user_id = ?2", params![id, user_id], |r| r.get(0))
@@ -2814,9 +3012,17 @@ impl Store {
     /// Create an inbox rule, or update one when `id` is `Some`. Returns its id.
     #[allow(clippy::too_many_arguments)]
     pub fn save_rule(&self, user_id: i64, id: Option<i64>, name: &str, enabled: bool, match_all: bool, stop: bool, conditions: &[RuleCondition], actions: &[RuleAction]) -> Result<i64> {
+        if conditions.len() > MAX_RULE_PARTS || actions.len() > MAX_RULE_PARTS {
+            bail!(Refused("A rule can have at most 100 conditions and 100 actions."));
+        }
         let cond = serde_json::to_string(conditions)?;
         let act = serde_json::to_string(actions)?;
         let db = self.db();
+        // All of them are gone through for every message that comes in.
+        let others: i64 = db.query_row("SELECT CAST(COALESCE(SUM(LENGTH(name) + LENGTH(conditions) + LENGTH(actions) + 100), 0) AS BIGINT) FROM mail_rules WHERE user_id = ?1 AND id <> ?2", params![user_id, id.unwrap_or(0)], |r| r.get(0))?;
+        if others as usize + name.len() + cond.len() + act.len() > MAX_RULES_SIZE {
+            bail!(Refused("The rules are too long together. Shorten this one or delete others."));
+        }
         if let Some(id) = id {
             db.execute(
                 "UPDATE mail_rules SET name = ?1, enabled = ?2, match_all = ?3, stop = ?4, conditions = ?5, actions = ?6 WHERE id = ?7 AND user_id = ?8",
@@ -2844,9 +3050,19 @@ impl Store {
             return Ok(());
         }
         let trash = self.folder_by_role(user_id, "deleteditems")?;
+        // Looked at again after each rule that did something with it.
+        let mut now: Option<(Item, RuleText)> = None;
         for rule in rules.iter().filter(|r| r.enabled && !r.conditions.is_empty()) {
-            let Some(item) = self.item(item_id)? else { return Ok(()) };
-            if !rule_matches(rule, &item) {
+            let (item, text) = match now.take() {
+                Some(known) => known,
+                None => {
+                    let Some(item) = self.item(item_id)? else { return Ok(()) };
+                    let text = RuleText::of(&item);
+                    (item, text)
+                }
+            };
+            if !text.matches(rule) {
+                now = Some((item, text));
                 continue;
             }
             let mut terminal = false;
@@ -3469,7 +3685,11 @@ impl Store {
     pub fn update_flags(&self, id: i64, set: i64, clear: i64, categories: Option<&[String]>, writer: &str) -> Result<()> {
         let item = self.item(id)?.ok_or_else(|| anyhow!("item not found"))?;
         let flags = (item.flags | set) & !clear;
-        let cats = categories.map(|c| serde_json::to_string(c).unwrap_or_else(|_| "[]".into()));
+        // They come with every list the item is in.
+        let cats = categories.map(|c| {
+            let c: Vec<String> = c.iter().take(MAX_CATEGORIES_EACH).map(|c| c.chars().take(MAX_CATEGORY_NAME).collect()).collect();
+            serde_json::to_string(&c).unwrap_or_else(|_| "[]".into())
+        });
         if flags == item.flags && cats.as_ref().is_none_or(|c| serde_json::from_str::<Vec<String>>(c).unwrap_or_default() == item.categories) {
             return Ok(());
         }
@@ -3490,6 +3710,37 @@ impl Store {
         }
         self.notify(item.user_id, item.folder_id);
         Ok(())
+    }
+
+    /// Marks all messages of a folder as read or unread; returns how many
+    /// weren't. Each is a change with a number of its own, so that clients
+    /// can fetch them in portions, and between some hundreds of them others
+    /// get to write.
+    pub fn mark_folder_read(&self, folder: &Folder, read: bool, writer: &str) -> Result<u64> {
+        const BIT: i64 = model::flags::READ;
+        let (was, flags) = if read { (0, format!("flags | {BIT}")) } else { (BIT, format!("flags & ~{BIT}")) };
+        let ids: Vec<i64> = self.db_read().query_all(&format!("SELECT id FROM items WHERE folder_id = ?1 AND flags & {BIT} = {was} ORDER BY modseq"), [folder.id], |r| r.get(0))?;
+        let mut done = 0;
+        for some in ids.chunks(500) {
+            {
+                let mut db = self.db();
+                let tx = db.transaction()?;
+                let last: i64 = tx.query_row(&format!("UPDATE users SET modseq = modseq + {} WHERE id = ?1 RETURNING modseq", some.len()), [folder.user_id], |r| r.get(0))?;
+                let first = last - some.len() as i64;
+                done += tx.execute(
+                    &format!(
+                        "UPDATE items SET flags = {flags}, modseq = n.number, writer = ?1 \
+                         FROM (SELECT id, {first} + ROW_NUMBER() OVER (ORDER BY modseq, id) AS number FROM items WHERE id IN ({})) AS n \
+                         WHERE items.id = n.id AND items.folder_id = ?2 AND items.flags & {BIT} = {was}",
+                        sql_list(some)
+                    ),
+                    params![writer, folder.id],
+                )?;
+                tx.commit()?;
+            }
+            self.notify(folder.user_id, folder.id);
+        }
+        Ok(done)
     }
 
     /// Replace the MIME content of a mail item (drafts, attachments taken
@@ -3666,6 +3917,23 @@ impl Store {
         })
     }
 
+    /// The same without what only the item itself needs: of contacts, tasks
+    /// and notes there is only what every item has. To search and sort by.
+    pub fn outlines(&self, rows: Vec<(i64, i64)>) -> Portions<'_, Item> {
+        Portions::new(rows, |ids| {
+            let column = |c: &str| if c == "data" { "CASE WHEN i.kind = 'event' THEN i.data END".to_string() } else { format!("i.{c}") };
+            let sql = format!("SELECT {} FROM items i WHERE i.id IN ({})", ITEM_COLUMNS.split(", ").map(column).collect::<Vec<_>>().join(", "), sql_list(ids));
+            let mut found: HashMap<i64, Item> = self.db_read().query_all(&sql, params![], item_from_row)?.into_iter().map(|i| (i.id, i)).collect();
+            Ok(ids.iter().filter_map(|id| found.remove(id)).collect())
+        })
+    }
+
+    /// The items of a folder as [`Store::items`] has them: only their numbers
+    /// and sizes.
+    pub fn numbers_in(&self, folder_id: i64, limit: i64) -> Result<Vec<(i64, i64)>> {
+        self.db_read().query_all(&format!("SELECT id, {LIST_SIZE} FROM items WHERE folder_id = ?1 ORDER BY received DESC, id DESC LIMIT ?2"), params![folder_id, limit], |r| Ok((r.get(0)?, r.get(1)?)))
+    }
+
     /// Calendar items that may have occurrences in `[from, to)`.
     pub fn events_in_range(&self, folder_id: i64, from: i64, to: i64) -> Result<Portions<'_, Item>> {
         let rows = self.db_read().query_all(
@@ -3733,11 +4001,20 @@ impl Store {
     /// full body text and attachment names, and (for PIM items) the JSON data.
     /// All words must match (the first 30 are looked for).
     pub fn search(&self, user_id: i64, folder_ids: &[i64], query: &str, limit: i64) -> Result<Vec<Item>> {
+        self.items_by_number(self.search_numbers(user_id, folder_ids, None, query, limit)?).collect()
+    }
+
+    /// What [`Store::search`] finds, or only what is of one `kind`: the
+    /// numbers and sizes.
+    pub fn search_numbers(&self, user_id: i64, folder_ids: &[i64], kind: Option<ItemKind>, query: &str, limit: i64) -> Result<Vec<(i64, i64)>> {
         let words: Vec<String> = query.split_whitespace().map(|w| format!("%{}%", w.replace(['%', '_'], ""))).filter(|w| w.len() > 2).take(30).collect();
         let db = self.db_read();
-        let mut sql = format!("SELECT {} FROM items i WHERE i.user_id = ?1", list_columns());
+        let mut sql = format!("SELECT i.id, {LIST_SIZE} FROM items i WHERE i.user_id = ?1");
         if !folder_ids.is_empty() {
-            sql.push_str(&format!(" AND i.folder_id IN ({})", folder_ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",")));
+            sql.push_str(&format!(" AND i.folder_id IN ({})", sql_list(folder_ids)));
+        }
+        if let Some(kind) = kind {
+            sql.push_str(&format!(" AND i.kind = '{}'", kind.as_str()));
         }
         for i in 0..words.len() {
             let p = i + 2;
@@ -3746,108 +4023,152 @@ impl Store {
             ));
         }
         sql.push_str(&format!(" ORDER BY i.received DESC LIMIT {}", limit.max(1)));
-        let st = db.prepare(&sql)?;
         let mut values: Vec<crate::db::Val> = vec![user_id.into()];
         values.extend(words.into_iter().map(crate::db::Val::from));
-        let rows = st.query_map(values, item_from_row)?;
-        Ok(rows)
+        db.query_all(&sql, values, |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
-    /// Changes in a folder after `since`, oldest first. Changes made by
-    /// `exclude_writer` (the asking client itself) are left out.
-    pub fn changes(&self, folder_id: i64, since: i64, exclude_writer: Option<&str>) -> Result<Vec<Change>> {
+    /// What a client that is at `from` has to be told about a folder: what
+    /// was changed or deleted, and when there is no more of that, what is
+    /// new. Each in the order it happened, and about `most` of them.
+    pub fn changes(&self, folder: &Folder, from: SyncPoint, of: Interest, most: usize) -> Result<Changes> {
+        // First: what happens from now on is told next time.
+        let current = self.current_modseq(folder.user_id)?;
+        let q = ChangeQueries::new(folder.id, from, current, of);
         let db = self.db_read();
-        // Omit the writer filter entirely when there is nothing to exclude. (A
-        // sentinel value can't be used: PostgreSQL rejects NUL in text and the
-        // empty string is a real writer.)
-        let filter = if exclude_writer.is_some() { " AND writer != ?3" } else { "" };
-        let mut out = Vec::new();
-        {
-            let sql = format!("SELECT {} FROM items i WHERE i.folder_id = ?1 AND i.modseq > ?2{filter} ORDER BY i.modseq", list_columns());
-            let mut p: Vec<crate::db::Val> = vec![folder_id.into(), since.into()];
-            if let Some(w) = exclude_writer {
-                p.push(w.into());
-            }
-            for item in db.query_all(&sql, p, item_from_row)? {
-                out.push(if item.created_modseq > since { Change::Add(item) } else { Change::Update(item) });
+        let mut out = Changes { list: Vec::new(), then: SyncPoint { changed: current, added: from.added }, more: false };
+        // One that has nothing yet has nothing to change or delete.
+        if from.added > 0 {
+            let (old, a) = q.first(&db, &q.old, OF_OLD, most, current)?;
+            let (gone, b) = q.first(&db, &q.gone, OF_GONE, most, current)?;
+            let upto = a.min(b);
+            let mut rows: Vec<(ChangeKind, Numbered)> = old.into_iter().map(|r| (ChangeKind::Update, r)).chain(gone.into_iter().map(|r| (ChangeKind::Delete, r))).filter(|(_, r)| r.0 <= upto).collect();
+            rows.sort_by_key(|(_, r)| r.0);
+            out.then.changed = upto;
+            out.more = upto < current;
+            let last = rows.last().map(|(_, r)| r.0);
+            out.list.extend(rows.into_iter().map(|(kind, (at, item_id, size))| {
+                let then = if Some(at) == last { out.then } else { SyncPoint { changed: at, added: from.added } };
+                Change { kind, item_id, size, then }
+            }));
+        }
+        if !out.more {
+            let (rows, upto) = q.first(&db, &q.new, OF_NEW, most.saturating_sub(out.list.len()).max(1), current)?;
+            out.then.added = upto;
+            out.more = upto < current;
+            let last = rows.last().map(|r| r.0);
+            match last {
+                // Nothing new: who knows the changes is up to date.
+                None => {
+                    let done = out.then;
+                    let end = SyncPoint { added: from.added, ..done };
+                    out.list.iter_mut().filter(|c| c.then == end).for_each(|c| c.then = done);
+                }
+                Some(last) => out.list.extend(rows.into_iter().map(|(at, item_id, size)| {
+                    let then = if at == last { out.then } else { SyncPoint { changed: current, added: at } };
+                    Change { kind: ChangeKind::Add, item_id, size, then }
+                })),
             }
         }
-        {
-            let sql = format!("SELECT item_id, modseq FROM tombstones WHERE folder_id = ?1 AND modseq > ?2{filter} ORDER BY modseq");
-            let mut p: Vec<crate::db::Val> = vec![folder_id.into(), since.into()];
-            if let Some(w) = exclude_writer {
-                p.push(w.into());
-            }
-            for (item_id, modseq) in db.query_all(&sql, p, |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
-                // An item created and deleted after the sync point never reached the client.
-                out.push(Change::Delete { item_id, modseq });
-            }
-        }
-        // Drop deletes of items that are (again) present in the folder or were moved back.
-        let present: std::collections::HashSet<i64> = out
-            .iter()
-            .filter_map(|c| match c {
-                Change::Add(i) | Change::Update(i) => Some(i.id),
-                _ => None,
-            })
-            .collect();
-        out.retain(|c| !matches!(c, Change::Delete { item_id, .. } if present.contains(item_id)));
-        out.sort_by_key(|c| c.modseq());
         Ok(out)
     }
 
-    /// Whether anything changed in a folder after `since` (for Ping/streaming).
-    /// Aggregate changes across all of a user's folders since `since`, together
-    /// with the current modseq to use as the next sync point. Powers the native
-    /// client's incremental sync.
-    pub fn account_changes(&self, user_id: i64, since: i64) -> Result<(Vec<Change>, i64)> {
-        let now = self.current_modseq(user_id)?;
-        let mut all = Vec::new();
-        for f in self.folders(user_id)? {
-            all.extend(self.changes(f.id, since, None)?);
-        }
-        all.sort_by_key(|c| c.modseq());
-        Ok((all, now))
+    /// How many changes a client that is at `from` has to be told.
+    pub fn count_changes(&self, folder: &Folder, from: SyncPoint, of: Interest) -> Result<i64> {
+        let q = ChangeQueries::new(folder.id, from, self.current_modseq(folder.user_id)?, of);
+        let db = self.db_read();
+        let count = |from: &str| db.query_row(&format!("SELECT COUNT(*) FROM {from}"), q.writer.clone(), |r| r.get::<_, i64>(0));
+        Ok(if from.added > 0 { count(&q.old)? + count(&q.gone)? } else { 0 } + count(&q.new)?)
     }
 
-    pub fn has_changes(&self, folder_id: i64, since: i64, exclude_writer: Option<&str>) -> Result<bool> {
-        let db = self.db_read();
-        let filter = if exclude_writer.is_some() { " AND writer != ?3" } else { "" };
-        let mut p: Vec<crate::db::Val> = vec![folder_id.into(), since.into()];
-        if let Some(w) = exclude_writer {
-            p.push(w.into());
-        }
-        let items: i64 = db.query_row(&format!("SELECT COUNT(*) FROM items WHERE folder_id = ?1 AND modseq > ?2{filter}"), p.clone(), |r| r.get(0))?;
-        if items > 0 {
+    /// Whether there is something to tell a client that is at `from` (Ping,
+    /// notifications). Changes made by `not_by` don't count.
+    pub fn has_changes(&self, folder_id: i64, from: SyncPoint, not_by: Option<&str>) -> Result<bool> {
+        // One that was still fetching the folder goes on with that.
+        if from.added < from.changed {
             return Ok(true);
         }
-        let deleted: i64 = db.query_row(&format!("SELECT COUNT(*) FROM tombstones WHERE folder_id = ?1 AND modseq > ?2{filter}"), p, |r| r.get(0))?;
-        Ok(deleted > 0)
+        let q = ChangeQueries::new(folder_id, from, i64::MAX, Interest { not_by, since: None });
+        let db = self.db_read();
+        for from in [&q.old, &q.new, &q.gone] {
+            if db.query_opt(&format!("SELECT 1 FROM {from} LIMIT 1"), q.writer.clone(), |r| r.get::<_, i64>(0))?.is_some() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
-    /// Remove tombstones older than `days` (clients that have not synced since then start over).
+    /// The first `most` changes in all folders of a mailbox after `since`. A
+    /// message that was moved is deleted from the old folder first.
+    pub fn mailbox_changes(&self, user_id: i64, since: i64, most: usize) -> Result<MailboxChanges> {
+        let current = self.current_modseq(user_id)?;
+        let folders = format!("folder_id IN (SELECT id FROM folders WHERE user_id = {user_id} AND deleted = 0) AND modseq > {since} AND modseq <= {current}");
+        let q = ChangeQueries {
+            old: format!("items WHERE {folders} AND created_modseq <= {since}"),
+            gone: format!("tombstones t WHERE {folders} AND NOT EXISTS (SELECT 1 FROM items i WHERE i.id = t.item_id AND i.folder_id = t.folder_id)"),
+            new: format!("items WHERE {folders} AND created_modseq > {since}"),
+            writer: Vec::new(),
+        };
+        let db = self.db_read();
+        let mut list = Vec::new();
+        let mut upto = current;
+        for (kind, from, columns) in [(ChangeKind::Delete, &q.gone, OF_GONE), (ChangeKind::Update, &q.old, OF_OLD), (ChangeKind::Add, &q.new, OF_OLD)] {
+            // One that has nothing yet has nothing to delete.
+            if since > 0 || kind != ChangeKind::Delete {
+                let (rows, all) = q.first(&db, from, columns, most, current)?;
+                upto = upto.min(all);
+                list.extend(rows.into_iter().map(|(at, item_id, size)| (at, Change { kind, item_id, size, then: SyncPoint::at(at) })));
+            }
+        }
+        list.retain(|c: &(i64, Change)| c.0 <= upto);
+        list.sort_by_key(|c| c.0);
+        Ok(MailboxChanges { list, upto, current })
+    }
+
+    /// Forgets old deletions, all but the newest [`KEPT_DELETIONS`] of each
+    /// mailbox. A client that last asked before that would never hear of
+    /// them, so it has to start over (see [`Store::forgotten`]), as a phone
+    /// that hasn't been seen for `days`.
     pub fn prune(&self, days: i64) -> Result<()> {
-        let db = self.db();
-        // Tombstones have no timestamp; keep the newest 10 000 per user and drop older sync keys.
-        db.execute(
-            "DELETE FROM tombstones WHERE rowid IN (SELECT rowid FROM (SELECT rowid, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY modseq DESC) AS n FROM tombstones) AS t WHERE t.n > 10000)",
-            params![],
-        )?;
-        db.execute("DELETE FROM sync_keys WHERE created < ?1", [now() - days * 86_400])?;
-        db.execute("DELETE FROM sessions WHERE expires < ?1", [now()])?;
-        drop(db);
+        {
+            let mut db = self.db();
+            let tx = db.transaction()?;
+            let newest: Vec<(i64, i64)> = tx.query_all(
+                &format!("SELECT user_id, modseq FROM (SELECT user_id, modseq, ROW_NUMBER() OVER (PARTITION BY user_id ORDER BY modseq DESC) AS n FROM tombstones) AS t WHERE n = {}", KEPT_DELETIONS + 1),
+                params![],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            for (user, upto) in newest {
+                tx.execute("DELETE FROM tombstones WHERE user_id = ?1 AND modseq <= ?2", [user, upto])?;
+                tx.execute("UPDATE users SET forgotten_modseq = ?2 WHERE id = ?1", [user, upto])?;
+                tx.execute("DELETE FROM sync_keys WHERE user_id = ?1 AND modseq < ?2 AND collection <> 'hierarchy'", [user, upto])?;
+            }
+            // A phone in use keeps the ones of folders where nothing happens.
+            tx.execute(
+                "DELETE FROM sync_keys WHERE created < ?1 AND NOT EXISTS (SELECT 1 FROM devices d WHERE d.user_id = sync_keys.user_id AND d.device_id = sync_keys.device_id AND d.last_seen >= ?1)",
+                [now() - days * 86_400],
+            )?;
+            tx.execute("DELETE FROM sessions WHERE expires < ?1", [now()])?;
+            tx.commit()?;
+        }
         self.prune_push_subscriptions()
+    }
+
+    /// Deletions in this mailbox up to this change number may have been
+    /// forgotten: a client that knows only what was before it starts over.
+    pub fn forgotten(&self, user_id: i64) -> Result<i64> {
+        self.db_read().query_row("SELECT forgotten_modseq FROM users WHERE id = ?1", [user_id], |r| r.get(0))
     }
 
     // ----------------------------------------------------- sync bookkeeping
 
     /// Store a sync key of a device and collection (ActiveSync) with the
-    /// modseq it stands for. Older keys than the previous one are dropped.
-    pub fn save_sync_key(&self, user_id: i64, device: &str, collection: &str, key: i64, modseq: i64) -> Result<()> {
+    /// point it stands for. Older keys than the previous one are dropped.
+    pub fn save_sync_key(&self, user_id: i64, device: &str, collection: &str, key: i64, point: SyncPoint) -> Result<()> {
         let db = self.db();
         db.execute(
-            "INSERT INTO sync_keys (user_id, device_id, collection, sync_key, modseq, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT (user_id, device_id, collection, sync_key) DO UPDATE SET modseq = excluded.modseq, created = excluded.created",
-            params![user_id, device, collection, key, modseq, now()],
+            "INSERT INTO sync_keys (user_id, device_id, collection, sync_key, modseq, added, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (user_id, device_id, collection, sync_key) DO UPDATE SET modseq = excluded.modseq, added = excluded.added, created = excluded.created",
+            params![user_id, device, collection, key, point.changed, point.added, now()],
         )?;
         db.execute(
             "DELETE FROM sync_keys WHERE user_id = ?1 AND device_id = ?2 AND collection = ?3 AND sync_key < CAST(?4 AS BIGINT) - 1",
@@ -3856,24 +4177,24 @@ impl Store {
         Ok(())
     }
 
-    pub fn sync_key(&self, user_id: i64, device: &str, collection: &str, key: i64) -> Result<Option<i64>> {
+    pub fn sync_key(&self, user_id: i64, device: &str, collection: &str, key: i64) -> Result<Option<SyncPoint>> {
         self
-            .db()
+            .db_read()
             .query_row(
-                "SELECT modseq FROM sync_keys WHERE user_id = ?1 AND device_id = ?2 AND collection = ?3 AND sync_key = ?4",
+                "SELECT modseq, added FROM sync_keys WHERE user_id = ?1 AND device_id = ?2 AND collection = ?3 AND sync_key = ?4",
                 params![user_id, device, collection, key],
-                |r| r.get(0),
+                |r| point_from(r, 0),
             )
             .optional()
     }
 
-    pub fn latest_sync_key(&self, user_id: i64, device: &str, collection: &str) -> Result<Option<(i64, i64)>> {
+    pub fn latest_sync_key(&self, user_id: i64, device: &str, collection: &str) -> Result<Option<(i64, SyncPoint)>> {
         self
-            .db()
+            .db_read()
             .query_row(
-                "SELECT sync_key, modseq FROM sync_keys WHERE user_id = ?1 AND device_id = ?2 AND collection = ?3 ORDER BY sync_key DESC LIMIT 1",
+                "SELECT sync_key, modseq, added FROM sync_keys WHERE user_id = ?1 AND device_id = ?2 AND collection = ?3 ORDER BY sync_key DESC LIMIT 1",
                 params![user_id, device, collection],
-                |r| Ok((r.get(0)?, r.get(1)?)),
+                |r| Ok((r.get(0)?, point_from(r, 1)?)),
             )
             .optional()
     }
@@ -3889,7 +4210,7 @@ impl Store {
 
     pub fn device_state(&self, user_id: i64, device: &str, key: &str) -> Result<Option<String>> {
         self
-            .db()
+            .db_read()
             .query_row("SELECT value FROM device_state WHERE user_id = ?1 AND device_id = ?2 AND key = ?3", params![user_id, device, key], |r| r.get(0))
             .optional()
     }
@@ -3901,22 +4222,39 @@ impl Store {
 
     // ------------------------------------------------------------ devices
 
-    pub fn touch_device(&self, user_id: i64, device: &str, device_type: &str, user_agent: &str) -> Result<Device> {
+    /// The device a request comes from, noted with when it was last seen (to
+    /// the minute, as writing holds up everybody else). When an account has
+    /// [`MAX_DEVICES`], a new one takes the place of the one not seen for the
+    /// longest; `None` when an administrator has blocked or wiped them all.
+    pub fn touch_device(&self, user_id: i64, device: &str, device_type: &str, user_agent: &str) -> Result<Option<Device>> {
         let t = now();
+        let device_type: String = device_type.chars().take(100).collect();
+        let user_agent: String = user_agent.chars().take(300).collect();
+        let known = self.device(user_id, device)?;
+        if known.as_ref().is_some_and(|d| t - d.last_seen < 60 && d.device_type == device_type && (user_agent.is_empty() || d.user_agent == user_agent)) {
+            return Ok(known);
+        }
         {
-            let db = self.db();
-            db.execute(
+            let mut db = self.db();
+            let tx = db.transaction()?;
+            if known.is_none() && tx.query_row("SELECT COUNT(*) FROM devices WHERE user_id = ?1", [user_id], |r| r.get::<_, i64>(0))? >= MAX_DEVICES {
+                let longest = tx.query_opt("SELECT device_id FROM devices WHERE user_id = ?1 AND blocked = 0 AND wipe = 0 ORDER BY last_seen, device_id LIMIT 1", [user_id], |r| r.get::<_, String>(0))?;
+                let Some(longest) = longest else { return Ok(None) };
+                Self::forget_device(&tx, user_id, &longest)?;
+            }
+            tx.execute(
                 "INSERT INTO devices (user_id, device_id, device_type, user_agent, first_seen, last_seen) VALUES (?1, ?2, ?3, ?4, ?5, ?5)
                  ON CONFLICT(user_id, device_id) DO UPDATE SET last_seen = excluded.last_seen, device_type = excluded.device_type, user_agent = CASE WHEN excluded.user_agent = '' THEN devices.user_agent ELSE excluded.user_agent END",
                 params![user_id, device, device_type, user_agent, t],
             )?;
+            tx.commit()?;
         }
-        self.device(user_id, device)?.ok_or_else(|| anyhow!("device vanished"))
+        self.device(user_id, device)
     }
 
     pub fn device(&self, user_id: i64, device: &str) -> Result<Option<Device>> {
         self
-            .db()
+            .db_read()
             .query_row(
                 "SELECT user_id, device_id, device_type, user_agent, info, policy_key, wipe, blocked, first_seen, last_seen FROM devices WHERE user_id = ?1 AND device_id = ?2",
                 params![user_id, device],
@@ -3958,10 +4296,16 @@ impl Store {
     }
 
     pub fn remove_device(&self, user_id: i64, device: &str) -> Result<()> {
-        let db = self.db();
-        db.execute("DELETE FROM devices WHERE user_id = ?1 AND device_id = ?2", params![user_id, device])?;
-        db.execute("DELETE FROM sync_keys WHERE user_id = ?1 AND device_id = ?2", params![user_id, device])?;
-        db.execute("DELETE FROM device_state WHERE user_id = ?1 AND device_id = ?2", params![user_id, device])?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        Self::forget_device(&tx, user_id, device)?;
+        tx.commit()
+    }
+
+    fn forget_device(tx: &crate::db::Tx<'_>, user_id: i64, device: &str) -> Result<()> {
+        for table in ["devices", "sync_keys", "device_state"] {
+            tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1 AND device_id = ?2"), params![user_id, device])?;
+        }
         Ok(())
     }
 
@@ -4378,7 +4722,8 @@ fn postgres_backend_smoke() {
     let start = s.current_modseq(u.id).unwrap();
     let raw = b"From: a@b.de\r\nSubject: Projektplan\r\n\r\nHallo Welt";
     let id = s.insert_mail(NewMail { user_id: u.id, folder_id: inbox.id, mime: raw, flags: 0, received: now(), writer: "smtp" }).unwrap();
-    assert!(matches!(&s.changes(inbox.id, start, None).unwrap()[..], [Change::Add(i)] if i.subject == "Projektplan"));
+    let told = |folder: &Folder, from| s.changes(folder, SyncPoint::at(from), Interest::default(), 100).unwrap().list.iter().map(|c| (c.kind, c.item_id)).collect::<Vec<_>>();
+    assert_eq!(told(&inbox, start), [(ChangeKind::Add, id)]);
 
     // Full-text search (dynamic params + ILIKE).
     let hits = s.search(u.id, &[inbox.id], "projektplan", 10).unwrap();
@@ -4390,7 +4735,7 @@ fn postgres_backend_smoke() {
     s.update_flags(id, model::flags::READ, 0, None, "eas:dev1").unwrap();
     let trash = s.folder_by_role(u.id, "deleteditems").unwrap().unwrap();
     s.move_item(id, trash.id, "ews").unwrap();
-    assert!(matches!(&s.changes(inbox.id, mid, None).unwrap()[..], [Change::Delete { .. }]));
+    assert_eq!(told(&inbox, mid), [(ChangeKind::Delete, id)]);
 
     // Mime round-trip through BYTEA.
     assert_eq!(s.mime(id).unwrap().as_deref(), Some(&raw[..]));
@@ -4790,6 +5135,188 @@ mod tests {
         }
     }
 
+    /// What a client is told that was there at `from`.
+    fn told(s: &Store, folder: &Folder, from: i64, not_by: Option<&str>) -> Vec<(ChangeKind, i64)> {
+        s.changes(folder, SyncPoint::at(from), Interest { not_by, since: None }, 100).unwrap().list.iter().map(|c| (c.kind, c.item_id)).collect()
+    }
+
+    fn mails(s: &Store, folder: &Folder, n: usize) -> Vec<i64> {
+        let new = |i| NewMail { user_id: folder.user_id, folder_id: folder.id, mime: b"From: a@b.de\r\nSubject: Hi\r\n\r\nHallo", flags: 0, received: now() + i as i64, writer: "smtp" };
+        (0..n).map(|i| s.insert_mail(new(i)).unwrap()).collect()
+    }
+
+    #[test]
+    fn changes_in_portions_leave_nothing_out() {
+        let (s, u) = test_store();
+        let inbox = s.folder_by_role(u.id, "inbox").unwrap().unwrap();
+        let ids = mails(&s, &inbox, 7);
+        // How a client gets on that is told about `most` at a time.
+        let follow = |mut from: SyncPoint, most: usize, between: &dyn Fn(usize)| {
+            let mut all = Vec::new();
+            for round in 0.. {
+                let c = s.changes(&inbox, from, Interest::default(), most).unwrap();
+                // It can stop after each of them and go on from there.
+                for one in &c.list {
+                    let rest = s.changes(&inbox, one.then, Interest::default(), 100).unwrap();
+                    let own: Vec<i64> = c.list.iter().filter(|x| x.then == one.then).map(|x| x.item_id).collect();
+                    assert!(rest.list.iter().all(|x| !own.contains(&x.item_id)), "{one:?} {rest:?}");
+                }
+                all.push(c.list.iter().map(|x| (x.kind, x.item_id)).collect::<Vec<_>>());
+                from = c.then;
+                between(round);
+                if !c.more && !s.has_changes(inbox.id, from, None).unwrap() {
+                    return (all, from);
+                }
+            }
+            unreachable!()
+        };
+        use ChangeKind::*;
+        // Meanwhile the first, which the client has, and one it doesn't
+        // have yet are read.
+        let read = |round: usize| {
+            if round == 0 {
+                s.update_flags(ids[0], model::flags::READ, 0, None, "web").unwrap();
+                s.update_flags(ids[5], model::flags::READ, 0, None, "web").unwrap();
+            }
+        };
+        let (all, at) = follow(SyncPoint::default(), 2, &read);
+        assert_eq!(all, [vec![(Add, ids[0]), (Add, ids[1])], vec![(Update, ids[0]), (Add, ids[2])], vec![(Add, ids[3]), (Add, ids[4])], vec![(Add, ids[5]), (Add, ids[6])]]);
+        assert_eq!(at, SyncPoint::at(s.current_modseq(u.id).unwrap()));
+        assert_eq!(s.count_changes(&inbox, SyncPoint::default(), Interest::default()).unwrap(), 7);
+        // Emptied at once: told at once.
+        s.empty_folder(inbox.id, false, "web").unwrap();
+        let (new, _) = (mails(&s, &inbox, 1), ());
+        let (all, at) = follow(at, 2, &|_| {});
+        assert_eq!(all.iter().map(Vec::len).collect::<Vec<_>>(), [7, 1]);
+        assert!(all[0].iter().all(|(k, id)| *k == Delete && ids.contains(id)));
+        assert_eq!(all[1], [(Add, new[0])]);
+        assert_eq!(s.count_changes(&inbox, at, Interest::default()).unwrap(), 0);
+        // One that starts then hears nothing of them.
+        assert_eq!(follow(SyncPoint::default(), 2, &|_| {}).0, [vec![(Add, new[0])]]);
+    }
+
+    #[test]
+    fn deletions_long_ago_are_forgotten_openly() {
+        let (s, u) = test_store();
+        let inbox = s.folder_by_role(u.id, "inbox").unwrap().unwrap();
+        s.touch_device(u.id, "phone", "iPhone", "").unwrap().unwrap();
+        for id in mails(&s, &inbox, KEPT_DELETIONS) {
+            s.delete_item(id, "web").unwrap();
+        }
+        s.prune(60).unwrap();
+        assert_eq!(s.forgotten(u.id).unwrap(), 0);
+        let (first, second) = (mails(&s, &inbox, 1)[0], mails(&s, &inbox, 1)[0]);
+        let before = s.current_modseq(u.id).unwrap();
+        for key in [(1, before - KEPT_DELETIONS as i64), (2, before)] {
+            s.save_sync_key(u.id, "phone", &inbox.id.to_string(), key.0, SyncPoint::at(key.1)).unwrap();
+        }
+        s.save_sync_key(u.id, "phone", "hierarchy", 1, SyncPoint::at(1)).unwrap();
+        s.delete_item(first, "web").unwrap();
+        s.delete_item(second, "web").unwrap();
+        s.prune(60).unwrap();
+        // The two oldest are gone: who doesn't know them starts over.
+        let forgotten = s.forgotten(u.id).unwrap();
+        assert!(0 < forgotten && forgotten < before);
+        let key = |collection: &str, key| s.sync_key(u.id, "phone", collection, key).unwrap();
+        assert_eq!(key(&inbox.id.to_string(), 1).is_some(), before - KEPT_DELETIONS as i64 >= forgotten);
+        assert_eq!(key(&inbox.id.to_string(), 2), Some(SyncPoint::at(before)));
+        assert!(key("hierarchy", 1).is_some());
+        assert_eq!(s.changes(&inbox, SyncPoint::at(forgotten), Interest::default(), 100).unwrap().list.len(), KEPT_DELETIONS);
+        // What a phone in use knows stays, however long nothing happened in
+        // the folder.
+        let age = |days: i64| {
+            s.db().execute("UPDATE sync_keys SET created = ?1", [now() - days * 86_400]).unwrap();
+            s.prune(60).unwrap();
+            key(&inbox.id.to_string(), 2).is_some()
+        };
+        assert!(age(100));
+        s.db().execute("UPDATE devices SET last_seen = ?1", [now() - 70 * 86_400]).unwrap();
+        assert!(age(50));
+        assert!(!age(100));
+    }
+
+    #[test]
+    fn an_account_has_so_many_devices() {
+        let (s, u) = test_store();
+        let seen = |id: &str, at: i64| s.db().execute("UPDATE devices SET last_seen = ?1 WHERE device_id = ?2", params![now() - at, id]).unwrap();
+        let has = |id: &str| s.device(u.id, id).unwrap().is_some();
+        for i in 0..MAX_DEVICES {
+            assert!(s.touch_device(u.id, &format!("d{i}"), "iPhone", "").unwrap().is_some());
+            seen(&format!("d{i}"), 1000 - i);
+        }
+        // An administrator doesn't want the two that were quiet for longest.
+        s.set_blocked(u.id, "d0", true).unwrap();
+        s.set_wipe(u.id, "d1", 2).unwrap();
+        s.set_device_state(u.id, "d2", "ping", "x").unwrap();
+        assert!(s.touch_device(u.id, "new", "iPhone", "").unwrap().is_some());
+        assert_eq!(s.devices(Some(u.id)).unwrap().len(), MAX_DEVICES as usize);
+        assert!(has("d0") && has("d1") && !has("d2") && has("d3") && has("new"));
+        assert_eq!(s.device_state(u.id, "d2", "ping").unwrap(), None);
+        for d in s.devices(Some(u.id)).unwrap() {
+            s.set_blocked(u.id, &d.device_id, true).unwrap();
+        }
+        assert!(s.touch_device(u.id, "another", "iPhone", "").unwrap().is_none());
+        // The ones it has are noted as before.
+        seen("d3", 500);
+        assert!(now() - s.touch_device(u.id, "d3", "iPhone", "").unwrap().unwrap().last_seen < 5);
+    }
+
+    #[test]
+    fn a_folder_is_marked_read_as_many_changes() {
+        let (s, u) = test_store();
+        let inbox = s.folder_by_role(u.id, "inbox").unwrap().unwrap();
+        let ids = mails(&s, &inbox, 6);
+        s.update_flags(ids[1], model::flags::READ | model::flags::FLAGGED, 0, None, "web").unwrap();
+        let before = s.current_modseq(u.id).unwrap();
+        assert_eq!(s.mark_folder_read(&inbox, true, "web").unwrap(), 5);
+        assert_eq!(s.current_modseq(u.id).unwrap(), before + 5);
+        // Each with a number of its own, so they can be told in portions.
+        let c = s.changes(&inbox, SyncPoint::at(before), Interest::default(), 2).unwrap();
+        assert!(c.more && c.list.len() == 2);
+        let mut numbers: Vec<i64> = ids.iter().map(|id| s.item(*id).unwrap().unwrap().modseq).filter(|n| *n > before).collect();
+        numbers.sort_unstable();
+        assert_eq!(numbers, (before + 1..=before + 5).collect::<Vec<_>>());
+        assert_eq!(s.unread_count(inbox.id).unwrap(), (6, 0));
+        assert_eq!(s.mark_folder_read(&inbox, true, "web").unwrap(), 0);
+        assert_eq!(s.mark_folder_read(&inbox, false, "web").unwrap(), 6);
+        assert_eq!(s.item(ids[1]).unwrap().unwrap().flags, model::flags::FLAGGED);
+        assert_eq!(s.unread_count(inbox.id).unwrap(), (6, 6));
+    }
+
+    #[test]
+    fn rules_categories_and_replies_have_limits() {
+        let (s, u) = test_store();
+        let why = |e: anyhow::Error| e.downcast_ref::<Refused>().map(|r| r.0);
+        let condition = |v: &str| RuleCondition { field: "subject".into(), value: v.into() };
+        let save = |conditions: &[RuleCondition]| s.save_rule(u.id, None, "Regel", true, false, false, conditions, &[]).map_err(why);
+        assert!(save(&[condition("x")]).is_ok());
+        assert!(matches!(save(&vec![condition("x"); MAX_RULE_PARTS + 1]), Err(Some(_))));
+        // All rules together: this one fits once.
+        let long = [condition(&"x".repeat(MAX_RULES_SIZE * 2 / 3))];
+        let id = save(&long).unwrap();
+        assert!(matches!(save(&long), Err(Some(_))));
+        // In its own place it still does.
+        assert!(s.save_rule(u.id, Some(id), "Anders", true, false, false, &long, &[]).is_ok());
+
+        for i in s.categories(u.id).unwrap().len()..MAX_CATEGORIES as usize {
+            s.create_category(u.id, &format!("Kategorie {i}"), "blue").unwrap();
+        }
+        assert!(matches!(s.create_category(u.id, "Eine mehr", "blue").map_err(why), Err(Some(_))));
+        let one = s.categories(u.id).unwrap()[0].0;
+        assert!(matches!(s.update_category(u.id, one, &"ü".repeat(MAX_CATEGORY_NAME + 1), "blue").map_err(why), Err(Some(_))));
+        assert!(s.update_category(u.id, one, &"ü".repeat(MAX_CATEGORY_NAME), "blue").is_ok());
+        let inbox = s.folder_by_role(u.id, "inbox").unwrap().unwrap();
+        let id = mails(&s, &inbox, 1)[0];
+        let many: Vec<String> = (0..MAX_CATEGORIES_EACH + 5).map(|i| format!("{i}{}", "ü".repeat(MAX_CATEGORY_NAME))).collect();
+        s.update_flags(id, 0, 0, Some(&many), "web").unwrap();
+        let kept = s.item(id).unwrap().unwrap().categories;
+        assert!(kept.len() <= MAX_CATEGORIES_EACH && kept.iter().all(|c| c.chars().count() <= MAX_CATEGORY_NAME));
+
+        let oof = |state: &str, audience: &str, len: usize| OofSettings { state: state.into(), external_audience: audience.into(), internal_reply: "x".repeat(len), ..Default::default() }.checked();
+        assert!(oof("Enabled", "Known", MAX_REPLY).is_ok());
+        assert!(oof("Enabled", "Known", MAX_REPLY + 1).is_err() && oof("<x/>", "All", 1).is_err() && oof("Disabled", "<x/>", 1).is_err());
+    }
+
     #[test]
     fn mailbox_and_changes() {
         let (s, u) = test_store();
@@ -4797,16 +5324,19 @@ mod tests {
         let start = s.current_modseq(u.id).unwrap();
         let raw = b"From: a@b.de\r\nSubject: Hi\r\n\r\nHallo";
         let id = s.insert_mail(NewMail { user_id: u.id, folder_id: inbox.id, mime: raw, flags: 0, received: now(), writer: "smtp" }).unwrap();
-        let c = s.changes(inbox.id, start, None).unwrap();
-        assert!(matches!(&c[..], [Change::Add(i)] if i.subject == "Hi"));
+        assert_eq!(told(&s, &inbox, start, None), [(ChangeKind::Add, id)]);
         let mid = s.current_modseq(u.id).unwrap();
         s.update_flags(id, model::flags::READ, 0, None, "eas:dev1").unwrap();
-        assert!(s.changes(inbox.id, mid, Some("eas:dev1")).unwrap().is_empty());
-        assert!(matches!(&s.changes(inbox.id, mid, Some("ews")).unwrap()[..], [Change::Update(_)]));
+        assert!(told(&s, &inbox, mid, Some("eas:dev1")).is_empty());
+        assert_eq!(told(&s, &inbox, mid, Some("ews")), [(ChangeKind::Update, id)]);
         let trash = s.folder_by_role(u.id, "deleteditems").unwrap().unwrap();
         s.move_item(id, trash.id, "ews").unwrap();
-        assert!(matches!(&s.changes(inbox.id, mid, None).unwrap()[..], [Change::Delete { .. }]));
-        assert!(matches!(&s.changes(trash.id, mid, None).unwrap()[..], [Change::Add(_)]));
+        assert_eq!(told(&s, &inbox, mid, None), [(ChangeKind::Delete, id)]);
+        assert_eq!(told(&s, &trash, mid, None), [(ChangeKind::Add, id)]);
+        // Of the whole mailbox: it leaves the old folder first.
+        let all = s.mailbox_changes(u.id, mid, 100).unwrap();
+        assert_eq!(all.list.iter().map(|(_, c)| c.kind).collect::<Vec<_>>(), [ChangeKind::Delete, ChangeKind::Add]);
+        assert_eq!((all.upto, all.current), (s.current_modseq(u.id).unwrap(), s.current_modseq(u.id).unwrap()));
         assert_eq!(s.unread_count(trash.id).unwrap(), (1, 0));
     }
 

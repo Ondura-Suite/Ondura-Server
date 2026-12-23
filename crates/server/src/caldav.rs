@@ -977,7 +977,7 @@ mod tests {
             }
             // All of them without their contents, and with contents as many as fit.
             let (st, _, xml) = call(&app, &user, "REPORT", &base, &[], &query("")).await;
-            assert_eq!((st, xml.matches(".ics</d:href>").count(), xml.contains("507")), (StatusCode::MULTI_STATUS, 20, false));
+            assert_eq!((st, xml.matches(".ics</d:href>").count(), xml.contains("HTTP/1.1 507")), (StatusCode::MULTI_STATUS, 20, false));
             let (st, _, xml) = call(&app, &user, "REPORT", &base, &[], &query("<c:calendar-data/>")).await;
             let fit = xml.matches(".ics</d:href>").count();
             assert!(st == StatusCode::MULTI_STATUS && (5..20).contains(&fit), "{st} {fit}");
@@ -985,7 +985,7 @@ mod tests {
             // One named a thousand times is one.
             let hrefs = format!("<d:href>{base}e1.ics</d:href>").repeat(1_000);
             let (_, _, xml) = call(&app, &user, "REPORT", &base, &[], &query("<c:calendar-data/>").replace("calendar-query", "calendar-multiget").replace("</c:calendar-multiget>", &format!("{hrefs}</c:calendar-multiget>"))).await;
-            assert_eq!((xml.matches("BEGIN:VEVENT").count(), xml.contains("507")), (1, false));
+            assert_eq!((xml.matches("BEGIN:VEVENT").count(), xml.contains("HTTP/1.1 507")), (1, false));
             assert_eq!(call(&app, &user, "REPORT", &base, &[], &" ".repeat(MAX_ASKED + 1)).await.0, StatusCode::PAYLOAD_TOO_LARGE);
         }
         // What can't be looked up isn't gone: a client would delete it.

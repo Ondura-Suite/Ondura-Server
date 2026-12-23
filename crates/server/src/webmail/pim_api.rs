@@ -480,7 +480,7 @@ pub fn mark_folder_read(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     let folder = app.store.folder(b.folder).map_err(internal)?.filter(|f| f.user_id == user.id).ok_or_else(not_found)?;
-    let count = mark_items_read(app, folder.id)?;
+    let count = app.store.mark_folder_read(&folder, true, WRITER).map_err(internal)?;
     Ok(json!({ "ok": true, "count": count }))
 }
 
@@ -489,19 +489,7 @@ pub fn mark_folder_read(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 pub fn mark_mailbox_read(app: &Shared, user: &User) -> ApiResult {
     let mut count = 0;
     for folder in app.store.folders(user.id).map_err(internal)?.into_iter().filter(|f| f.class == FolderClass::Mail) {
-        if app.store.unread_count(folder.id).map_err(internal)?.1 > 0 {
-            count += mark_items_read(app, folder.id)?;
-        }
+        count += app.store.mark_folder_read(&folder, true, WRITER).map_err(internal)?;
     }
     Ok(json!({ "ok": true, "count": count }))
-}
-
-fn mark_items_read(app: &Shared, folder_id: i64) -> Result<usize, (axum::http::StatusCode, String)> {
-    let mut count = 0;
-    for item in app.store.items(folder_id, 0, 100000).map_err(internal)? {
-        if item.flags & flags::READ == 0 && app.store.update_flags(item.id, flags::READ, 0, None, WRITER).is_ok() {
-            count += 1;
-        }
-    }
-    Ok(count)
 }

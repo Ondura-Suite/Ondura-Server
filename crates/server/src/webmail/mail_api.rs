@@ -839,14 +839,7 @@ fn readable(app: &Shared, user: &User, item: &crate::store::Item, raw: Vec<u8>, 
     let crl = |url: &str| app.store.smime_crl(url);
     let ocsp = |url: &str| app.store.smime_ocsp(url);
     let u = crate::smime::unwrap(&raw, &keys, &crate::smime::Trust { roots: &roots, crl: &crl, ocsp: &ocsp, now: crate::store::now() });
-    // Missing lists and answers are fetched right away, so the next look has
-    // them.
-    let w = &u.wanted;
-    let noted = (!w.crls.is_empty() && app.store.want_smime_crls(&w.crls).is_ok()) | (!w.ocsp.is_empty() && app.store.want_smime_ocsp(&w.ocsp).is_ok());
-    if noted && let Ok(rt) = tokio::runtime::Handle::try_current() {
-        let app = app.clone();
-        rt.spawn(async move { crate::smime::refresh_crls(&app.store).await });
-    }
+    crate::smime::fetch_wanted(app, &u.wanted);
     // Answers can be encrypted for the sender; not when somebody else seems
     // to have written the mail.
     if own
@@ -944,6 +937,15 @@ pub fn flag(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "ok": true }))
 }
 
+/// Something the store didn't keep: the reason, when it is one for the
+/// person.
+fn refused(e: anyhow::Error) -> (axum::http::StatusCode, String) {
+    match e.downcast_ref::<crate::store::Refused>() {
+        Some(why) => bad(why.to_string()),
+        None => internal(e),
+    }
+}
+
 /// GET /categories — the user's colour-category registry.
 pub fn categories(app: &Shared, user: &User) -> ApiResult {
     let cats = app.store.categories(user.id).map_err(internal)?;
@@ -970,10 +972,10 @@ pub fn save_category(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let color = if b.color.trim().is_empty() { "blue".to_string() } else { b.color.trim().to_string() };
     let id = match b.id {
         Some(id) => {
-            app.store.update_category(user.id, id, name, &color).map_err(internal)?;
+            app.store.update_category(user.id, id, name, &color).map_err(refused)?;
             id
         }
-        None => app.store.create_category(user.id, name, &color).map_err(internal)?,
+        None => app.store.create_category(user.id, name, &color).map_err(refused)?,
     };
     Ok(json!({ "ok": true, "id": id }))
 }
@@ -1036,7 +1038,7 @@ pub fn save_rule(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let id = app
         .store
         .save_rule(user.id, b.id, b.name.trim(), b.enabled, b.match_all, b.stop, &b.conditions, &b.actions)
-        .map_err(internal)?;
+        .map_err(refused)?;
     Ok(json!({ "ok": true, "id": id }))
 }
 

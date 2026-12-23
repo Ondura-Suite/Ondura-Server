@@ -1,5 +1,6 @@
 //! FolderSync, folder commands, Sync, GetItemEstimate and Ping.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
@@ -8,12 +9,15 @@ use axum::response::Response;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use ondura_wbxml::{Element, Node};
+use tokio::sync::broadcast::{Receiver, error::RecvError};
 use tracing::debug;
 
 use super::convert::{self, BodyPrefs};
-use super::{Ctx, class_name, empty, folder, folder_type, item_id, server_id, wbxml};
+use super::{Ctx, class_name, empty, folder, folder_type, item_id, room, server_id, wbxml};
+use crate::auth::Standing;
+use crate::http::{Room, no_room};
 use crate::model::{Contact, Event, FolderClass, ItemKind, Note, Task};
-use crate::store::{Change, Folder, Item, now};
+use crate::store::{ChangeKind, Folder, Interest, Item, Notice, SyncPoint, now};
 
 const HIERARCHY: &str = "hierarchy";
 
@@ -40,12 +44,12 @@ fn folder_element(ctx: &Ctx, tag: &str, f: &Folder) -> Element {
 
 fn hierarchy_key(ctx: &Ctx, key: &str) -> Option<i64> {
     let key: i64 = key.trim().parse().ok()?;
-    ctx.app.store.sync_key(ctx.user.id, &ctx.device_id, HIERARCHY, key).ok().flatten()
+    ctx.app.store.sync_key(ctx.user.id, &ctx.device_id, HIERARCHY, key).ok().flatten().map(|p| p.changed)
 }
 
 fn next_hierarchy_key(ctx: &Ctx, modseq: i64) -> Result<i64> {
     let next = ctx.app.store.latest_sync_key(ctx.user.id, &ctx.device_id, HIERARCHY)?.map(|(k, _)| k + 1).unwrap_or(1);
-    ctx.app.store.save_sync_key(ctx.user.id, &ctx.device_id, HIERARCHY, next, modseq)?;
+    ctx.app.store.save_sync_key(ctx.user.id, &ctx.device_id, HIERARCHY, next, SyncPoint::at(modseq))?;
     Ok(next)
 }
 
@@ -190,6 +194,59 @@ pub fn folder_delete(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
     Ok(folder_reply(TAG, "1", Some(key), None))
 }
 
+// ---------------------------------------------------------------- waiting
+
+/// A phone that waits for something to happen (Ping, and Sync with a time to
+/// wait).
+struct Wait<'a> {
+    ctx: &'a Ctx,
+    news: Receiver<Notice>,
+    until: tokio::time::Instant,
+    recheck: tokio::time::Interval,
+}
+
+impl<'a> Wait<'a> {
+    /// To be made before the first look at what there is: what happens after
+    /// that is noticed.
+    fn new(ctx: &'a Ctx, secs: u64) -> Wait<'a> {
+        let mut recheck = tokio::time::interval(Standing::RECHECK * 2);
+        recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        Wait { ctx, news: ctx.app.store.subscribe(), until: tokio::time::Instant::now() + Duration::from_secs(secs), recheck }
+    }
+
+    /// Those of the `folders` in which something happened (all of them when
+    /// it was in the folder list). `None` when the time is over, or when the
+    /// phone may not go on: it learns why from its next request.
+    async fn news(&mut self, folders: &HashSet<i64>) -> Option<HashSet<i64>> {
+        let mut hit = HashSet::new();
+        loop {
+            tokio::select! {
+                notice = self.news.recv() => {
+                    match notice {
+                        Ok(n) if n.user_id != self.ctx.user.id => {}
+                        Ok(n) if n.folder_id != 0 => hit.extend(folders.get(&n.folder_id)),
+                        // The folder list, or more than is remembered.
+                        Ok(_) | Err(RecvError::Lagged(_)) => hit.extend(folders),
+                        Err(RecvError::Closed) => return None,
+                    }
+                    if !hit.is_empty() {
+                        break;
+                    }
+                }
+                _ = tokio::time::sleep_until(self.until) => return None,
+                _ = self.recheck.tick() => {
+                    if !self.ctx.may_go_on() {
+                        return None;
+                    }
+                }
+            }
+        }
+        // There is often more right after.
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        self.ctx.may_go_on().then_some(hit)
+    }
+}
+
 // ------------------------------------------------------------------ sync
 
 /// Earliest date for a FilterType (`None` = everything).
@@ -207,16 +264,9 @@ fn filter_cutoff(filter: u8) -> Option<i64> {
     Some(now() - days * 86_400)
 }
 
+/// The part of a filter the database can't look at (see [`Interest`]).
 fn passes_filter(item: &Item, filter: u8) -> bool {
-    match item.kind {
-        ItemKind::Mail => filter_cutoff(filter).is_none_or(|c| item.received >= c),
-        ItemKind::Event => match filter_cutoff(filter) {
-            None => true,
-            Some(c) => item.event().is_none_or(|e| e.last_end().is_none_or(|end| end >= c)),
-        },
-        ItemKind::Task if filter == 8 => item.task().is_none_or(|t| !t.complete),
-        _ => true,
-    }
+    item.kind != ItemKind::Task || filter != 8 || item.task().is_none_or(|t| !t.complete)
 }
 
 /// Render the ApplicationData of an item.
@@ -239,8 +289,16 @@ pub fn render(ctx: &Ctx, item: &Item, prefs: &BodyPrefs, full: bool) -> Element 
     }
 }
 
-#[derive(Clone)]
-struct CollectionRequest {
+/// The most folders one request can name (Exchange has the same limit).
+const MOST_FOLDERS: usize = 1000;
+
+/// The most changes of its own a phone can send at once. Exchange takes 200.
+const MOST_COMMANDS: usize = 1000;
+
+/// The longest request that is remembered for one that refers to it.
+const LONGEST_KEPT: usize = 100_000;
+
+struct CollectionRequest<'a> {
     key: String,
     id: String,
     get_changes: Option<bool>,
@@ -248,42 +306,49 @@ struct CollectionRequest {
     filter: u8,
     prefs: BodyPrefs,
     deletes_as_moves: bool,
-    commands: Option<Element>,
-    conflict: u8,
+    commands: Option<&'a Element>,
 }
 
-fn parse_collection(c: &Element, default_window: usize) -> CollectionRequest {
+/// A window size as the protocol reads it: none and more than 512 are 512.
+fn window(size: usize) -> usize {
+    if size == 0 { 512 } else { size.min(512) }
+}
+
+fn parse_collection(c: &Element, default_window: usize) -> CollectionRequest<'_> {
     let options = c.children_named("AirSync:Options").find(|o| o.text_of("AirSync:Class").is_none_or(|cl| cl != "SMS")).or_else(|| c.child("AirSync:Options"));
     CollectionRequest {
         key: c.text_of("AirSync:SyncKey").unwrap_or_else(|| "0".into()).trim().to_string(),
         id: c.text_of("AirSync:CollectionId").unwrap_or_default().trim().to_string(),
         get_changes: c.child("AirSync:GetChanges").map(|g| g.content().trim() != "0"),
-        window: c.text_of("AirSync:WindowSize").and_then(|w| w.trim().parse().ok()).unwrap_or(default_window).clamp(1, 512),
+        window: c.text_of("AirSync:WindowSize").and_then(|w| w.trim().parse().ok()).map_or(default_window, window),
         filter: options.and_then(|o| o.text_of("AirSync:FilterType")).and_then(|f| f.trim().parse().ok()).unwrap_or(0),
         prefs: BodyPrefs::parse(options),
         deletes_as_moves: c.text_of("AirSync:DeletesAsMoves").is_none_or(|v| v.trim() != "0"),
-        commands: c.child("AirSync:Commands").cloned(),
-        conflict: options.and_then(|o| o.text_of("AirSync:Conflict")).and_then(|f| f.trim().parse().ok()).unwrap_or(1),
+        commands: c.child("AirSync:Commands"),
     }
 }
 
-struct Pending {
-    req: CollectionRequest,
+struct Pending<'a> {
+    req: CollectionRequest<'a>,
     folder: Option<Folder>,
     status: &'static str,
     responses: Vec<Element>,
-    /// Server changes to send and the modseq the new key stands for.
+    /// Server changes to send, and what the phone knows before and after them.
     commands: Vec<Element>,
     more: bool,
-    new_modseq: i64,
+    from: SyncPoint,
+    point: SyncPoint,
     /// Respond with this collection even without changes.
     force: bool,
 }
 
 /// Apply the client's Add/Change/Delete/Fetch commands.
-fn apply_commands(ctx: &Ctx, folder: &Folder, req: &CollectionRequest, responses: &mut Vec<Element>) -> Result<()> {
-    let Some(cmds) = &req.commands else { return Ok(()) };
+fn apply_commands(ctx: &Ctx, folder: &Folder, req: &CollectionRequest, room: &Room, responses: &mut Vec<Element>) -> Result<()> {
+    let Some(cmds) = req.commands else { return Ok(()) };
     let store = &ctx.app.store;
+    // Only what is in this folder. A phone that hasn't heard yet that a
+    // message was moved elsewhere must not delete it there.
+    let here = |sid: &str| item_id(sid).and_then(|id| store.item(id).ok().flatten()).filter(|i| i.user_id == ctx.user.id && i.folder_id == folder.id);
     for cmd in cmds.elements() {
         match cmd.tag {
             "Add" => {
@@ -324,8 +389,7 @@ fn apply_commands(ctx: &Ctx, folder: &Folder, req: &CollectionRequest, responses
             }
             "Change" => {
                 let sid = cmd.text_of("AirSync:ServerId").unwrap_or_default();
-                let item = item_id(&sid).and_then(|id| store.item(id).ok().flatten()).filter(|i| i.user_id == ctx.user.id);
-                let Some(item) = item else {
+                let Some(item) = here(&sid) else {
                     responses.push(Element::new("AirSync:Change").with_text("AirSync:ServerId", sid).with_text("AirSync:Status", "8"));
                     continue;
                 };
@@ -358,9 +422,7 @@ fn apply_commands(ctx: &Ctx, folder: &Folder, req: &CollectionRequest, responses
             }
             "Delete" => {
                 let sid = cmd.text_of("AirSync:ServerId").unwrap_or_default();
-                let Some(item) = item_id(&sid).and_then(|id| store.item(id).ok().flatten()).filter(|i| i.user_id == ctx.user.id) else {
-                    continue;
-                };
+                let Some(item) = here(&sid) else { continue };
                 if item.kind == ItemKind::Mail && req.deletes_as_moves && folder.role.as_deref() != Some("deleteditems") {
                     let trash = store.ensure_folder(ctx.user.id, "deleteditems")?;
                     store.move_item(item.id, trash.id, &ctx.writer)?;
@@ -371,11 +433,14 @@ fn apply_commands(ctx: &Ctx, folder: &Folder, req: &CollectionRequest, responses
             "Fetch" => {
                 let sid = cmd.text_of("AirSync:ServerId").unwrap_or_default();
                 let mut r = Element::new("AirSync:Fetch").with_text("AirSync:ServerId", sid.clone());
-                match item_id(&sid).and_then(|id| store.item(id).ok().flatten()).filter(|i| i.user_id == ctx.user.id) {
-                    Some(item) => {
+                match here(&sid).map(|item| room.read(item.size, || render(ctx, &item, &req.prefs, true))) {
+                    Some(Some(data)) => {
+                        room.tell(data.weight());
                         r.push_text("AirSync:Status", "1");
-                        r.push(render(ctx, &item, &req.prefs, true));
+                        r.push(data);
                     }
+                    // To be asked for again.
+                    Some(None) => r.push_text("AirSync:Status", "5"),
                     None => r.push_text("AirSync:Status", "8"),
                 }
                 responses.push(r);
@@ -386,199 +451,230 @@ fn apply_commands(ctx: &Ctx, folder: &Folder, req: &CollectionRequest, responses
     Ok(())
 }
 
-/// Server changes for a collection (no side effects).
-fn collect(ctx: &Ctx, folder: &Folder, req: &CollectionRequest, base: i64) -> Result<(Vec<Element>, bool, i64)> {
+/// What happened in a folder that the phone doesn't know yet (no side
+/// effects), as far as its window and the room for this answer allow; then
+/// whether there is more, and what the phone knows after it.
+fn collect(ctx: &Ctx, folder: &Folder, req: &CollectionRequest, from: SyncPoint, room: &Room) -> Result<(Vec<Element>, bool, SyncPoint)> {
     let store = &ctx.app.store;
-    let current = store.current_modseq(ctx.user.id)?;
-    let mut changes: Vec<Change> = store.changes(folder.id, base, Some(&ctx.writer))?.into_iter().filter(|c| c.modseq() <= current).collect();
-    if base == 0 {
-        changes.retain(|c| !matches!(c, Change::Delete { .. }));
-    }
-    // Initial sync: newest mail first is what clients show first.
+    let of = Interest { not_by: Some(&ctx.writer), since: filter_cutoff(req.filter) };
     let mut out = Vec::new();
-    let mut last_modseq = base;
-    let mut more = false;
-    for c in changes {
-        // Changes with the same modseq (bulk operations) stay together.
-        if out.len() >= req.window && c.modseq() != last_modseq {
-            more = true;
-            break;
-        }
-        last_modseq = c.modseq();
-        match c {
-            Change::Add(item) => {
-                if !passes_filter(&item, req.filter) {
+    let mut point = from;
+    // Before what happened at once, which is told at once.
+    let mut before = (from, 0);
+    loop {
+        let changes = store.changes(folder, point, of, req.window)?;
+        let mut items = store.items_by_number(changes.to_load()).peekable();
+        for c in &changes.list {
+            if c.then != point {
+                if out.len() >= req.window || !room.is_left() {
+                    return Ok((out, true, point));
+                }
+                before = (point, out.len());
+                point = c.then;
+            }
+            let sid = server_id(folder.id, c.item_id);
+            let (tag, full) = match c.kind {
+                ChangeKind::Delete => {
+                    out.push(Element::new("AirSync:Delete").with_text("AirSync:ServerId", sid));
                     continue;
                 }
-                out.push(
-                    Element::new("AirSync:Add")
-                        .with_text("AirSync:ServerId", server_id(folder.id, item.id))
-                        .with(render(ctx, &item, &req.prefs, true)),
-                );
+                ChangeKind::Add => ("AirSync:Add", true),
+                ChangeKind::Update => ("AirSync:Change", folder.class != FolderClass::Mail || folder.role.as_deref() == Some("drafts")),
+            };
+            let loaded = match items.peek() {
+                Some(Ok(i)) if i.id != c.item_id => None,
+                _ => items.next().transpose()?,
+            };
+            // One deleted or moved on meanwhile is told of next time.
+            let Some(item) = loaded.filter(|i| i.folder_id == folder.id) else { continue };
+            if c.kind == ChangeKind::Add && !passes_filter(&item, req.filter) {
+                continue;
             }
-            Change::Update(item) => {
-                let full = item.kind != ItemKind::Mail || folder.role.as_deref() == Some("drafts");
-                out.push(
-                    Element::new("AirSync:Change")
-                        .with_text("AirSync:ServerId", server_id(folder.id, item.id))
-                        .with(render(ctx, &item, &req.prefs, full)),
-                );
-            }
-            Change::Delete { item_id, .. } => {
-                out.push(Element::new("AirSync:Delete").with_text("AirSync:ServerId", server_id(folder.id, item_id)));
-            }
+            let full = full || item.kind != ItemKind::Mail;
+            let Some(data) = room.read(if full { item.size } else { 0 }, || render(ctx, &item, &req.prefs, full)) else {
+                out.truncate(before.1);
+                return Ok((out, true, before.0));
+            };
+            room.tell(data.weight());
+            out.push(Element::new(tag).with_text("AirSync:ServerId", sid).with(data));
+        }
+        point = changes.then;
+        if !changes.more {
+            return Ok((out, false, point));
         }
     }
-    let new_modseq = if more { last_modseq } else { current };
-    Ok((out, more, new_modseq))
 }
 
 fn sync_status(code: &str) -> Response {
     wbxml(&Element::new("AirSync:Sync").with_text("AirSync:Status", code))
 }
 
+/// The request as a later one can refer to it: without what the phone wanted
+/// done, and without the sync keys, which move on.
+fn to_remember(request: &Element) -> String {
+    let mut kept = Element::new("AirSync:Sync");
+    for e in request.elements() {
+        if e.tag != "Collections" {
+            kept.push(e.clone());
+            continue;
+        }
+        let mut cols = Element::new("AirSync:Collections");
+        for c in e.children_named("AirSync:Collection") {
+            let mut col = Element::new("AirSync:Collection");
+            c.elements().filter(|x| x.tag != "Commands" && x.tag != "SyncKey").for_each(|x| col.push(x.clone()));
+            cols.push(col);
+        }
+        kept.push(cols);
+    }
+    // One that isn't kept has to be sent in full again.
+    if kept.weight() > LONGEST_KEPT { String::new() } else { B64.encode(kept.encode()) }
+}
+
+/// A partial request put together with the one before it: its folders take
+/// the place of the ones it names again.
+fn merged(mut last: Element, d: &Element) -> Element {
+    if let Some(Node::Element(cols)) = last.children.iter_mut().find(|n| matches!(n, Node::Element(e) if e.tag == "Collections"))
+        && let Some(new) = d.child("AirSync:Collections")
+    {
+        let ids: HashSet<String> = new.children_named("AirSync:Collection").filter_map(|x| x.text_of("AirSync:CollectionId")).collect();
+        cols.children.retain(|n| !matches!(n, Node::Element(e) if e.text_of("AirSync:CollectionId").is_some_and(|id| ids.contains(&id))));
+        new.children_named("AirSync:Collection").for_each(|x| cols.push(x.clone()));
+    }
+    for name in ["AirSync:Wait", "AirSync:HeartbeatInterval", "AirSync:WindowSize"] {
+        last.children.retain(|n| !matches!(n, Node::Element(e) if e.is(name)));
+        if let Some(v) = d.child(name) {
+            last.push(v.clone());
+        }
+    }
+    last
+}
+
 pub async fn sync(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
     let store = &ctx.app.store;
-    // Empty request: repeat the last full request of the device.
-    let cached = store.device_state(ctx.user.id, &ctx.device_id, "sync_request")?.and_then(|s| B64.decode(s).ok()).and_then(|b| Element::decode(&b).ok());
-    let partial = doc.is_some_and(|d| d.has("AirSync:Partial"));
-    let request = match (doc, &cached) {
-        (None, Some(c)) => c.clone(),
-        (None, None) => return Ok(sync_status("13")),
-        (Some(d), Some(c)) if partial => {
-            // Merge: collections of this request replace the cached ones.
-            let mut merged = c.clone();
-            if let Some(Node::Element(cols)) = merged.children.iter_mut().find(|n| matches!(n, Node::Element(e) if e.tag == "Collections")) {
-                let new_ids: HashSet<String> = d.path("Collections").map(|cs| cs.children_named("Collection").filter_map(|x| x.text_of("CollectionId")).collect()).unwrap_or_default();
-                cols.children.retain(|n| !matches!(n, Node::Element(e) if e.text_of("CollectionId").is_some_and(|id| new_ids.contains(&id))));
-                if let Some(cs) = d.path("Collections") {
-                    for x in cs.children_named("Collection") {
-                        cols.push(x.clone());
-                    }
-                }
-            }
-            for name in ["AirSync:Wait", "AirSync:HeartbeatInterval", "AirSync:WindowSize"] {
-                merged.children.retain(|n| !matches!(n, Node::Element(e) if e.is(name)));
-                if let Some(v) = d.child(name) {
-                    merged.push(v.clone());
-                }
-            }
-            merged
-        }
-        (Some(d), _) => d.clone(),
+    // Without a request, or with a part of one, the phone means the last one
+    // it sent in full.
+    let remembered = store.device_state(ctx.user.id, &ctx.device_id, "sync_request")?.unwrap_or_default();
+    let last = || B64.decode(&remembered).ok().and_then(|b| Element::decode(&b).ok());
+    let request = match doc {
+        Some(d) if !d.has("AirSync:Partial") => Cow::Borrowed(d),
+        _ => match (last(), doc) {
+            (None, _) => return Ok(sync_status("13")),
+            (Some(last), None) => Cow::Owned(last),
+            (Some(last), Some(d)) => Cow::Owned(merged(last, d)),
+        },
     };
-    let default_window: usize = request.text_of("AirSync:WindowSize").and_then(|w| w.trim().parse().ok()).unwrap_or(100);
+    let default_window = request.text_of("AirSync:WindowSize").and_then(|w| w.trim().parse().ok()).map_or(100, window);
     let wait_secs: Option<u64> = request
         .text_of("AirSync:HeartbeatInterval")
         .and_then(|h| h.trim().parse().ok())
-        .or_else(|| request.text_of("AirSync:Wait").and_then(|w| w.trim().parse::<u64>().ok()).map(|m| m * 60));
+        .or_else(|| request.text_of("AirSync:Wait").and_then(|w| w.trim().parse::<u64>().ok()).map(|m| m.saturating_mul(60)));
+    let limited = |status: &str, limit: String| Ok(wbxml(&Element::new("AirSync:Sync").with_text("AirSync:Status", status).with_text("AirSync:Limit", limit)));
     if let Some(w) = wait_secs
         && (w < 60 || w > ctx.app.cfg.activesync.max_heartbeat.max(60))
     {
         let limit = if w < 60 { 60 } else { ctx.app.cfg.activesync.max_heartbeat };
-        let tag = "AirSync:Limit";
-        let value = if request.has("AirSync:Wait") { (limit / 60).to_string() } else { limit.to_string() };
-        return Ok(wbxml(&Element::new("AirSync:Sync").with_text("AirSync:Status", "14").with_text(tag, value)));
+        return limited("14", if request.has("AirSync:Wait") { (limit / 60).to_string() } else { limit.to_string() });
     }
-    // Remember the request (without commands) for empty and partial requests.
-    let mut to_cache = request.clone();
-    if let Some(Node::Element(cols)) = to_cache.children.iter_mut().find(|n| matches!(n, Node::Element(e) if e.tag == "Collections")) {
-        for n in cols.children.iter_mut() {
-            if let Node::Element(c) = n {
-                c.children.retain(|x| !matches!(x, Node::Element(e) if e.tag == "Commands" || e.tag == "SyncKey"));
-            }
-        }
-    }
+    let remember = || -> Result<()> {
+        let kept = to_remember(&request);
+        if kept != remembered { store.set_device_state(ctx.user.id, &ctx.device_id, "sync_request", &kept) } else { Ok(()) }
+    };
 
-    let Some(cols) = request.path("Collections") else { return Ok(sync_status("4")) };
+    let Some(cols) = request.child("AirSync:Collections") else { return Ok(sync_status("4")) };
+    let named: Vec<&Element> = cols.children_named("AirSync:Collection").collect();
+    if named.len() > MOST_FOLDERS {
+        return limited("15", MOST_FOLDERS.to_string());
+    }
+    if named.iter().filter_map(|c| c.child("AirSync:Commands")).map(|c| c.elements().count()).sum::<usize>() > MOST_COMMANDS {
+        return Ok(sync_status("4"));
+    }
+    let mut wait = Wait::new(ctx, wait_secs.unwrap_or(0));
+    let first = room();
     let mut pending: Vec<Pending> = Vec::new();
     let mut had_commands = false;
-    for c in cols.children_named("AirSync:Collection") {
+    let mut seen = HashSet::new();
+    for c in named {
         let mut req = parse_collection(c, default_window);
-        // Cached requests carry no sync key: use the latest one of the device.
-        if !c.has("AirSync:SyncKey")
-            && let Some((k, _)) = store.latest_sync_key(ctx.user.id, &ctx.device_id, &req.id)?
-        {
-            req.key = k.to_string();
+        let folder = folder(ctx, &req.id);
+        if let Some(f) = &folder {
+            // Each folder once, however often it is named.
+            if !seen.insert(f.id) {
+                continue;
+            }
+            // A remembered request carries no sync key: the phone means its last one.
+            if !c.has("AirSync:SyncKey")
+                && let Some((k, _)) = store.latest_sync_key(ctx.user.id, &ctx.device_id, &f.id.to_string())?
+            {
+                req.key = k.to_string();
+            }
         }
         had_commands |= req.commands.is_some();
-        let folder = folder(ctx, &req.id);
-        let mut p = Pending { req, folder, status: "1", responses: vec![], commands: vec![], more: false, new_modseq: 0, force: false };
-        let Some(f) = p.folder.clone() else {
+        let mut p = Pending { req, folder, status: "1", responses: vec![], commands: vec![], more: false, from: SyncPoint::default(), point: SyncPoint::default(), force: false };
+        let Some(f) = &p.folder else {
             p.status = "12";
             p.force = true;
             pending.push(p);
             continue;
         };
+        let collection = f.id.to_string();
         if p.req.key == "0" {
-            store.reset_sync(ctx.user.id, &ctx.device_id, Some(&p.req.id))?;
-            p.new_modseq = 0;
+            store.reset_sync(ctx.user.id, &ctx.device_id, Some(&collection))?;
             p.force = true;
             pending.push(p);
             continue;
         }
-        let key: i64 = p.req.key.parse().unwrap_or(-1);
-        let Some(base) = store.sync_key(ctx.user.id, &ctx.device_id, &p.req.id, key)? else {
+        let Some(from) = store.sync_key(ctx.user.id, &ctx.device_id, &collection, p.req.key.parse().unwrap_or(-1))? else {
             p.status = "3";
             p.force = true;
             pending.push(p);
             continue;
         };
-        let mut responses = Vec::new();
-        apply_commands(ctx, &f, &p.req, &mut responses)?;
-        p.force = !responses.is_empty() || p.req.commands.is_some();
-        p.responses = responses;
+        crate::blocking(|| apply_commands(ctx, f, &p.req, &first, &mut p.responses))?;
+        p.force = p.req.commands.is_some();
+        (p.from, p.point) = (from, from);
+        // A phone that doesn't want to hear of changes now gets them later.
         if p.req.get_changes.unwrap_or(true) {
-            let (commands, more, new_modseq) = collect(ctx, &f, &p.req, base)?;
-            p.commands = commands;
-            p.more = more;
-            p.new_modseq = new_modseq;
-        } else {
-            p.new_modseq = base.max(store.current_modseq(ctx.user.id)?);
+            (p.commands, p.more, p.point) = crate::blocking(|| collect(ctx, f, &p.req, from, &first))?;
         }
         pending.push(p);
     }
 
     let nothing = |pending: &[Pending]| pending.iter().all(|p| !p.force && p.commands.is_empty() && !p.more);
     if nothing(&pending) && !had_commands {
-        if let Some(secs) = wait_secs {
-            // Long poll until something changes in one of the folders.
-            let folders: HashSet<i64> = pending.iter().filter_map(|p| p.folder.as_ref().map(|f| f.id)).collect();
-            let mut rx = store.subscribe();
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(secs);
-            loop {
-                let notice = tokio::time::timeout_at(deadline, rx.recv()).await;
-                match notice {
-                    Err(_) => break,
-                    Ok(Ok(n)) if n.user_id == ctx.user.id && (folders.contains(&n.folder_id) || n.folder_id == 0) => {
-                        tokio::time::sleep(Duration::from_millis(300)).await;
-                        let mut changed = false;
-                        for p in pending.iter_mut() {
-                            let Some(f) = p.folder.clone() else { continue };
-                            let key: i64 = p.req.key.parse().unwrap_or(-1);
-                            let Some(base) = store.sync_key(ctx.user.id, &ctx.device_id, &p.req.id, key)? else { continue };
-                            let (commands, more, new_modseq) = collect(ctx, &f, &p.req, base)?;
-                            changed |= !commands.is_empty();
-                            p.commands = commands;
-                            p.more = more;
-                            p.new_modseq = new_modseq;
-                        }
-                        if changed {
-                            break;
-                        }
-                    }
-                    Ok(Err(tokio::sync::broadcast::error::RecvError::Lagged(_))) => {}
-                    Ok(Err(_)) => break,
-                    Ok(Ok(_)) => {}
+        let folders: HashSet<i64> = pending.iter().filter(|p| p.req.get_changes.unwrap_or(true)).filter_map(|p| p.folder.as_ref().map(|f| f.id)).collect();
+        while wait_secs.is_some()
+            && nothing(&pending)
+            && let Some(hit) = wait.news(&folders).await
+        {
+            let room = room();
+            for p in pending.iter_mut() {
+                if let Some(f) = p.folder.as_ref().filter(|f| hit.contains(&f.id)) {
+                    (p.commands, p.more, p.point) = crate::blocking(|| collect(ctx, f, &p.req, p.point, &room))?;
                 }
             }
         }
         if nothing(&pending) {
-            store.set_device_state(ctx.user.id, &ctx.device_id, "sync_request", &B64.encode(to_cache.encode()))?;
+            // The keys stay, but they stand for what has been looked at by
+            // now. Something the phone's filter leaves out would else be news
+            // for each of its next requests, which it then sends all the time.
+            for p in &pending {
+                if let (Some(f), Ok(key)) = (&p.folder, p.req.key.parse())
+                    && p.point != p.from
+                    && store.has_changes(f.id, p.from, Some(&ctx.writer))?
+                {
+                    store.save_sync_key(ctx.user.id, &ctx.device_id, &f.id.to_string(), key, p.point)?;
+                }
+            }
+            remember()?;
             return Ok(empty());
         }
     }
 
+    // There is something, but no memory for it at the moment. Told only that,
+    // the phone would ask again at once.
+    if !had_commands && pending.iter().all(|p| !p.force && p.commands.is_empty()) {
+        return Ok(no_room());
+    }
     let mut collections = Element::new("AirSync:Collections");
     for p in pending {
         let mut c = Element::new("AirSync:Collection");
@@ -587,37 +683,29 @@ pub async fn sync(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
         {
             c.push_text("AirSync:Class", class_name(f.class));
         }
-        if p.status == "1" {
-            let key: i64 = if p.req.key == "0" { 0 } else { p.req.key.parse().unwrap_or(0) };
-            let new_key = key + 1;
-            store.save_sync_key(ctx.user.id, &ctx.device_id, &p.req.id, new_key, p.new_modseq)?;
-            c.push_text("AirSync:SyncKey", new_key.to_string());
-        } else {
-            c.push_text("AirSync:SyncKey", if p.status == "3" { "0".to_string() } else { p.req.key.clone() });
+        match &p.folder {
+            Some(f) if p.status == "1" => {
+                let new_key = p.req.key.parse::<i64>().unwrap_or(0) + 1;
+                store.save_sync_key(ctx.user.id, &ctx.device_id, &f.id.to_string(), new_key, p.point)?;
+                c.push_text("AirSync:SyncKey", new_key.to_string());
+            }
+            _ => c.push_text("AirSync:SyncKey", if p.status == "3" { "0".to_string() } else { p.req.key.clone() }),
         }
         c.push_text("AirSync:CollectionId", p.req.id.clone());
         c.push_text("AirSync:Status", p.status);
         if p.more {
             c.push(Element::new("AirSync:MoreAvailable"));
         }
-        if !p.commands.is_empty() {
-            let mut cmds = Element::new("AirSync:Commands");
-            for x in p.commands {
-                cmds.push(x);
+        for (tag, list) in [("AirSync:Commands", p.commands), ("AirSync:Responses", p.responses)] {
+            if !list.is_empty() {
+                let mut all = Element::new(tag);
+                list.into_iter().for_each(|x| all.push(x));
+                c.push(all);
             }
-            c.push(cmds);
         }
-        if !p.responses.is_empty() {
-            let mut rs = Element::new("AirSync:Responses");
-            for x in p.responses {
-                rs.push(x);
-            }
-            c.push(rs);
-        }
-        let _ = p.req.conflict;
         collections.push(c);
     }
-    store.set_device_state(ctx.user.id, &ctx.device_id, "sync_request", &B64.encode(to_cache.encode()))?;
+    remember()?;
     Ok(wbxml(&Element::new("AirSync:Sync").with(collections)))
 }
 
@@ -628,6 +716,10 @@ pub fn get_item_estimate(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
     let Some(cols) = doc.and_then(|d| d.child("GetItemEstimate:Collections")) else {
         return Ok(wbxml(&root.with(Element::new("GetItemEstimate:Response").with_text("GetItemEstimate:Status", "2"))));
     };
+    if cols.elements().count() > MOST_FOLDERS {
+        return Ok(wbxml(&root.with_text("GetItemEstimate:Status", "103")));
+    }
+    let store = &ctx.app.store;
     for c in cols.children_named("GetItemEstimate:Collection") {
         let id = c.text_of("GetItemEstimate:CollectionId").unwrap_or_default();
         let key = c.text_of("AirSync:SyncKey").unwrap_or_else(|| "0".into());
@@ -638,23 +730,13 @@ pub fn get_item_estimate(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
             root.push(resp);
             continue;
         };
-        let base = if key.trim() == "0" { Some(0) } else { ctx.app.store.sync_key(ctx.user.id, &ctx.device_id, &id, key.trim().parse().unwrap_or(-1))? };
-        let Some(base) = base else {
+        let from = if key.trim() == "0" { Some(SyncPoint::default()) } else { store.sync_key(ctx.user.id, &ctx.device_id, &f.id.to_string(), key.trim().parse().unwrap_or(-1))? };
+        let Some(from) = from else {
             resp.push_text("GetItemEstimate:Status", "4");
             root.push(resp);
             continue;
         };
-        let estimate = ctx
-            .app
-            .store
-            .changes(f.id, base, Some(&ctx.writer))?
-            .iter()
-            .filter(|c| match c {
-                Change::Add(i) => passes_filter(i, filter),
-                Change::Delete { .. } => base > 0,
-                Change::Update(_) => true,
-            })
-            .count();
+        let estimate = store.count_changes(&f, from, Interest { not_by: Some(&ctx.writer), since: filter_cutoff(filter) })?;
         resp.push_text("GetItemEstimate:Status", "1");
         resp.push(Element::new("GetItemEstimate:Collection").with_text("GetItemEstimate:CollectionId", id).with_text("GetItemEstimate:Estimate", estimate.to_string()));
         root.push(resp);
@@ -664,78 +746,84 @@ pub fn get_item_estimate(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
 
 // ------------------------------------------------------------------ ping
 
+fn ping_status(code: &str) -> Response {
+    wbxml(&Element::new("Ping:Ping").with_text("Ping:Status", code))
+}
+
 pub async fn ping(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
     let store = &ctx.app.store;
     let max = ctx.app.cfg.activesync.max_heartbeat.max(60);
-    // Request or the cached one.
+    // What the phone leaves out is as in its last request.
+    let remembered = store.device_state(ctx.user.id, &ctx.device_id, "ping")?.unwrap_or_default();
+    let last: Option<(u64, Vec<String>)> = serde_json::from_str(&remembered).ok();
     let (heartbeat, folders): (u64, Vec<String>) = match doc {
         Some(d) => {
             let hb = d.text_of("Ping:HeartbeatInterval").and_then(|h| h.trim().parse().ok());
-            let ids: Vec<String> = d.path("Folders").map(|f| f.children_named("Ping:Folder").filter_map(|x| x.text_of("Ping:Id")).collect()).unwrap_or_default();
-            let cached: Option<(u64, Vec<String>)> = store.device_state(ctx.user.id, &ctx.device_id, "ping")?.and_then(|s| serde_json::from_str(&s).ok());
-            let hb = hb.or(cached.as_ref().map(|c| c.0)).unwrap_or(480);
-            let ids = if ids.is_empty() { cached.map(|c| c.1).unwrap_or_default() } else { ids };
+            let ids: Vec<String> = d.child("Ping:Folders").map(|f| f.children_named("Ping:Folder").filter_map(|x| x.text_of("Ping:Id")).collect()).unwrap_or_default();
+            let hb = hb.or(last.as_ref().map(|c| c.0)).unwrap_or(480);
+            let ids = if ids.is_empty() { last.map(|c| c.1).unwrap_or_default() } else { ids };
             (hb, ids)
         }
-        None => match store.device_state(ctx.user.id, &ctx.device_id, "ping")?.and_then(|s| serde_json::from_str::<(u64, Vec<String>)>(&s).ok()) {
+        None => match last {
             Some(c) => c,
-            None => return Ok(wbxml(&Element::new("Ping:Ping").with_text("Ping:Status", "3"))),
+            None => return Ok(ping_status("3")),
         },
     };
     if heartbeat < 60 || heartbeat > max {
         return Ok(wbxml(&Element::new("Ping:Ping").with_text("Ping:Status", "5").with_text("Ping:HeartbeatInterval", if heartbeat < 60 { "60".to_string() } else { max.to_string() })));
     }
     if folders.is_empty() {
-        return Ok(wbxml(&Element::new("Ping:Ping").with_text("Ping:Status", "3")));
+        return Ok(ping_status("3"));
     }
-    store.set_device_state(ctx.user.id, &ctx.device_id, "ping", &serde_json::to_string(&(heartbeat, &folders))?)?;
-
-    let mut watched: HashMap<i64, (String, i64)> = HashMap::new();
+    if folders.len() > MOST_FOLDERS {
+        return Ok(wbxml(&Element::new("Ping:Ping").with_text("Ping:Status", "6").with_text("Ping:MaxFolders", MOST_FOLDERS.to_string())));
+    }
+    let mut wait = Wait::new(ctx, heartbeat);
+    let mut watched: HashMap<i64, Option<SyncPoint>> = HashMap::new();
     for id in &folders {
         let Some(f) = folder(ctx, id) else {
-            return Ok(wbxml(&Element::new("Ping:Ping").with_text("Ping:Status", "7")));
+            return Ok(ping_status("7"));
         };
-        let base = store.latest_sync_key(ctx.user.id, &ctx.device_id, id)?.map(|(_, m)| m);
-        watched.insert(f.id, (id.clone(), base.unwrap_or(-1)));
+        watched.insert(f.id, store.latest_sync_key(ctx.user.id, &ctx.device_id, &f.id.to_string())?.map(|(_, p)| p));
     }
-    let changed = |watched: &HashMap<i64, (String, i64)>| -> Result<Vec<String>> {
-        let mut out = Vec::new();
-        for (fid, (id, base)) in watched {
-            if *base < 0 || store.has_changes(*fid, *base, Some(&ctx.writer))? {
-                out.push(id.clone());
-            }
-        }
-        Ok(out)
+    let mut ids: Vec<i64> = watched.keys().copied().collect();
+    ids.sort_unstable();
+    let kept = serde_json::to_string(&(heartbeat, ids.iter().map(i64::to_string).collect::<Vec<_>>()))?;
+    if kept != remembered {
+        store.set_device_state(ctx.user.id, &ctx.device_id, "ping", &kept)?;
+    }
+    // Whether there is something to fetch: always for one never fetched.
+    let changed = |id: i64| match watched[&id] {
+        Some(known) => store.has_changes(id, known, Some(&ctx.writer)),
+        None => Ok(true),
     };
-    let mut rx = store.subscribe();
-    let mut hit = changed(&watched)?;
-    if hit.is_empty() {
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(heartbeat);
-        loop {
-            match tokio::time::timeout_at(deadline, rx.recv()).await {
-                Err(_) => break,
-                Ok(Ok(n)) if n.user_id == ctx.user.id && (watched.contains_key(&n.folder_id) || n.folder_id == 0) => {
-                    if n.folder_id == 0 && store.hierarchy_changes(ctx.user.id, store.latest_sync_key(ctx.user.id, &ctx.device_id, HIERARCHY)?.map(|k| k.1).unwrap_or(0))?.deleted.iter().any(|f| watched.contains_key(&f.id)) {
-                        return Ok(wbxml(&Element::new("Ping:Ping").with_text("Ping:Status", "7")));
-                    }
-                    tokio::time::sleep(Duration::from_millis(300)).await;
-                    hit = changed(&watched)?;
-                    if !hit.is_empty() {
-                        break;
-                    }
-                }
-                Ok(Err(tokio::sync::broadcast::error::RecvError::Closed)) => break,
-                Ok(_) => {}
+    let mut hit = Vec::new();
+    for id in &ids {
+        if changed(*id)? {
+            hit.push(*id);
+        }
+    }
+    let all: HashSet<i64> = ids.into_iter().collect();
+    while hit.is_empty()
+        && let Some(news) = wait.news(&all).await
+    {
+        for id in news {
+            // It can have been deleted.
+            if store.folder(id)?.is_none() {
+                return Ok(ping_status("7"));
+            }
+            if changed(id)? {
+                hit.push(id);
             }
         }
     }
     if hit.is_empty() {
         debug!(device = %ctx.device_id, "ping expired");
-        return Ok(wbxml(&Element::new("Ping:Ping").with_text("Ping:Status", "1")));
+        return Ok(ping_status("1"));
     }
     let mut list = Element::new("Ping:Folders");
     for id in hit {
-        list.push_text("Ping:Folder", id);
+        list.push_text("Ping:Folder", id.to_string());
     }
     Ok(wbxml(&Element::new("Ping:Ping").with_text("Ping:Status", "2").with(list)))
 }

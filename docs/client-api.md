@@ -190,6 +190,8 @@ GET /api/v1/sync?since=<modseq>
 ```json
 {
   "modseq": 412,
+  "more": false,
+  "reset": false,
   "changes": [
     { "type": "add",    "folder": 3, "item": { "id": 91, "kind": "mail", "subject": "…", "flags": 0, "received": 1764000000, "from": {…}, "preview": "…", "hasAttachments": false } },
     { "type": "update", "folder": 3, "item": { "id": 74, "flags": 1, … } },
@@ -202,7 +204,17 @@ Feed items carry `id`, `folderId`, `kind`, `subject`, `from`, `to`, `cc`,
 `received`, `flags` (bits: 1 read, 2 flagged, 4 answered, 8 forwarded, 16
 draft, 32 complete), `categories`, `importance`, `messageId`, `preview`,
 `hasAttachments` and, for PIM items, `data`. A moved item appears as an
-`update` with its new folder (and a `delete` in the old one).
+`add` with its new folder (after a `delete` for the old one): the last entry
+of an item is the one that counts.
+
+One answer holds up to 5,000 changes and about 8 MB. With `"more": true` there
+are others: ask again right away with the `modseq` of this answer.
+
+`"reset": true` means that the client has been away for so long that the
+server no longer knows everything that was deleted since (it keeps the newest
+50,000 deletions of a mailbox), or that the server was set back to a backup.
+Start over then, as with an empty mailbox, or deleted messages stay on the
+device.
 
 `GET /api/v1/sync?since=9223372036854775807` returns only the current modseq,
 which a client takes before listing a folder for the first time.

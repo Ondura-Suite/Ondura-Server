@@ -1,9 +1,12 @@
 //! Reading items from EWS requests (CreateItem, UpdateItem).
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone};
 use chrono_tz::Tz;
 
 use super::write::{parse_days_of_week, parse_index, parse_month};
+use crate::ical::MAX_PEOPLE;
 use crate::mime;
 use crate::model::{Address, Attendee, AttendeeKind, BusyStatus, Contact, Event, Frequency, Importance, Person, Recurrence, Response, Sensitivity, Task, day_of, flags, representable};
 use crate::tzinfo;
@@ -124,13 +127,13 @@ pub fn parse_recurrence(n: &Node, tz: Tz, start_local: NaiveDateTime) -> Option<
     Some(r)
 }
 
-fn attendees(n: Option<&Node>, kind: AttendeeKind, old: &[Attendee]) -> Vec<Attendee> {
-    let Some(n) = n else { return vec![] };
+/// The people of a list, with the answers that are known of them.
+fn attendees(n: &Node, kind: AttendeeKind, answers: &HashMap<String, Response>) -> Vec<Attendee> {
     n.children_named("Attendee")
         .filter_map(|a| {
             let p = persons(Some(a)).into_iter().next()?;
-            let prev = old.iter().find(|o| o.person.email.eq_ignore_ascii_case(&p.email)).map(|o| o.status);
-            Some(Attendee { person: p, kind, status: prev.unwrap_or(Response::NotResponded) })
+            let status = answers.get(&p.email.to_ascii_lowercase()).copied().unwrap_or(Response::NotResponded);
+            Some(Attendee { person: p, kind, status })
         })
         .collect()
 }
@@ -182,14 +185,17 @@ pub fn apply_event(n: &Node, mut e: Event, default_tz: Tz) -> Event {
         e.uid = v.to_string();
     }
     if n.child("RequiredAttendees").is_some() || n.child("OptionalAttendees").is_some() || n.child("Resources").is_some() {
-        let old = e.attendees.clone();
+        let old = std::mem::take(&mut e.attendees);
+        // The first of a name counts.
+        let answers: HashMap<String, Response> = old.iter().rev().map(|a| (a.person.email.to_ascii_lowercase(), a.status)).collect();
         let mut keep: Vec<Attendee> = Vec::new();
         for (name, kind) in [("RequiredAttendees", AttendeeKind::Required), ("OptionalAttendees", AttendeeKind::Optional), ("Resources", AttendeeKind::Resource)] {
             match n.child(name) {
-                Some(list) => keep.extend(attendees(Some(list), kind, &old)),
+                Some(list) => keep.extend(attendees(list, kind, &answers)),
                 None => keep.extend(old.iter().filter(|a| a.kind == kind).cloned()),
             }
         }
+        keep.truncate(MAX_PEOPLE);
         e.attendees = keep;
     }
     if let Some(r) = n.child("Recurrence") {

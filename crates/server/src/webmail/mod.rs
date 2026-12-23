@@ -1183,7 +1183,11 @@ fn own_sessions(app: &Shared, user: &User, method: &Method, api: &str, headers: 
         (&Method::POST, "/security/device/remove") => {
             let b: Value = serde_json::from_slice(body).map_err(|_| bad("invalid request"))?;
             let id = b["deviceId"].as_str().unwrap_or_default();
-            app.store.device(user.id, id).map_err(internal)?.ok_or_else(not_found)?;
+            let d = app.store.device(user.id, id).map_err(internal)?.ok_or_else(not_found)?;
+            // Forgotten, it would come back as a new one that may sync.
+            if d.blocked || d.wipe != 0 {
+                return Err((StatusCode::FORBIDDEN, "An administrator has blocked or wiped this device, so only an administrator can remove it.".into()));
+            }
             app.store.remove_device(user.id, id).map_err(internal)?;
             app.store.audit(&user.email, "device.remove", id);
             Ok(json!({ "ok": true }))

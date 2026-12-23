@@ -273,6 +273,11 @@ impl Hold {
         n <= size || self.grow(n - size)
     }
 
+    /// `n` less.
+    pub fn shrink(&self, n: usize) {
+        self.pool.state().change(self.id, |h| h.size = h.size.saturating_sub(n));
+    }
+
     /// Someone signed in: from now on it counts for the account, no longer
     /// for the address (an office has one for everybody), and isn't taken
     /// away for others. `false` when the account has `most` already.

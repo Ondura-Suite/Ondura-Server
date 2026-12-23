@@ -29,11 +29,14 @@ scripts/            release and third-party notices
 
 ## Data model and synchronisation
 
-Everything lives in one SQLite database (WAL mode). Each mailbox has a **modseq** counter; every change to a folder or item stores the next value, and deleted items leave a **tombstone** with the modseq of the deletion. A client's sync state is therefore just a number:
+Everything lives in one SQLite database (WAL mode). Each mailbox has a **modseq** counter; every change to a folder or item stores the next value, and deleted items leave a **tombstone** with the modseq of the deletion. How far a client is, is therefore two numbers (`SyncPoint`): up to which modseq it was told what was *changed or deleted*, and up to which what was *added*. They differ while it is told of a large folder in portions. With one number for both, a message that was read long after it came would be missing on the device: it is neither new after that number nor changed before it.
 
-- ActiveSync `SyncKey`s map to modseqs per device and collection (`sync_keys` table). Changes made by a device are tagged with its writer id (`eas:<device>`) and not echoed back to it. Windowed responses cut only between different modseqs, so bulk operations are never split.
-- EWS `SyncState` is `S<folder>:<modseq>` for items and `H<modseq>` for the hierarchy.
-- ActiveSync Ping, Sync with `Wait` and EWS streaming notifications wait on an in-process broadcast channel that the store fires on every change.
+- What to tell comes from `Store::changes` (one folder) and `Store::mailbox_changes` (`GET /api/v1/sync`, all folders). Both cut only between different modseqs, so what happened at once (a folder was emptied) is told at once, and the deletion of a moved message comes before its arrival elsewhere.
+- ActiveSync `SyncKey`s map to a `SyncPoint` per device and collection (`sync_keys` table). Changes made by a device are tagged with its writer id (`eas:<device>`) and not echoed back to it.
+- EWS `SyncState` is `S<folder>:<changed>:<added>` for items and `H<modseq>` for the hierarchy.
+- ActiveSync Ping, Sync with `Wait` and EWS streaming notifications wait on an in-process broadcast channel that the store fires on every change. They subscribe before they look the first time, or what happens in between is never told, and see from time to time whether the sign-in is still good.
+- Old tombstones are forgotten (`Store::prune`): `forgotten_modseq` of the account says up to where. A client that is not that far starts over (`reset`, `ErrorInvalidSyncStateData`, `Status` 3).
+- A database error is an error for the client as well. An empty answer would tell it that everything is gone.
 
 The `id` of a row is used once: PostgreSQL never gives it out again, and with SQLite (which would, for the newest row of a table) triggers note the highest id deleted in `used_ids`, and new rows go on after it (`Db::keep_ids`). So what still names a deleted account, conversation or file never means the next one. For this an `INSERT` into a table with an `id` names its columns and adds one row (`INSERT INTO t (a, b) VALUES (…)`).
 

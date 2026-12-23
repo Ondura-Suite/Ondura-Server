@@ -263,3 +263,375 @@ async fn focused_inbox_over_ews() {
     let subjects: Vec<String> = all(&doc, "Subject").iter().map(|s| s.text.clone()).collect();
     assert_eq!(subjects, vec!["Angebote".to_string()]);
 }
+
+// ------------------------------------------------ limits, order and rights
+
+fn role(app: &Shared, name: &str) -> i64 {
+    let user = app.store.user_by_email("niklas@example.com").unwrap().unwrap();
+    app.store.ensure_folder(user.id, name).unwrap().id
+}
+
+fn mail(app: &Shared, folder: i64, subject: &str, body: &str) -> i64 {
+    let user_id = app.store.folder(folder).unwrap().unwrap().user_id;
+    let mime = format!("From: Max <max@other.org>\r\nTo: niklas@example.com\r\nSubject: {subject}\r\n\r\n{body}");
+    app.store.insert_mail(crate::store::NewMail { user_id, folder_id: folder, mime: mime.as_bytes(), flags: 0, received: 1_800_000_000, writer: "smtp" }).unwrap()
+}
+
+/// The codes of the answers, one for each thing asked for.
+fn codes(doc: &Node) -> Vec<String> {
+    all(doc, "ResponseCode").iter().map(|c| c.text.clone()).collect()
+}
+
+fn sync_body(folder: i64, state: &str, most: usize) -> String {
+    format!(
+        r#"<m:SyncFolderItems><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape></m:ItemShape><m:SyncFolderId><t:FolderId Id="F.{folder}"/></m:SyncFolderId><m:SyncState>{state}</m:SyncState><m:MaxChangesReturned>{most}</m:MaxChangesReturned></m:SyncFolderItems><!-- expect-error -->"#
+    )
+}
+
+/// What a sync tells, and whether that was all of it.
+fn told(doc: &Node) -> (Vec<(String, String)>, String, bool) {
+    let changes = doc.find("Changes").unwrap().children.iter().map(|c| (c.name.clone(), c.find("ItemId").unwrap().attr("Id").unwrap().to_string())).collect();
+    (changes, doc.find("SyncState").unwrap().text.clone(), doc.find("IncludesLastItemInRange").unwrap().text == "true")
+}
+
+/// A program that fetches a folder piece by piece hears of everything once,
+/// also of what is changed meanwhile.
+#[tokio::test]
+async fn sync_in_portions() {
+    let (app, user) = App::test();
+    let inbox = role(&app, "inbox");
+    let ids: Vec<i64> = (0..10).map(|i| mail(&app, inbox, &format!("Nr. {i}"), "x")).collect();
+    let id = |i: usize| format!("I.{}", ids[i]);
+    let (changes, state, whole) = told(&call(&app, &sync_body(inbox, "", 4)).await);
+    assert_eq!(changes, (0..4).map(|i| ("Create".to_string(), id(i))).collect::<Vec<_>>());
+    assert!(!whole);
+    // One it has, one it doesn't have yet.
+    for i in [0, 8] {
+        app.store.update_flags(ids[i], crate::model::flags::READ, 0, None, "web").unwrap();
+    }
+    app.store.delete_item(ids[1], "web").unwrap();
+    app.store.delete_item(ids[9], "web").unwrap();
+    let (mut heard, mut state) = (Vec::new(), state);
+    for round in 0.. {
+        assert!(round < 10);
+        let (changes, next, whole) = told(&call(&app, &sync_body(inbox, &state, 4)).await);
+        heard.extend(changes);
+        state = next;
+        if whole {
+            break;
+        }
+    }
+    heard.retain(|(_, i)| *i != id(9));
+    let mut expected = vec![("Update".to_string(), id(0)), ("Delete".to_string(), id(1))];
+    expected.extend((4..9).map(|i| ("Create".to_string(), id(i))));
+    assert_eq!(heard, expected);
+    // Long after it came.
+    app.store.update_flags(ids[2], crate::model::flags::FLAGGED, 0, None, "web").unwrap();
+    let (changes, after, whole) = told(&call(&app, &sync_body(inbox, &state, 512)).await);
+    assert_eq!((changes, whole), (vec![("Update".to_string(), id(2))], true));
+    // The form of earlier versions, which had one number for both.
+    let current = app.store.current_modseq(user.id).unwrap();
+    assert_eq!(told(&call(&app, &sync_body(inbox, &format!("S{inbox}:{current}"), 512)).await), (Vec::new(), after, true));
+    // Of another folder, newer than the server, no state at all.
+    for state in [format!("S{}:{current}", inbox + 1), format!("S{inbox}:{}:{current}", current + 1), format!("S{inbox}:-1"), "x".into()] {
+        assert_eq!(codes(&call(&app, &sync_body(inbox, &state, 512)).await), ["ErrorInvalidSyncStateData"], "{state}");
+    }
+    // It wouldn't hear of deletions that are no longer remembered.
+    for i in 0..60 {
+        let gone = mail(&app, inbox, &format!("Kurz da {i}"), "x");
+        app.store.delete_item(gone, "web").unwrap();
+    }
+    app.store.prune(60).unwrap();
+    assert_eq!(codes(&call(&app, &sync_body(inbox, &state, 512)).await), ["ErrorInvalidSyncStateData"]);
+    assert_eq!(told(&call(&app, &sync_body(inbox, "", 512)).await).0.len(), 8);
+}
+
+/// Numbers, dates and words are sorted by one rule, so that there is an
+/// order at all, and the pages of a list make up the list.
+#[tokio::test]
+async fn lists_are_sorted_and_paged() {
+    let (app, _) = App::test();
+    let inbox = role(&app, "inbox");
+    let subjects = ["10", "9", "1a", "2026-12-23T10:00:00Z", "b", "A", "-1", "2026-12-23", "zz", "0x10", "1e3", "Ä", "10:00", "c", "7", "8.5", "NaN", "inf", "2025", "1b", "02", "2", "x1", "d"];
+    for s in subjects {
+        mail(&app, inbox, s, "x");
+    }
+    let find = |order: &str, offset: usize, most: usize| {
+        format!(
+            r#"<m:FindItem Traversal="Shallow"><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:AdditionalProperties><t:FieldURI FieldURI="item:Subject"/></t:AdditionalProperties></m:ItemShape><m:IndexedPageItemView MaxEntriesReturned="{most}" Offset="{offset}" BasePoint="Beginning"/><m:SortOrder><t:FieldOrder Order="{order}"><t:FieldURI FieldURI="item:Subject"/></t:FieldOrder></m:SortOrder><m:ParentFolderIds><t:FolderId Id="F.{inbox}"/></m:ParentFolderIds></m:FindItem>"#
+        )
+    };
+    let shown = |doc: &Node| all(doc, "Subject").iter().map(|s| s.text.clone()).collect::<Vec<_>>();
+    let mut expected: Vec<String> = subjects.map(str::to_string).to_vec();
+    expected.sort_by_key(|s| s.to_lowercase());
+    let mut pages = Vec::new();
+    loop {
+        let doc = call(&app, &find("Ascending", pages.len(), 5)).await;
+        let root = doc.find("RootFolder").unwrap();
+        pages.extend(shown(&doc));
+        assert_eq!((root.attr("TotalItemsInView"), root.attr("IndexedPagingOffset")), (Some("24"), Some(pages.len().to_string().as_str())));
+        if root.attr("IncludesLastItemInRange") == Some("true") {
+            break;
+        }
+    }
+    assert_eq!(pages, expected);
+    expected.reverse();
+    assert_eq!(shown(&call(&app, &find("Descending", 0, 100)).await), expected);
+}
+
+/// What a request may ask for has limits, and it says when it goes past them.
+#[tokio::test]
+async fn requests_have_limits() {
+    let (app, user) = App::test();
+    let inbox = role(&app, "inbox");
+    mail(&app, inbox, "Angebot 17", "x");
+    let find = |tests: usize, text: &str| {
+        let one = format!(r#"<t:Contains ContainmentMode="Substring" ContainmentComparison="IgnoreCase"><t:FieldURI FieldURI="item:Subject"/><t:Constant Value="{text}"/></t:Contains>"#);
+        format!(
+            r#"<m:FindItem Traversal="Shallow"><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape></m:ItemShape><m:Restriction><t:Or>{}</t:Or></m:Restriction><m:ParentFolderIds><t:FolderId Id="F.{inbox}"/></m:ParentFolderIds></m:FindItem><!-- expect-error -->"#,
+            one.repeat(tests)
+        )
+    };
+    let doc = call(&app, &find(200, "ANGEBOT")).await;
+    assert_eq!((codes(&doc), all(&doc, "Message").len()), (vec!["NoError".to_string()], 1));
+    for (tests, text) in [(300, "a".to_string()), (1, "a".repeat(2_000))] {
+        assert_eq!(codes(&call(&app, &find(tests, &text)).await), ["ErrorRestrictionTooComplex"]);
+    }
+    // Items by the thousand.
+    let get = |n: usize| format!(r#"<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape></m:ItemShape><m:ItemIds>{}</m:ItemIds></m:GetItem><!-- expect-error -->"#, r#"<t:ItemId Id="I.0"/>"#.repeat(n));
+    assert_eq!(codes(&call(&app, &get(5_001)).await), ["ErrorInvalidRequest"]);
+    assert_eq!(codes(&call(&app, &get(2)).await), ["ErrorItemNotFound"; 2]);
+    // Rules.
+    let rule = |words: usize| {
+        format!(
+            r#"<m:UpdateInboxRules><m:Operations><t:CreateRuleOperation><t:Rule><t:DisplayName>Viele</t:DisplayName><t:IsEnabled>true</t:IsEnabled><t:Conditions><t:ContainsSubjectStrings>{}</t:ContainsSubjectStrings></t:Conditions><t:Actions><t:MarkAsRead>true</t:MarkAsRead></t:Actions></t:Rule></t:CreateRuleOperation></m:Operations></m:UpdateInboxRules><!-- expect-error -->"#,
+            "<t:String>Rechnung</t:String>".repeat(words)
+        )
+    };
+    assert_eq!(codes(&call(&app, &rule(101)).await), ["ErrorRulesOverQuota"]);
+    assert!(app.store.rules(user.id).unwrap().is_empty());
+    assert_eq!(codes(&call(&app, &rule(100)).await), ["NoError"]);
+    assert_eq!(app.store.rules(user.id).unwrap().len(), 1);
+}
+
+/// Large messages by the dozen come in several answers.
+#[tokio::test]
+async fn answers_have_an_end() {
+    let (app, _) = App::test();
+    let inbox = role(&app, "inbox");
+    let text = "Zeile\r\n".repeat(6_000);
+    let ids: Vec<i64> = (0..12).map(|i| mail(&app, inbox, &format!("Nr. {i}"), &text)).collect();
+    let mut left = ids.clone();
+    let mut rounds = 0;
+    while !left.is_empty() {
+        rounds += 1;
+        let names: String = left.iter().map(|i| format!(r#"<t:ItemId Id="I.{i}"/>"#)).collect();
+        let doc = call(&app, &format!(r#"<m:GetItem><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:IncludeMimeContent>true</t:IncludeMimeContent></m:ItemShape><m:ItemIds>{names}</m:ItemIds></m:GetItem><!-- expect-error -->"#)).await;
+        let codes = codes(&doc);
+        assert_eq!(codes.len(), left.len());
+        let come = codes.iter().take_while(|c| *c == "NoError").count();
+        assert!((1..6).contains(&come), "{come}");
+        assert!(codes[come..].iter().all(|c| c == "ErrorServerBusy"));
+        assert_eq!(all(&doc, "MimeContent").len(), come);
+        left.drain(..come);
+    }
+    assert!(rounds > 2);
+    // The same with a sync, which says that there is more, and with a list.
+    let shape = r#"<m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:AdditionalProperties><t:FieldURI FieldURI="item:Body"/></t:AdditionalProperties></m:ItemShape>"#;
+    let (mut state, mut heard) = (String::new(), 0);
+    for round in 0.. {
+        assert!(round < 12);
+        let (changes, next, whole) = told(&call(&app, &sync_body(inbox, &state, 512).replace("<m:ItemShape><t:BaseShape>IdOnly</t:BaseShape></m:ItemShape>", shape)).await);
+        heard += changes.len();
+        state = next;
+        if whole {
+            assert!(round > 1);
+            break;
+        }
+    }
+    assert_eq!(heard, ids.len());
+    let mut listed = 0;
+    for round in 0.. {
+        assert!(round < 12);
+        let doc = call(&app, &format!(r#"<m:FindItem Traversal="Shallow">{shape}<m:IndexedPageItemView MaxEntriesReturned="100" Offset="{listed}" BasePoint="Beginning"/><m:ParentFolderIds><t:FolderId Id="F.{inbox}"/></m:ParentFolderIds></m:FindItem>"#)).await;
+        listed += all(&doc, "Message").len();
+        let root = doc.find("RootFolder").unwrap();
+        assert_eq!(root.attr("IndexedPagingOffset"), Some(listed.to_string().as_str()));
+        if root.attr("IncludesLastItemInRange") == Some("true") {
+            assert!(round > 1);
+            break;
+        }
+    }
+    assert_eq!(listed, ids.len());
+}
+
+/// A meeting as it is in a calendar, with an attendee elsewhere.
+fn meeting(app: &Shared, organizer: &str, days: Option<u32>) -> i64 {
+    use crate::model::{Attendee, Event, Frequency, Person, Recurrence};
+    let person = |email: &str| Person { name: String::new(), email: email.into() };
+    let user = app.store.user_by_email("niklas@example.com").unwrap().unwrap();
+    let e = Event {
+        uid: uuid::Uuid::new_v4().to_string(),
+        subject: "Planung".into(),
+        start: 1_800_000_000,
+        end: 1_800_003_600,
+        tz: "Europe/Berlin".into(),
+        organizer: Some(person(organizer)),
+        attendees: ["niklas@example.com", "gast@other.org"].map(|a| Attendee { person: person(a), ..Default::default() }).to_vec(),
+        recurrence: days.map(|n| Recurrence { freq: Frequency::Daily, interval: 1, days: 0, day_of_month: 0, week_of_month: 0, month: 0, until: None, count: Some(n), first_day_of_week: 0 }),
+        ..Default::default()
+    };
+    app.store.insert_pim(user.id, role(app, "calendar"), crate::model::ItemKind::Event, &serde_json::to_string(&e).unwrap(), Some(&e.uid), "web").unwrap()
+}
+
+/// Who was invited can't call a meeting off for the others, and one date of
+/// a series is one date.
+#[tokio::test]
+async fn only_the_organizer_cancels() {
+    let (app, _) = App::test();
+    let cancel = |id: &str| format!(r#"<m:CreateItem MessageDisposition="SendAndSaveCopy"><m:Items><t:CancelCalendarItem><t:ReferenceItemId Id="{id}"/></t:CancelCalendarItem></m:Items></m:CreateItem><!-- expect-error -->"#);
+    let delete = |id: &str| format!(r#"<m:DeleteItem DeleteType="MoveToDeletedItems" SendMeetingCancellations="SendToAllAndSaveCopy"><m:ItemIds><t:ItemId Id="{id}"/></m:ItemIds></m:DeleteItem>"#);
+    let sent = || app.store.queue().unwrap().len();
+    let theirs = meeting(&app, "chefin@other.org", None);
+    assert_eq!(codes(&call(&app, &cancel(&format!("I.{theirs}"))).await), ["ErrorCalendarIsNotOrganizer"]);
+    assert!(app.store.item(theirs).unwrap().is_some());
+    call(&app, &delete(&format!("I.{theirs}"))).await;
+    assert!(app.store.item(theirs).unwrap().is_none());
+    assert_eq!(sent(), 0);
+    // One's own.
+    let series = meeting(&app, "niklas@example.com", Some(5));
+    let dates = |app: &Shared| app.store.item(series).unwrap().and_then(|i| i.event()).map(|e| e.occurrences(0, i64::from(u32::MAX)).len());
+    assert_eq!(dates(&app), Some(5));
+    let day = |n: i64| format!("O.{series}.{}", 1_800_000_000 + n * 86_400);
+    assert_eq!(codes(&call(&app, &cancel(&day(1))).await), ["NoError"]);
+    assert_eq!((dates(&app), sent()), (Some(4), 1));
+    call(&app, &delete(&day(2))).await;
+    assert_eq!((dates(&app), sent()), (Some(3), 2));
+    let last = app.store.queue().unwrap().pop().unwrap();
+    let ics = crate::mime::parse_meta(&last.mime).calendar.unwrap();
+    assert!(ics.contains("METHOD:CANCEL") && ics.contains("RECURRENCE-ID;TZID=Europe/Berlin:20270117T090000"), "{ics}");
+    assert!(crate::mime::bodies(&last.mime).0.unwrap().contains("When: Sun 17.01.2027 09:00"));
+    assert_eq!(codes(&call(&app, &cancel(&format!("I.{series}"))).await), ["NoError"]);
+    assert_eq!((dates(&app), sent()), (None, 3));
+}
+
+/// A calendar view has each date of a series in its place, and as many as
+/// were asked for.
+#[tokio::test]
+async fn a_calendar_view_in_order() {
+    let (app, _) = App::test();
+    let series = meeting(&app, "niklas@example.com", Some(4));
+    let one = meeting(&app, "niklas@example.com", None);
+    let view = |most: usize| {
+        format!(
+            r#"<m:FindItem Traversal="Shallow"><m:ItemShape><t:BaseShape>IdOnly</t:BaseShape><t:AdditionalProperties><t:FieldURI FieldURI="calendar:Start"/></t:AdditionalProperties></m:ItemShape><m:CalendarView MaxEntriesReturned="{most}" StartDate="2027-01-01T00:00:00Z" EndDate="2027-02-28T00:00:00Z"/><m:ParentFolderIds><t:DistinguishedFolderId Id="calendar"/></m:ParentFolderIds></m:FindItem>"#
+        )
+    };
+    let shown = |doc: &Node| all(doc, "ItemId").iter().map(|i| i.attr("Id").unwrap().to_string()).collect::<Vec<_>>();
+    let mut expected = vec![format!("O.{series}.1800000000"), format!("I.{one}")];
+    expected.extend((1..4).map(|n| format!("O.{series}.{}", 1_800_000_000 + n * 86_400)));
+    let doc = call(&app, &view(100)).await;
+    assert_eq!((shown(&doc), doc.find("RootFolder").unwrap().attr("IncludesLastItemInRange")), (expected.clone(), Some("true")));
+    let doc = call(&app, &view(3)).await;
+    assert_eq!((shown(&doc), doc.find("RootFolder").unwrap().attr("IncludesLastItemInRange")), (expected[..3].to_vec(), Some("false")));
+}
+
+/// A message is checked however it gets into the mailbox: at once, or
+/// piece by piece as a draft.
+#[tokio::test]
+async fn drafts_are_checked_like_messages() {
+    let (app, _) = App::test();
+    let drafts = role(&app, "drafts");
+    let user = app.store.user_by_email("niklas@example.com").unwrap().unwrap();
+    let draft = app.store.insert_mail(crate::store::NewMail { user_id: user.id, folder_id: drafts, mime: b"From: niklas@example.com\r\nSubject: Entwurf\r\n\r\nx", flags: crate::model::flags::DRAFT, received: 1, writer: "t" }).unwrap();
+    let b64 = |s: &str| base64::engine::general_purpose::STANDARD.encode(s);
+    let mime = b64("From: niklas@example.com\r\nSubject: Neu\r\n\r\ny");
+    let ways = [
+        format!(r#"<m:CreateItem MessageDisposition="SaveOnly"><m:Items><t:Message><t:MimeContent>{mime}</t:MimeContent></t:Message></m:Items></m:CreateItem>"#),
+        format!(r#"<m:CreateItem MessageDisposition="SaveOnly"><m:Items><t:ReplyToItem><t:ReferenceItemId Id="I.{draft}"/><t:NewBodyContent BodyType="Text">Danke</t:NewBodyContent></t:ReplyToItem></m:Items></m:CreateItem>"#),
+        format!(r#"<m:UpdateItem MessageDisposition="SaveOnly" ConflictResolution="AlwaysOverwrite"><m:ItemChanges><t:ItemChange><t:ItemId Id="I.{draft}"/><t:Updates><t:SetItemField><t:FieldURI FieldURI="item:Subject"/><t:Message><t:Subject>Anders</t:Subject></t:Message></t:SetItemField></t:Updates></t:ItemChange></m:ItemChanges></m:UpdateItem>"#),
+        format!(r#"<m:CreateAttachment><m:ParentItemId Id="I.{draft}"/><m:Attachments><t:FileAttachment><t:Name>a.txt</t:Name><t:Content>{}</t:Content></t:FileAttachment></m:Attachments></m:CreateAttachment>"#, b64("Text")),
+    ];
+    // While the scanner can't be reached, and nothing may pass without it.
+    let scanner = |enabled: bool| {
+        let settings = crate::antivirus::AntivirusSettings { enabled, address: "/nowhere/clamd.ctl".into(), fail_closed: true, ..Default::default() };
+        app.update_settings(&crate::app::SettingsOverrides { antivirus: Some(settings), ..Default::default() }).unwrap();
+    };
+    let before = app.store.current_modseq(user.id).unwrap();
+    scanner(true);
+    for way in &ways {
+        assert_eq!(codes(&call(&app, &format!("{way}<!-- expect-error -->")).await), ["ErrorVirusDetected"], "{way}");
+    }
+    assert_eq!(app.store.current_modseq(user.id).unwrap(), before);
+    scanner(false);
+    for way in &ways {
+        call(&app, way).await;
+    }
+    let raw = app.store.mime(draft).unwrap().unwrap();
+    let raw = String::from_utf8_lossy(&raw);
+    assert!(raw.contains("Subject: Anders") && raw.contains("a.txt"), "{raw}");
+}
+
+async fn stream(app: &Shared, ids: &[&str]) -> std::pin::Pin<Box<dyn futures::Stream<Item = String>>> {
+    use futures::StreamExt;
+    let auth = base64::engine::general_purpose::STANDARD.encode("niklas@example.com:secret");
+    let ids: String = ids.iter().map(|i| format!("<t:SubscriptionId>{i}</t:SubscriptionId>")).collect();
+    let soap = format!(
+        r#"<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/" xmlns:t="{}" xmlns:m="{}"><soap:Body><m:GetStreamingEvents><m:SubscriptionIds>{ids}</m:SubscriptionIds><m:ConnectionTimeout>5</m:ConnectionTimeout></m:GetStreamingEvents></soap:Body></soap:Envelope>"#,
+        super::NS_T, super::NS_M
+    );
+    let req = Request::post("/EWS/Exchange.asmx").header("Authorization", format!("Basic {auth}")).header("Content-Type", "text/xml").body(Body::from(soap)).unwrap();
+    let resp = crate::http::router(app.clone()).oneshot(req).await.unwrap();
+    Box::pin(resp.into_body().into_data_stream().map(|piece| String::from_utf8_lossy(&piece.unwrap()).to_string()))
+}
+
+async fn next(from: &mut std::pin::Pin<Box<dyn futures::Stream<Item = String>>>) -> Option<String> {
+    tokio::time::timeout(std::time::Duration::from_secs(20), futures::StreamExt::next(from)).await.expect("an answer")
+}
+
+/// Notifications tell what happened since the subscription, and end when the
+/// mailbox may no longer be opened or the password isn't the right one any
+/// more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn notifications() {
+    let (app, user) = App::test();
+    let team = app.store.create_user("team@example.com", "Team", "pw", "shared").unwrap();
+    app.store.grant(team.id, user.id, true, false).unwrap();
+    let (own, shared) = (role(&app, "inbox"), app.store.ensure_folder(team.id, "inbox").unwrap().id);
+    let subscribe = |folder: i64| format!(r#"<m:Subscribe><m:StreamingSubscriptionRequest><t:FolderIds><t:FolderId Id="F.{folder}"/></t:FolderIds><t:EventTypes><t:EventType>NewMailEvent</t:EventType></t:EventTypes></m:StreamingSubscriptionRequest></m:Subscribe>"#);
+    let id = |doc: Node| doc.find("SubscriptionId").unwrap().text.clone();
+    let (mine, theirs) = (id(call(&app, &subscribe(own)).await), id(call(&app, &subscribe(shared)).await));
+    let events = |id: &str| format!(r#"<m:GetEvents><m:SubscriptionId>{id}</m:SubscriptionId><m:Watermark>W0</m:Watermark></m:GetEvents><!-- expect-error -->"#);
+    let folders = |doc: &Node| all(doc, "FolderId").iter().map(|f| f.attr("Id").unwrap().to_string()).collect::<Vec<_>>();
+    // Before anybody listens.
+    mail(&app, shared, "Früh", "x");
+    let doc = call(&app, &events(&theirs)).await;
+    assert_eq!(folders(&doc), [format!("F.{shared}")]);
+    assert_eq!(folders(&call(&app, &events(&theirs)).await), Vec::<String>::new());
+    mail(&app, shared, "Dazwischen", "x");
+    let mut news = stream(&app, &[&theirs, &mine]).await;
+    assert!(next(&mut news).await.unwrap().contains("<m:ConnectionStatus>OK</m:ConnectionStatus>"));
+    let told = next(&mut news).await.unwrap();
+    assert!(told.contains(&format!("F.{shared}")) && !told.contains(&format!("F.{own}")), "{told}");
+    mail(&app, own, "Für mich", "x");
+    let told = next(&mut news).await.unwrap();
+    assert!(told.contains(&format!("F.{own}")) && !told.contains(&format!("F.{shared}")), "{told}");
+    // Access to the shared mailbox is taken back.
+    app.store.grant(team.id, user.id, false, false).unwrap();
+    assert!(next(&mut news).await.unwrap().contains("<m:ConnectionStatus>Closed</m:ConnectionStatus>"));
+    assert_eq!(next(&mut news).await, None);
+    assert_eq!(codes(&call(&app, &events(&theirs)).await), ["ErrorSubscriptionNotFound"]);
+    assert!(next(&mut stream(&app, &[&theirs]).await).await.unwrap().contains("ErrorInvalidSubscription"));
+    // Of several it goes on with those that are left.
+    let mut news = stream(&app, &[&theirs, &mine]).await;
+    assert!(next(&mut news).await.unwrap().contains("<m:ConnectionStatus>OK</m:ConnectionStatus>"));
+    app.store.set_password(user.id, "another").unwrap();
+    assert!(next(&mut news).await.unwrap().contains("<m:ConnectionStatus>Closed</m:ConnectionStatus>"));
+}
+
+#[test]
+fn errors_keep_the_inside_to_themselves() {
+    let e = super::EwsError::from(anyhow::anyhow!("no such table: items"));
+    assert_eq!(e.code, "ErrorInternalServerError");
+    assert!(!super::message("GetItem", Err(e)).contains("items"));
+}

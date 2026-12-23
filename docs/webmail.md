@@ -486,13 +486,17 @@ ActiveSync, so a category set in webmail also shows in Outlook and on phones.
 Outlook also reads the colours: the server serves the webmail categories as the
 Exchange master category list (EWS GetUserConfiguration "CategoryList"), and a
 category created or recoloured in Outlook is merged back into the registry.
+There can be 1,000 of them, with names of up to 255 characters, and up to 100
+on one message.
 
 **Rules** — inbox rules run automatically on newly delivered mail. Each rule
 matches on From, To or Subject (all or any conditions) and can move the message
 to a folder, mark it read, categorize it or send it to Deleted Items, optionally
 stopping further rules. Manage rules from the account menu. Because rules run on
 the server at delivery, they apply to every client; Outlook can also display
-them, and create or edit them over EWS (UpdateInboxRules).
+them, and create or edit them over EWS (UpdateInboxRules). A rule has up to 100
+conditions and 100 actions, and all rules of a mailbox together up to 256 KB,
+because each new message is held against all of them.
 
 **Sweep** — right-click a message and choose Sweep to act on every message from
 that sender in the current folder at once: delete them all, keep only the newest,

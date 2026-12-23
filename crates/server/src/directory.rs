@@ -6,21 +6,25 @@ use crate::store::User;
 /// Mailboxes whose name or address contains every word of `query`.
 /// Accounts hidden from the address list are left out.
 pub fn search(app: &Shared, query: &str, limit: usize) -> Vec<User> {
+    matching(&listed(app), query, limit)
+}
+
+/// The address list: all accounts that aren't hidden from it, by name.
+pub fn listed(app: &Shared) -> Vec<User> {
+    let mut all: Vec<User> = app.store.users().unwrap_or_default().into_iter().filter(|u| u.enabled && !u.hidden).collect();
+    all.sort_by_cached_key(|a| a.name.to_lowercase());
+    all
+}
+
+/// Those of the address list whose name or address contains every word of
+/// `query`.
+pub fn matching(list: &[User], query: &str, limit: usize) -> Vec<User> {
     let words: Vec<String> = query.split_whitespace().map(|w| w.to_lowercase()).collect();
-    let mut out: Vec<User> = app
-        .store
-        .users()
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|u| u.enabled && !u.hidden)
-        .filter(|u| {
-            let hay = format!("{} {}", u.name.to_lowercase(), u.email);
-            !words.is_empty() && words.iter().all(|w| hay.contains(w.as_str()))
-        })
-        .collect();
-    out.sort_by_key(|a| a.name.to_lowercase());
-    out.truncate(limit);
-    out
+    let found = list.iter().filter(|u| {
+        let hay = format!("{} {}", u.name.to_lowercase(), u.email);
+        !words.is_empty() && words.iter().all(|w| hay.contains(w.as_str()))
+    });
+    found.take(limit).cloned().collect()
 }
 
 /// Exact match on an address (mailbox or alias).

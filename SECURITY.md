@@ -225,6 +225,13 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   and at most 64 MB in one answer. When the database can't answer, the app
   hears "later" and never "nothing there", which would make it delete its
   copies.
+- **Phones and Outlook.** One request can ask for hundreds of messages, for
+  the same thing any number of times, and in a few bytes for a lot of text
+  (WBXML's string table is refused for that reason). So each request has an
+  allowance of what it may read and be told, counted in the same pool as
+  uploads, and the rest comes with the next one. Requests that wait for
+  news end when the password changes, access to the mailbox is withdrawn or
+  the phone is blocked or to be wiped.
 - **What strangers leave behind.** Booking a time, answering a form and
   registering for a webinar without signing in are limited per address and
   hour. So are the lines that refused mail, failed sign-ins and greylisting
@@ -292,14 +299,19 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 - **Access control.** Mailbox isolation is enforced at the store layer: EWS
   checks access before touching an item or folder, every ActiveSync lookup is
   filtered by the signed-in user, so a guessed id of someone else's item is
-  rejected (no IDOR). Admin endpoints require an administrator. A typed
+  rejected (no IDOR). A phone that is to be wiped gets nothing but that
+  order, and one that says it has done it gets nothing at all; only an
+  administrator can take back a block or a wipe, also for the person's own
+  phone. When a phone asks whether an S/MIME certificate is valid, the
+  answer is that of a real check, with revocation, and never a courtesy. Admin endpoints require an administrator. A typed
   address gives access only to the account it belongs to, never to the one
   that takes mail for addresses nobody has. A library folder with its own
   permissions can't be read or deleted through the folder above it.
 - **Meetings.** Everyone invited knows a meeting's id, so the id alone
-  changes nothing: updates and cancellations count from the organizer (or
-  someone acting for them), an answer for the person who sent it, and a room
-  goes by who really asks for it, not by the organizer the mail names.
+  changes nothing: updates and cancellations are sent for nobody else and
+  count only from the organizer (or someone acting for them), an answer for
+  the person who sent it, and a room goes by who really asks for it, not by
+  the organizer the mail names.
 - **Links for people without an account.** The Admin Center's rules for
   public links hold for every kind of link, to files, libraries and
   documents. What such a link shows is checked at each request, and when the

@@ -163,18 +163,13 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         s.language = Some(l);
     }
     if let Some(o) = b.oof {
-        if !["Disabled", "Enabled", "Scheduled"].contains(&o.state.as_str()) {
-            return Err(bad("invalid out-of-office state"));
-        }
-        if !["None", "Known", "All"].contains(&o.external_audience.as_str()) && !o.external_audience.is_empty() {
-            return Err(bad("invalid audience"));
-        }
         s.oof.state = o.state;
         s.oof.internal_reply = o.internal_reply;
         s.oof.external_reply = o.external_reply;
         s.oof.external_audience = if o.external_audience.is_empty() { "All".into() } else { o.external_audience };
         s.oof.start = o.start;
         s.oof.end = o.end;
+        s.oof = s.oof.checked().map_err(|e| bad(e.to_string()))?;
     }
     if let Some(f) = b.forward_to {
         let f = f.trim();

@@ -75,6 +75,31 @@ fn categories_assign_rename_and_delete() {
     assert!(mail_api::categories(&app, &user).unwrap()["categories"].as_array().unwrap().is_empty());
 }
 
+/// What every delivery has to read stays small, and the person hears why
+/// something isn't saved.
+#[test]
+fn rules_categories_and_replies_have_limits() {
+    let (app, user) = App::test();
+    let refused = |r: Result<serde_json::Value, (StatusCode, String)>, what: &str| {
+        let (status, text) = r.unwrap_err();
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{what}: {text}");
+        assert!(!text.is_empty());
+    };
+    let rule = |words: usize| {
+        let conditions = vec![serde_json::json!({ "field": "subject", "value": "Rechnung" }); words];
+        body(serde_json::json!({ "name": "Viele", "conditions": conditions, "actions": [{ "type": "markRead" }] }))
+    };
+    refused(mail_api::save_rule(&app, &user, &rule(101)), "rule");
+    mail_api::save_rule(&app, &user, &rule(100)).unwrap();
+    let category = |name: String| body(serde_json::json!({ "name": name, "color": "red" }));
+    refused(mail_api::save_category(&app, &user, &category("x".repeat(300))), "category");
+    mail_api::save_category(&app, &user, &category("x".repeat(200))).unwrap();
+    let reply = |text: String| body(serde_json::json!({ "oof": { "state": "Enabled", "externalAudience": "All", "internalReply": text, "externalReply": "" } }));
+    refused(settings_api::save(&app, &user, &reply("x".repeat(200_000))), "reply");
+    settings_api::save(&app, &user, &reply("x".repeat(100_000))).unwrap();
+    assert_eq!(app.store.settings(user.id).unwrap().oof.internal_reply.len(), 100_000);
+}
+
 #[test]
 fn draft_then_list_and_read() {
     let (app, user) = App::test();

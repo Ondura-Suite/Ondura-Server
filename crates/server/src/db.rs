@@ -484,6 +484,11 @@ impl Drop for Tx<'_> {
 /// Tables whose rows SQLite numbers itself (see [`Db::keep_ids`]).
 static NUMBERED: OnceLock<HashSet<String>> = OnceLock::new();
 
+/// Tables a test takes away for a moment, to see what clients are told when
+/// the database can't answer. That PostgreSQL misses them is no mistake.
+#[cfg(test)]
+pub(crate) const TAKEN_AWAY: [&str; 3] = ["site_events", "dav_names", "calendar_shares"];
+
 impl Db {
     /// Never give the id of a deleted row to another one. PostgreSQL doesn't,
     /// but SQLite hands out the highest id again once its row is gone, and
@@ -788,7 +793,9 @@ mod pg {
         // The whole suite on PostgreSQL (ONDURA_TEST_PG_ALL): every refused
         // statement goes to a list, also those the code shrugs off.
         #[cfg(test)]
-        if let Some(path) = std::env::var_os("ONDURA_TEST_PG_ERRORS") {
+        if let Some(path) = std::env::var_os("ONDURA_TEST_PG_ERRORS")
+            && !super::TAKEN_AWAY.iter().any(|t| detail.ends_with(&format!("relation \"{t}\" does not exist")))
+        {
             use std::io::Write;
             if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
                 let _ = writeln!(f, "{detail} || {}", sql.replace('\n', " "));
