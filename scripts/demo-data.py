@@ -3,9 +3,13 @@
 docs/screenshots (scripts/docs-screenshots.cjs).
 
     ondura-server -c dev.toml domain add example.com
-    for each person below: ondura-server -c dev.toml user add <email> --name "<name>" --password "$PW" [--admin]
+    for each person below: ondura-server -c dev.toml user add <email> --name "<name>" --password "$PW"
     ondura-server -c dev.toml serve &
     python3 scripts/demo-data.py http://127.0.0.1:8080 "$PW"
+    ondura-server -c dev.toml user admin anna.berger@example.com on
+
+The last one after the script: it signs in with the account's password, which
+administrators' apps can't.
 
 Needs python-docx, openpyxl, python-pptx and reportlab (pip) for the office
 files. Anna Berger is the one signed in on the screenshots.

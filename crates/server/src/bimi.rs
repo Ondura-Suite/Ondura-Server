@@ -36,7 +36,8 @@ pub fn url(hostname: &str) -> String {
 }
 
 /// The Ondura logo as SVG Tiny PS: served while no own logo is set. On a
-/// full square (mail programs cut it round), not the rounded app tile.
+/// full white square (mail programs cut it round); written by
+/// `scripts/logos.py --server` in ondura-core.
 pub const DEFAULT: &str = include_str!("bimi-default.svg");
 
 /// The organization's own logo, if one is set.

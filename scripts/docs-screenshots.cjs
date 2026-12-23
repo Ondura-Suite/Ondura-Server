@@ -4,7 +4,10 @@
 //   node scripts/docs-screenshots.cjs [names...]
 // Server and account: ONDURA_URL (default http://127.0.0.1:8080),
 // ONDURA_USER (anna.berger@example.com), ONDURA_PASSWORD (Demo-Passw0rd!).
+// Administrators need two-step sign-in, so the script turns it on for the
+// account; before another run: ondura-server -c dev.toml user two-step-reset <email>
 const { chromium } = require('playwright');
+const { createHmac } = require('crypto');
 const path = require('path');
 const URL = (process.env.ONDURA_URL || 'http://127.0.0.1:8080').replace(/\/$/, '');
 const USER = process.env.ONDURA_USER || 'anna.berger@example.com';
@@ -12,6 +15,15 @@ const PW = process.env.ONDURA_PASSWORD || 'Demo-Passw0rd!';
 const OUT = path.resolve(__dirname, '../docs/screenshots');
 const only = process.argv.slice(2);
 const wait = (p, ms = 1500) => p.waitForTimeout(ms);
+let secret = '';
+/** The code of an authenticator app, `ahead` steps of 30 s from now (each code counts once). */
+const code = (ahead) => {
+  const bits = [...secret.replace(/=/g, '')].map((c) => 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'.indexOf(c).toString(2).padStart(5, '0')).join('');
+  const step = Buffer.alloc(8);
+  step.writeBigUInt64BE(BigInt(Math.floor(Date.now() / 30000) + ahead));
+  const h = createHmac('sha1', Buffer.from(bits.match(/.{8}/g).map((b) => parseInt(b, 2)))).update(step).digest();
+  return String((h.readUInt32BE(h[19] & 15) & 0x7fffffff) % 1e6).padStart(6, '0');
+};
 const text = async (p, t) => { await p.getByText(t, { exact: true }).first().click(); await wait(p, 2500); };
 const openFile = (name) => async (p) => { await p.getByText(name, { exact: true }).first().dblclick(); await wait(p, 6000); };
 // name, path, steps
@@ -28,8 +40,12 @@ const SHOTS = [
   ['sites', '/sites', async (p) => { await text(p, 'Marketing'); }],
   ['meet', '/meet', async (p) => { await text(p, 'Projekt Atlas'); }],
   ['admin-center', '/admin', async (p) => {
-    const pw = p.locator('input[type=password]:visible');
-    if (await pw.count()) { await p.locator('input:visible').first().fill(USER); await pw.first().fill(PW); await p.keyboard.press('Enter'); await wait(p, 3000); }
+    await p.fill('#le', USER);
+    await p.fill('#lp', PW);
+    await p.keyboard.press('Enter');
+    await p.fill('#lc', code(1));
+    await p.keyboard.press('Enter');
+    await wait(p, 3000);
     await text(p, 'Accounts');
   }],
 ];
@@ -42,6 +58,8 @@ const SHOTS = [
   await p.fill('#lp', PW);
   await p.keyboard.press('Enter');
   await wait(p, 3000);
+  secret = (await p.evaluate((password) => api('POST', '/security/2fa/begin', { password }), PW)).secret;
+  await p.evaluate((c) => api('POST', '/security/2fa/enable', { code: c }), code(0));
   for (const [name, route, steps] of SHOTS) {
     if (only.length && !only.includes(name)) continue;
     await p.goto(URL + route);
