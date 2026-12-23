@@ -176,7 +176,7 @@ fn revoke_own_app_password(app: &Shared, user: &User, headers: &HeaderMap) -> Re
         return Ok(json!({ "revoked": false }));
     };
     let id = crate::store::kept_id(&crate::store::kept_token(&presented), 12);
-    let revoked = app.store.delete_app_password(user.id, &id).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let revoked = app.store.delete_app_password(user.id, &id).map_err(internal)?;
     crate::auth::forget(user.id);
     if revoked {
         app.store.audit(&user.email, "app-password.revoke", "by the app that used it");
@@ -207,7 +207,7 @@ fn confirmed_two_step_disable(app: &Shared, user: &User, body: &Bytes) -> Result
     if code.is_empty() {
         return refused("Enter a code from your authenticator app as well. Without a field for it, turn two-step sign-in off in the web app.");
     }
-    match app.store.totp_check(user.id, &code).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+    match app.store.totp_check(user.id, &code).map_err(internal)? {
         CodeCheck::Ok => webmail::settings_api::two_step_disable(app, user, body),
         CodeCheck::Wrong => refused("The code is not correct."),
         CodeCheck::Used => refused("This code was used already. Wait for the next code in your app."),
@@ -222,7 +222,7 @@ fn client_app_password(app: &Shared, user: &User, headers: &HeaderMap, body: &By
     }
     let name = serde_json::from_slice::<Value>(body).ok().and_then(|v| v["name"].as_str().map(str::to_string)).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Ondura".to_string());
     let name: String = name.trim().chars().take(80).collect();
-    let pw = app.store.create_mail_app_password(user.id, &name).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
+    let pw = app.store.create_mail_app_password(user.id, &name).map_err(internal)?;
     app.store.audit(&user.email, "app-password.create", &name);
     Ok(json!({ "password": pw, "name": name }))
 }
@@ -380,14 +380,14 @@ pub(crate) fn set_avatar(app: &Shared, user_id: i64, content_type: Option<&str>,
     }
     match app.store.set_avatar(user_id, &ct, data) {
         Ok(()) => axum::Json(json!({ "ok": true })).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({ "error": e.to_string() }))).into_response(),
+        Err(e) => webmail::json_response(Err(internal(e))),
     }
 }
 
 pub(crate) fn delete_avatar(app: &Shared, user_id: i64) -> Response {
     match app.store.delete_avatar(user_id) {
         Ok(()) => axum::Json(json!({ "ok": true })).into_response(),
-        Err(e) => (StatusCode::INTERNAL_SERVER_ERROR, axum::Json(json!({ "error": e.to_string() }))).into_response(),
+        Err(e) => webmail::json_response(Err(internal(e))),
     }
 }
 
@@ -441,7 +441,7 @@ async fn submit(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     crate::smtp::submit::send(app, user, raw, crate::smtp::submit::Options { recipients, save_copy: b.save_copy, ..Default::default() })
         .await
-        .map_err(|e| bad(e.to_string()))?;
+        .map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 

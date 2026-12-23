@@ -499,7 +499,7 @@ pub(crate) fn import_batch(app: &Shared, user: &User, b: ImportBatch) -> Result<
     let store = &app.store;
     let folder = match b.folder_id {
         Some(id) => store.folder(id).map_err(internal)?.filter(|f| f.user_id == user.id && f.class == FolderClass::Mail).ok_or_else(super::not_found)?,
-        None => resolve_folder(store, user.id, &b.folder, &b.roles).map_err(|e| bad(e.to_string()))?,
+        None => resolve_folder(store, user.id, &b.folder, &b.roles).map_err(internal)?,
     };
     let mut seen = known_ids(store, folder.id).map_err(internal)?;
     let (mut imported, mut skipped, mut rejected, mut total) = (0, 0, 0, 0usize);

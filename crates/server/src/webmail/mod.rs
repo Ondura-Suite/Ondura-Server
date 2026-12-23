@@ -18,7 +18,7 @@ use tracing::info;
 use crate::app::Shared;
 use crate::auth::{self, LoginError};
 use crate::model::flags;
-use crate::store::User;
+use crate::store::{FolderRefused, Refused, User};
 
 pub(crate) mod calendar_api;
 mod contacts_api;
@@ -89,8 +89,24 @@ pub(crate) fn not_found() -> (StatusCode, String) {
     (StatusCode::NOT_FOUND, "Not found".into())
 }
 
+/// Why something wasn't done, when that is for the person: a refusal of the
+/// server's own (`bail!("…")`, [`Refused`]). `None` for what the database, the
+/// disk or a library says. That names statements, paths and addresses.
+pub(crate) fn for_people(e: &anyhow::Error) -> Option<String> {
+    let own_words = e.source().is_none() && (e.is::<&'static str>() || e.is::<String>());
+    (own_words || e.is::<Refused>() || e.is::<FolderRefused>()).then(|| e.to_string())
+}
+
+/// The answer to something that wasn't done: the reason, or else that
+/// something went wrong, and the log says what.
 pub(crate) fn internal(e: anyhow::Error) -> (StatusCode, String) {
-    (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+    match for_people(&e) {
+        Some(why) => bad(why),
+        None => {
+            tracing::warn!("a request failed: {e:#}");
+            (StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong on the server. Please try again later.".into())
+        }
+    }
 }
 
 pub(crate) fn parse<T: for<'de> Deserialize<'de>>(body: &Bytes) -> Result<T, (StatusCode, String)> {
@@ -550,7 +566,7 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
     if method == Method::POST && api == "/image" {
         return security_headers(match app.store.add_image(user.id, &body) {
             Ok(token) => axum::Json(json!({ "url": format!("/mail/api/image/{token}") })).into_response(),
-            Err(e) => (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": e.to_string() }))).into_response(),
+            Err(e) => json_response(Err(internal(e))),
         });
     }
     if method == Method::GET

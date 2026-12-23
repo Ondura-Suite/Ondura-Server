@@ -25,6 +25,7 @@ use crate::auth;
 use crate::http::{Line, Peer};
 use crate::netlimit::Pool;
 use crate::store::User;
+use crate::webmail::internal;
 use crate::websocket::{self, Held, Next, Socket};
 
 // -------------------------------------------------------------- realtime hub
@@ -505,7 +506,7 @@ impl Me {
                 let refused = if self.write { change(app, self, here, &v).await } else { Err(anyhow::anyhow!("read-only")) };
                 if let Err(e) = refused {
                     let rev = app.store.doc_revision(self.doc_id).ok().flatten();
-                    here.room.tell(Target::Only(here.conn_id), 0, &json!({ "type": "error", "message": e.to_string(), "rev": rev }));
+                    here.room.tell(Target::Only(here.conn_id), 0, &json!({ "type": "error", "message": internal(e).1, "rev": rev }));
                     // Their text has the change and this one doesn't.
                     here.room.tell(Target::Only(here.conn_id), 0, &json!({ "type": "reset" }));
                 }
@@ -627,13 +628,13 @@ fn owned_or_shared(app: &Shared, user: &User, id: &str) -> Result<i64, (StatusCo
 
 fn require_owner(app: &Shared, user: &User, id: i64) -> Result<(), (StatusCode, String)> {
     // A notebook page is managed through its notebook, not by whoever made it.
-    if app.store.notebook_for_doc(id).map_err(ise)?.is_some() {
+    if app.store.notebook_for_doc(id).map_err(internal)?.is_some() {
         return Err((StatusCode::FORBIDDEN, "This page belongs to a notebook; it is shared, renamed and deleted there.".into()));
     }
-    if app.store.office_item_for_doc(id).map_err(ise)?.is_some() {
+    if app.store.office_item_for_doc(id).map_err(internal)?.is_some() {
         return Err((StatusCode::FORBIDDEN, "This is an opened file; it is shared, renamed and deleted in Files.".into()));
     }
-    let doc = app.store.doc(id).map_err(ise)?.ok_or((StatusCode::NOT_FOUND, "Not found".into()))?;
+    let doc = app.store.doc(id).map_err(internal)?.ok_or((StatusCode::NOT_FOUND, "Not found".into()))?;
     if !manages(app, user, &doc)? {
         return Err((StatusCode::FORBIDDEN, "Only the owner can do that.".into()));
     }
@@ -645,14 +646,10 @@ fn require_owner(app: &Shared, user: &User, id: i64) -> Result<(), (StatusCode, 
 /// or drive (they also see and take back the links others made).
 fn manages(app: &Shared, user: &User, doc: &super::docstore::Doc) -> Result<bool, (StatusCode, String)> {
     if doc.owner_id == user.id {
-        return Ok(app.store.doc_access(user.id, doc.id).map_err(ise)?.is_some_and(|a| a.write));
+        return Ok(app.store.doc_access(user.id, doc.id).map_err(internal)?.is_some_and(|a| a.write));
     }
-    let Some(item) = app.store.drive_item_for_doc(doc.id).map_err(ise)? else { return Ok(false) };
-    Ok(app.store.item_role(user.id, item.drive_id, Some(item.id)).map_err(ise)?.is_some_and(|r| r.can_admin()))
-}
-
-fn ise(e: anyhow::Error) -> (StatusCode, String) {
-    (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+    let Some(item) = app.store.drive_item_for_doc(doc.id).map_err(internal)? else { return Ok(false) };
+    Ok(app.store.item_role(user.id, item.drive_id, Some(item.id)).map_err(internal)?.is_some_and(|r| r.can_admin()))
 }
 
 // ------------------------------------------------------- preview and export
@@ -723,7 +720,7 @@ fn export(app: &Shared, user: &User, id: &str, query: &str) -> Response {
 
 fn list_comments(app: &Shared, user: &User, id: &str) -> ApiResult {
     let id = owned_or_shared(app, user, id)?;
-    let comments = app.store.doc_comments(id).map_err(ise)?;
+    let comments = app.store.doc_comments(id).map_err(internal)?;
     Ok(json!({ "comments": comments }))
 }
 
@@ -742,7 +739,7 @@ fn add_comment(app: &Shared, user: &User, id: &str, body: &Bytes) -> ApiResult {
     }
     let id = owned_or_shared(app, user, id)?;
     let b: Body = parse(body)?;
-    let cid = app.store.add_comment(id, user.id, b.parent, b.start, b.end, &b.body).map_err(|e| (StatusCode::BAD_REQUEST, e.to_string()))?;
+    let cid = app.store.add_comment(id, user.id, b.parent, b.start, b.end, &b.body).map_err(internal)?;
     notify(id, "comments");
     let no_access = notify_mentions(app, user, id, &b.body);
     Ok(json!({ "id": cid, "noAccess": no_access }))
@@ -757,12 +754,12 @@ fn resolve_comment(app: &Shared, user: &User, id: &str, cid: &str, body: &Bytes)
     let id = owned_or_shared(app, user, id)?;
     let cid: i64 = cid.parse().map_err(|_| (StatusCode::NOT_FOUND, "Not found".to_string()))?;
     let b: Body = parse(body)?;
-    let c = app.store.doc_comment(id, cid).map_err(ise)?.ok_or((StatusCode::NOT_FOUND, "Not found".into()))?;
-    let can_write = app.store.doc_access(user.id, id).map_err(ise)?.is_some_and(|a| a.write);
+    let c = app.store.doc_comment(id, cid).map_err(internal)?.ok_or((StatusCode::NOT_FOUND, "Not found".into()))?;
+    let can_write = app.store.doc_access(user.id, id).map_err(internal)?.is_some_and(|a| a.write);
     if c.user_id != user.id && !can_write {
         return Err((StatusCode::FORBIDDEN, "You can't do that.".into()));
     }
-    app.store.set_comment_resolved(cid, b.resolved).map_err(ise)?;
+    app.store.set_comment_resolved(cid, b.resolved).map_err(internal)?;
     notify(id, "comments");
     Ok(json!({ "ok": true }))
 }
@@ -771,15 +768,15 @@ fn resolve_comment(app: &Shared, user: &User, id: &str, cid: &str, body: &Bytes)
 fn delete_comment(app: &Shared, user: &User, id: &str, cid: &str) -> ApiResult {
     let id = owned_or_shared(app, user, id)?;
     let cid: i64 = cid.parse().map_err(|_| (StatusCode::NOT_FOUND, "Not found".to_string()))?;
-    let c = app.store.doc_comment(id, cid).map_err(ise)?.ok_or((StatusCode::NOT_FOUND, "Not found".into()))?;
-    let owner = match app.store.doc(id).map_err(ise)? {
+    let c = app.store.doc_comment(id, cid).map_err(internal)?.ok_or((StatusCode::NOT_FOUND, "Not found".into()))?;
+    let owner = match app.store.doc(id).map_err(internal)? {
         Some(d) => manages(app, user, &d)?,
         None => false,
     };
     if c.user_id != user.id && !owner {
         return Err((StatusCode::FORBIDDEN, "You can't do that.".into()));
     }
-    app.store.delete_comment(cid).map_err(ise)?;
+    app.store.delete_comment(cid).map_err(internal)?;
     notify(id, "comments");
     Ok(json!({ "ok": true }))
 }
@@ -844,21 +841,21 @@ fn notify_mentions(app: &Shared, author: &User, doc_id: i64, text: &str) -> Vec<
 
 fn get_doc(app: &Shared, user: &User, id: &str) -> ApiResult {
     let id = owned_or_shared(app, user, id)?;
-    let doc = app.store.doc(id).map_err(ise)?.ok_or((StatusCode::NOT_FOUND, "Not found".into()))?;
-    let access = app.store.doc_access(user.id, id).map_err(ise)?.unwrap();
+    let doc = app.store.doc(id).map_err(internal)?.ok_or((StatusCode::NOT_FOUND, "Not found".into()))?;
+    let access = app.store.doc_access(user.id, id).map_err(internal)?.unwrap();
     let shares: Vec<Value> = app
         .store
         .doc_shares(id)
-        .map_err(ise)?
+        .map_err(internal)?
         .iter()
         .map(|(_, email, name, w)| json!({ "email": email, "name": name, "canWrite": w }))
         .collect();
-    let notebook = app.store.notebook_for_doc(id).map_err(ise)?;
-    let file = app.store.office_item_for_doc(id).map_err(ise)?;
+    let notebook = app.store.notebook_for_doc(id).map_err(internal)?;
+    let file = app.store.office_item_for_doc(id).map_err(internal)?;
     let owned = notebook.is_none() && file.is_none() && manages(app, user, &doc)?;
     // Only the owner manages and sees the share links.
     let links: Vec<Value> = if owned {
-        app.store.doc_links(id).map_err(ise)?.iter().map(|(token, w, expires)| json!({ "token": token, "canWrite": w, "expires": expires })).collect()
+        app.store.doc_links(id).map_err(internal)?.iter().map(|(token, w, expires)| json!({ "token": token, "canWrite": w, "expires": expires })).collect()
     } else {
         Vec::new()
     };
@@ -871,7 +868,7 @@ fn get_doc(app: &Shared, user: &User, id: &str) -> ApiResult {
 fn delete_doc(app: &Shared, user: &User, id: &str) -> ApiResult {
     let id = owned_or_shared(app, user, id)?;
     require_owner(app, user, id)?;
-    app.store.delete_doc(id).map_err(ise)?;
+    app.store.delete_doc(id).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -887,8 +884,8 @@ fn create_link(app: &Shared, user: &User, id: &str, body: &Bytes) -> ApiResult {
         can_write: bool,
     }
     let b: B = parse(body)?;
-    if let Some(item) = app.store.drive_item_for_doc(id).map_err(ise)?
-        && let Some(l) = app.store.kept_inside(item.id).map_err(ise)?
+    if let Some(item) = app.store.drive_item_for_doc(id).map_err(internal)?
+        && let Some(l) = app.store.kept_inside(item.id).map_err(internal)?
     {
         return Err((StatusCode::BAD_REQUEST, format!("This is labelled \u{201c}{}\u{201d} and stays inside the organisation; it can't get a share link.", l.name)));
     }
@@ -897,7 +894,7 @@ fn create_link(app: &Shared, user: &User, id: &str, body: &Bytes) -> ApiResult {
         return Err((StatusCode::BAD_REQUEST, "Links on this server need a password, which links to documents don't have. Share the document with people, or share an exported file.".into()));
     }
     let expires = crate::webmail::drive_api::check_link(app, false, b.can_write, false, None, None)?;
-    let token = app.store.create_link(id, b.can_write, expires).map_err(ise)?;
+    let token = app.store.create_link(id, b.can_write, expires).map_err(internal)?;
     app.store.audit(&user.email, "share.link.create", &format!("document #{id} {}", if b.can_write { "edit" } else { "view" }));
     Ok(json!({ "ok": true, "token": token, "canWrite": b.can_write }))
 }
@@ -914,14 +911,14 @@ fn update_link(app: &Shared, user: &User, id: &str, body: &Bytes) -> ApiResult {
         can_write: bool,
     }
     let b: B = parse(body)?;
-    if app.store.link_doc(&b.token).map_err(ise)? != Some(id) {
+    if app.store.link_doc(&b.token).map_err(internal)? != Some(id) {
         return Err((StatusCode::NOT_FOUND, "Unknown link".into()));
     }
     let policy = app.link_policy();
     if b.can_write && !(policy.enabled && policy.allow_upload) {
         return Err((StatusCode::FORBIDDEN, "Links on this server can only let people view.".into()));
     }
-    app.store.set_link_write(&b.token, b.can_write).map_err(ise)?;
+    app.store.set_link_write(&b.token, b.can_write).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -934,10 +931,10 @@ fn revoke_link(app: &Shared, user: &User, id: &str, body: &Bytes) -> ApiResult {
         token: String,
     }
     let b: B = parse(body)?;
-    if app.store.link_doc(&b.token).map_err(ise)? != Some(id) {
+    if app.store.link_doc(&b.token).map_err(internal)? != Some(id) {
         return Err((StatusCode::NOT_FOUND, "Unknown link".into()));
     }
-    app.store.revoke_link(&b.token).map_err(ise)?;
+    app.store.revoke_link(&b.token).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -949,7 +946,7 @@ fn rename_doc(app: &Shared, user: &User, id: &str, body: &Bytes) -> ApiResult {
         name: String,
     }
     let b: B = parse(body)?;
-    app.store.rename_doc(id, &b.name).map_err(ise)?;
+    app.store.rename_doc(id, &b.name).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -964,12 +961,12 @@ fn share_doc(app: &Shared, user: &User, id: &str, body: &Bytes) -> ApiResult {
         can_write: bool,
     }
     let b: B = parse(body)?;
-    let target = app.store.user_by_email(&b.email).map_err(ise)?.ok_or((StatusCode::NOT_FOUND, "No such user".into()))?;
+    let target = app.store.user_by_email(&b.email).map_err(internal)?.ok_or((StatusCode::NOT_FOUND, "No such user".into()))?;
     if target.id == user.id {
         return Err((StatusCode::BAD_REQUEST, "The document already belongs to you.".into()));
     }
-    let had_access = app.store.doc_access(target.id, id).map_err(ise)?.is_some();
-    app.store.share_doc(id, target.id, b.can_write).map_err(ise)?;
+    let had_access = app.store.doc_access(target.id, id).map_err(internal)?.is_some();
+    app.store.share_doc(id, target.id, b.can_write).map_err(internal)?;
     app.store.audit(&user.email, "share.document", &format!("document #{id} {} {}", target.email, if b.can_write { "edit" } else { "view" }));
     if !had_access {
         let name = app.store.doc(id).ok().flatten().map(|d| d.name).unwrap_or_default();
@@ -986,8 +983,8 @@ fn unshare_doc(app: &Shared, user: &User, id: &str, body: &Bytes) -> ApiResult {
         email: String,
     }
     let b: B = parse(body)?;
-    if let Some(target) = app.store.user_by_email(&b.email).map_err(ise)? {
-        app.store.unshare_doc(id, target.id).map_err(ise)?;
+    if let Some(target) = app.store.user_by_email(&b.email).map_err(internal)? {
+        app.store.unshare_doc(id, target.id).map_err(internal)?;
         app.store.audit(&user.email, "share.document.remove", &format!("document #{id} {}", target.email));
     }
     Ok(json!({ "ok": true }))
@@ -995,7 +992,7 @@ fn unshare_doc(app: &Shared, user: &User, id: &str, body: &Bytes) -> ApiResult {
 
 fn history(app: &Shared, user: &User, id: &str) -> ApiResult {
     let id = owned_or_shared(app, user, id)?;
-    let rows = app.store.doc_history(id, 200).map_err(ise)?;
+    let rows = app.store.doc_history(id, 200).map_err(internal)?;
     let list: Vec<Value> = rows
         .into_iter()
         .map(|(rev, email, name, ts, added, removed)| json!({ "rev": rev, "email": email, "name": name, "ts": ts, "added": added, "removed": removed }))
@@ -1006,14 +1003,14 @@ fn history(app: &Shared, user: &User, id: &str) -> ApiResult {
 fn content_at(app: &Shared, user: &User, id: &str, rev: &str) -> ApiResult {
     let id = owned_or_shared(app, user, id)?;
     let rev: i64 = rev.parse().map_err(|_| (StatusCode::BAD_REQUEST, "bad revision".into()))?;
-    let content = crate::blocking(|| app.store.doc_content_at(id, rev)).map_err(ise)?;
+    let content = crate::blocking(|| app.store.doc_content_at(id, rev)).map_err(internal)?;
     Ok(json!({ "rev": rev, "content": content }))
 }
 
 fn ops_since(app: &Shared, user: &User, id: &str, query: &str) -> ApiResult {
     let id = owned_or_shared(app, user, id)?;
     let since: i64 = query.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == "since").and_then(|(_, v)| v.parse().ok()).unwrap_or(0);
-    let ops = app.store.ops_since(id, since).map_err(ise)?;
+    let ops = app.store.ops_since(id, since).map_err(internal)?;
     let list: Vec<Value> = ops.into_iter().map(|(rev, op)| json!({ "rev": rev, "op": op })).collect();
     Ok(json!({ "ops": list }))
 }

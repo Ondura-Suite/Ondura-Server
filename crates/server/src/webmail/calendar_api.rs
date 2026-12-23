@@ -756,7 +756,7 @@ pub async fn decide_room_request(app: &Shared, user: &User, body: &Bytes) -> Api
     }
     let b: B = parse(body)?;
     let comment: String = b.comment.chars().take(500).collect();
-    let answer = crate::calendar::decide_room_request(app, user, b.item, b.approve, &comment).await.map_err(|e| bad(e.to_string()))?;
+    let answer = crate::calendar::decide_room_request(app, user, b.item, b.approve, &comment).await.map_err(internal)?;
     Ok(json!({ "ok": true, "accepted": answer == crate::model::Response::Accepted }))
 }
 

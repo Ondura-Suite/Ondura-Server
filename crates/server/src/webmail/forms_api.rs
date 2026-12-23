@@ -50,10 +50,10 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let f = match b.id {
         Some(id) => {
             own(app, user, id)?;
-            app.store.update_form(id, &b.title, &b.spec).map_err(|e| bad(e.to_string()))?;
+            app.store.update_form(id, &b.title, &b.spec).map_err(internal)?;
             app.store.form(id).map_err(internal)?.ok_or_else(not_found)?
         }
-        None => app.store.add_form(user.id, &b.title, &b.spec).map_err(|e| bad(e.to_string()))?,
+        None => app.store.add_form(user.id, &b.title, &b.spec).map_err(internal)?,
     };
     Ok(form_json(app, &f))
 }
@@ -127,7 +127,7 @@ pub fn upload(app: &Shared, user: Option<User>, method: &Method, token: &str, qu
     let dir = files_dir(app, f.id);
     let mut new = crate::filestore::New::of(&dir, body).map_err(|e| not_stored(e.into()))?;
     let ctype = super::mail_api::query_param(query, "type").map(super::mail_api::decode).unwrap_or_default();
-    app.store.add_form_file(f.id, q, &ft, &name, body.len() as i64, &ctype).map_err(|e| bad(e.to_string()))?;
+    app.store.add_form_file(f.id, q, &ft, &name, body.len() as i64, &ctype).map_err(internal)?;
     // Not there after all: the clean-up takes a file nobody sent with it.
     new.put(&dir.join(&ft)).map_err(|e| not_stored(e.into()))?;
     Ok(json!({ "f": ft, "name": crate::forms::file_name(&name), "size": body.len() }))
@@ -239,7 +239,7 @@ pub fn handle_public(app: &Shared, user: Option<User>, method: &Method, token: &
             {
                 return Err(bad("You have answered this form already."));
             }
-            let mut answers = clean_answers(&f.spec, &b.answers).map_err(|e| bad(e.to_string()))?;
+            let mut answers = clean_answers(&f.spec, &b.answers).map_err(internal)?;
             // Uploads named in the answers: this form's, for that question, not used yet.
             let mut files = Vec::new();
             if let Some(map) = answers.as_object_mut() {
@@ -251,7 +251,7 @@ pub fn handle_public(app: &Shared, user: Option<User>, method: &Method, token: &
                 }
             }
             let uid = user.as_ref().map_or(0, |u| u.id);
-            app.store.add_form_response_with_files(f.id, uid, &b.name, &answers, &files).map_err(|e| bad(e.to_string()))?;
+            app.store.add_form_response_with_files(f.id, uid, &b.name, &answers, &files).map_err(internal)?;
             if f.spec.get("notify").and_then(Value::as_bool) == Some(true) {
                 let who = user.as_ref().map(|u| u.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| if b.name.trim().is_empty() { "?".into() } else { b.name.trim().to_string() });
                 let _ = app.store.add_activity(f.owner_id, (uid, &who), "form_response", &f.title, "", &format!("/forms/{}", f.id));

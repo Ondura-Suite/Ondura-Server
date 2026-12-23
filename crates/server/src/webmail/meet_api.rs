@@ -73,7 +73,7 @@ pub fn create(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         title: String,
     }
     let b: B = parse(body)?;
-    let r = app.store.create_meeting_room(user.id, &b.title).map_err(|e| bad(e.to_string()))?;
+    let r = app.store.create_meeting_room(user.id, &b.title).map_err(internal)?;
     Ok(json!({ "id": r.id, "token": r.token, "url": link(app, &r) }))
 }
 
@@ -89,8 +89,8 @@ struct WebinarBody {
 /// description, presenters, registration and Q&A.
 pub fn create_webinar(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: WebinarBody = parse(body)?;
-    let spec = b.spec.clean().map_err(|e| bad(e.to_string()))?;
-    let r = app.store.create_meeting_room(user.id, &b.title).map_err(|e| bad(e.to_string()))?;
+    let spec = b.spec.clean().map_err(internal)?;
+    let r = app.store.create_meeting_room(user.id, &b.title).map_err(internal)?;
     app.store.set_webinar(r.id, &spec).map_err(internal)?;
     Ok(json!({ "id": r.id, "token": r.token, "url": link(app, &r) }))
 }
@@ -221,7 +221,7 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
             if name.is_empty() {
                 return Err(bad("Please enter your name."));
             }
-            let (id, key) = app.calls.add_guest(at, &name, now).map_err(|e| bad(e.to_string()))?;
+            let (id, key) = app.calls.add_guest(at, &name, now).map_err(internal)?;
             Ok(json!({ "id": id, "key": key, "name": name }))
         }
         // Signing up for a webinar (anyone with the link).
@@ -237,7 +237,7 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
                 return Err(bad("The webinar is over."));
             }
             let known = app.store.registrations(room.id).map_err(internal)?.into_iter().any(|r| r.email == b.email.trim().to_ascii_lowercase());
-            let r = app.store.register(room.id, &b.name, &b.email).map_err(|e| bad(e.to_string()))?;
+            let r = app.store.register(room.id, &b.name, &b.email).map_err(internal)?;
             if known {
                 // Whoever types an address that is registered already doesn't get
                 // that person's link: it goes to the address again (at most every
@@ -287,15 +287,15 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
             let spec = app.store.webinar(room.id).map_err(internal)?.filter(|s| s.qa).ok_or_else(not_found)?;
             match sub {
                 "qa" => {
-                    let id = app.store.ask(room.id, w.id(), &who_name(app, &w), &b.text).map_err(|e| bad(e.to_string()))?;
+                    let id = app.store.ask(room.id, w.id(), &who_name(app, &w), &b.text).map_err(internal)?;
                     return Ok(json!({ "id": id }));
                 }
-                "qa/vote" => app.store.vote(room.id, b.id, w.id()).map_err(|e| bad(e.to_string()))?,
+                "qa/vote" => app.store.vote(room.id, b.id, w.id()).map_err(internal)?,
                 _ => {
                     if !presenter(app, &room, &spec, &w) {
                         return Err((StatusCode::FORBIDDEN, "Only presenters do that.".into()));
                     }
-                    app.store.mark_question(room.id, b.id, b.answered, b.hidden).map_err(|e| bad(e.to_string()))?;
+                    app.store.mark_question(room.id, b.id, b.answered, b.hidden).map_err(internal)?;
                 }
             }
             Ok(json!({ "ok": true }))
@@ -321,7 +321,7 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
             let w = who(app, user, headers, &room).ok_or_else(not_found)?;
             if let Some(spec) = app.store.webinar(room.id).map_err(internal)? {
                 if presenter(app, &room, &spec, &w) {
-                    let (c, _) = app.calls.start(at, w.id(), &[w.id()], b.video, now).map_err(|e| bad(e.to_string()))?;
+                    let (c, _) = app.calls.start(at, w.id(), &[w.id()], b.video, now).map_err(internal)?;
                     return Ok(json!({ "call": call_json(app, &c, w.id()), "presenter": true }));
                 }
                 // Attendees come in without the lobby once a presenter is there.
@@ -330,7 +330,7 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
                 }
                 return match app.calls.active(at) {
                     Some(c) => {
-                        let c = app.calls.join_as(c.id, w.id(), true, now).map_err(|e| bad(e.to_string()))?;
+                        let c = app.calls.join_as(c.id, w.id(), true, now).map_err(internal)?;
                         Ok(json!({ "call": call_json(app, &c, w.id()), "attendee": true }))
                     }
                     None => Ok(json!({ "waiting": true, "webinar": true })),
@@ -338,7 +338,7 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
             }
             match w {
                 Who::User(u) => {
-                    let (c, new) = app.calls.start(at, u.id, &[u.id], b.video, now).map_err(|e| bad(e.to_string()))?;
+                    let (c, new) = app.calls.start(at, u.id, &[u.id], b.video, now).map_err(internal)?;
                     // The meeting's conversation, in everyone's chat list.
                     let chat = app.store.join_meeting_chat(&room, u.id).ok();
                     // Its people learn that the meeting started.
@@ -350,7 +350,7 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
                 }
                 Who::Guest(g) => match app.calls.active(at) {
                     Some(c) if app.calls.is_admitted(at, g) => {
-                        let c = app.calls.join(c.id, g, now).map_err(|e| bad(e.to_string()))?;
+                        let c = app.calls.join(c.id, g, now).map_err(internal)?;
                         Ok(json!({ "call": call_json(app, &c, g) }))
                     }
                     _ => {
@@ -373,7 +373,7 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
             }
             let b: B = parse(body)?;
             let w = who(app, user, headers, &room).ok_or_else(not_found)?;
-            app.calls.admit(at, w.id(), b.guest, b.admit, now).map_err(|e| (StatusCode::FORBIDDEN, e.to_string()))?;
+            app.calls.admit(at, w.id(), b.guest, b.admit, now).map_err(|e| super::for_people(&e).map(|why| (StatusCode::FORBIDDEN, why)).unwrap_or_else(|| internal(e)))?;
             Ok(json!({ "ok": true }))
         }
         ("GET", "wait") => {
@@ -402,7 +402,7 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
             let b: B = parse(body)?;
             let w = who(app, user, headers, &room).ok_or_else(not_found)?;
             let main = app.calls.active(at).ok_or_else(|| bad("The meeting has ended."))?;
-            app.calls.move_to(main.id, w.id(), b.to, now).map_err(|e| bad(e.to_string()))?;
+            app.calls.move_to(main.id, w.id(), b.to, now).map_err(internal)?;
             Ok(json!({ "ok": true }))
         }
         ("POST", "leave") => {

@@ -133,7 +133,7 @@ pub fn rooms(app: &Shared, user: &User, method: &axum::http::Method, api: &str, 
         "/call/rooms" => {
             host()?;
             let rooms: Vec<(String, Vec<i64>)> = b.rooms.into_iter().map(|r| (r.name, r.members)).collect();
-            app.calls.open_rooms(main.id, &rooms, b.minutes, now).map_err(|e| bad(e.to_string()))?;
+            app.calls.open_rooms(main.id, &rooms, b.minutes, now).map_err(internal)?;
         }
         "/call/rooms/close" => {
             host()?;
@@ -143,7 +143,7 @@ pub fn rooms(app: &Shared, user: &User, method: &axum::http::Method, api: &str, 
             host()?;
             app.calls.announce(main.id, user.id, &b.text, now);
         }
-        "/call/move" => app.calls.move_to(main.id, user.id, b.to, now).map_err(|e| bad(e.to_string()))?,
+        "/call/move" => app.calls.move_to(main.id, user.id, b.to, now).map_err(internal)?,
         _ => return Err(not_found()),
     }
     let main = app.calls.call(main.id).unwrap_or(main);
@@ -208,7 +208,7 @@ pub async fn start(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if (members.len() > crate::calls::RING_UP_TO || c.kind == "channel") && app.calls.active(b.chat).is_none() {
         // Channels and large groups: nobody is rung, people join from the
         // conversation; the apps show that a meeting started.
-        let (call, new) = app.calls.start(b.chat, user.id, &[user.id], b.video, crate::store::now()).map_err(|e| bad(e.to_string()))?;
+        let (call, new) = app.calls.start(b.chat, user.id, &[user.id], b.video, crate::store::now()).map_err(internal)?;
         let now = crate::store::now();
         log(app, &call, |s| s.log_call(user.id, &call, new, now));
         if new {
@@ -216,7 +216,7 @@ pub async fn start(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         }
         return Ok(json!({ "call": call_json(app, &call, user.id) }));
     }
-    let (call, new) = app.calls.start(b.chat, user.id, &members, b.video, crate::store::now()).map_err(|e| bad(e.to_string()))?;
+    let (call, new) = app.calls.start(b.chat, user.id, &members, b.video, crate::store::now()).map_err(internal)?;
     let now = crate::store::now();
     log(app, &call, |s| {
         if !new {
@@ -261,7 +261,7 @@ pub async fn start(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 pub fn join(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: CallRef = parse(body)?;
     call_for(app, user, b.call)?;
-    let c = app.calls.join(b.call, user.id, crate::store::now()).map_err(|e| bad(e.to_string()))?;
+    let c = app.calls.join(b.call, user.id, crate::store::now()).map_err(internal)?;
     log(app, &c, |s| s.log_call_joined(user.id, &c, crate::store::now()));
     Ok(json!({ "call": call_json(app, &c, user.id) }))
 }
@@ -297,7 +297,7 @@ pub async fn invite(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if let Some((token, _)) = &room {
         data["room"] = json!(token);
     }
-    let (call, new) = app.calls.invite(b.call, user.id, &people, data, crate::store::now()).map_err(|e| bad(e.to_string()))?;
+    let (call, new) = app.calls.invite(b.call, user.id, &people, data, crate::store::now()).map_err(internal)?;
     log(app, &call, |s| new.iter().try_for_each(|r| s.log_call(*r, &call, false, 0)));
     let (app2, who, id, video) = (app.clone(), name_of(user), call.id, call.video);
     let url = match &room {
@@ -358,7 +358,7 @@ pub fn remove(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !is_host(app, user, &main) {
         return Err((StatusCode::FORBIDDEN, "Only the organizer can remove people.".into()));
     }
-    let (c, l) = app.calls.remove_person(b.call, user.id, b.user, crate::store::now()).map_err(|e| bad(e.to_string()))?;
+    let (c, l) = app.calls.remove_person(b.call, user.id, b.user, crate::store::now()).map_err(internal)?;
     log_left(app, &c, Some(b.user), &l);
     Ok(json!({ "ok": true }))
 }
@@ -403,7 +403,7 @@ pub(crate) fn signal_from(app: &Shared, from: i64, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     let data = b.data.clone();
-    app.calls.relay(b.call, from, b.to, b.data, crate::store::now()).map_err(|e| bad(e.to_string()))?;
+    app.calls.relay(b.call, from, b.to, b.data, crate::store::now()).map_err(internal)?;
     crate::turn::heard(from, &data);
     Ok(json!({ "ok": true }))
 }
@@ -527,6 +527,6 @@ pub fn set_speed_dial(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if b.on && !app.store.user_for_login(b.email.trim()).ok().flatten().is_some_and(|u| u.enabled && u.kind == "user") {
         return Err(bad(format!("There is no account for {}.", b.email.trim())));
     }
-    app.store.set_speed_dial(user.id, &b.email, b.on).map_err(|e| bad(e.to_string()))?;
+    app.store.set_speed_dial(user.id, &b.email, b.on).map_err(internal)?;
     speed_dial(app, user)
 }

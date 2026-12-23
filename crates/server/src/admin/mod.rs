@@ -43,8 +43,15 @@ fn not_found() -> (StatusCode, String) {
     (StatusCode::NOT_FOUND, "Not found".into())
 }
 
+/// Something went wrong. An administrator is told what, but not what the
+/// database says: its errors name statements, and are in the log.
 fn internal(e: anyhow::Error) -> (StatusCode, String) {
-    (StatusCode::INTERNAL_SERVER_ERROR, e.to_string())
+    if crate::db::failed(&e) { crate::webmail::internal(e) } else { (StatusCode::INTERNAL_SERVER_ERROR, format!("{e:#}")) }
+}
+
+/// What was asked for can't be done as it is.
+fn refused(e: anyhow::Error) -> (StatusCode, String) {
+    if crate::db::failed(&e) { crate::webmail::internal(e) } else { bad(e.to_string()) }
 }
 
 fn json_response(r: ApiResult) -> Response {
@@ -188,7 +195,7 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
                     app.store.audit(&admin.email, "branding.logo", ty);
                     Ok(json!({}))
                 }
-                Err(e) => Err((StatusCode::BAD_REQUEST, e.to_string())),
+                Err(e) => Err(refused(e)),
             },
             Method::DELETE => crate::branding::remove_logo(&app).map(|_| {
                 app.store.audit(&admin.email, "branding.logo", "removed");
@@ -218,7 +225,7 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
                         app.store.audit(&admin.email, "branding.bimi", "set");
                         Ok(json!({ "url": crate::bimi::url(&app.cfg.hostname) }))
                     }
-                    Err(e) => Err((StatusCode::BAD_REQUEST, e.to_string())),
+                    Err(e) => Err(refused(e)),
                 }
             }
             Method::DELETE => crate::bimi::remove(&app).map(|_| {
@@ -686,7 +693,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             }
             let generated = req.password.as_deref().is_none_or(str::is_empty);
             let password = req.password.filter(|p| !p.is_empty()).unwrap_or_else(auth::random_password);
-            let u = store.create_user(&req.email, &req.name, &password, &req.kind).map_err(|e| bad(e.to_string()))?;
+            let u = store.create_user(&req.email, &req.name, &password, &req.kind).map_err(refused)?;
             store.update_user(u.id, None, Some(req.quota), Some(req.is_admin && req.kind == "user"), None).map_err(internal)?;
             if !req.mailbox {
                 store.set_mailbox(u.id, false).map_err(internal)?;
@@ -827,7 +834,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 html: String,
             }
             let b: B = parse(body)?;
-            store.set_signature(u.id, "", &b.html).map_err(|e| bad(e.to_string()))?;
+            store.set_signature(u.id, "", &b.html).map_err(refused)?;
             audit("mailbox.signature", &u.email);
             Ok(json!({ "signature": store.signatures(u.id).map_err(internal)?.get("").cloned().unwrap_or_default() }))
         }
@@ -845,7 +852,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 password: String,
             }
             let b: B = parse(body)?;
-            let imported = crate::webmail::smime_api::import_into(app, &u, &b.data, &b.password).map_err(|e| bad(e.to_string()))?;
+            let imported = crate::webmail::smime_api::import_into(app, &u, &b.data, &b.password).map_err(refused)?;
             audit("mailbox.smime.import", &format!("{} {}", u.email, imported.cert.fingerprint()));
             Ok(json!({ "smime": store.smime_certs_own(u.id).map_err(internal)? }))
         }
@@ -938,7 +945,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             let u = find_user(app, id)?;
             let b: B = parse(body)?;
             if let Some(a) = b.archive {
-                store.set_online_archive(u.id, a.on.then_some((a.after_days, a.quota_mb))).map_err(|e| bad(e.to_string()))?;
+                store.set_online_archive(u.id, a.on.then_some((a.after_days, a.quota_mb))).map_err(refused)?;
                 audit(if a.on { "mailbox.archive.on" } else { "mailbox.archive.off" }, &format!("{} ({} days, {} MB)", u.email, a.after_days, a.quota_mb));
             }
             if let Some(h) = b.hold {
@@ -973,7 +980,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         }
         ("POST", ["mailboxes", id, "held", "delete"]) => {
             let u = find_user(app, id)?;
-            let n = store.delete_held_items(u.id).map_err(|e| bad(e.to_string()))?;
+            let n = store.delete_held_items(u.id).map_err(refused)?;
             audit("mailbox.held.delete", &format!("{} ({n})", u.email));
             Ok(json!({ "deleted": n }))
         }
@@ -985,7 +992,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             if !may("aliases", &req.address) || !may_mailbox(store, access, Level::Edit, &u) || !may_take_alias(store, access, &req.address)? {
                 return Err(forbidden());
             }
-            store.add_alias(&req.address, req.mailbox_id).map_err(|e| bad(e.to_string()))?;
+            store.add_alias(&req.address, req.mailbox_id).map_err(refused)?;
             audit("alias.add", &req.address);
             Ok(json!({}))
         }
@@ -1004,7 +1011,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             if !may("aliases", &req.address) || !may_mailbox(store, access, Level::Edit, &u) {
                 return Err(forbidden());
             }
-            store.set_primary_address(req.mailbox_id, &req.address).map_err(|e| bad(e.to_string()))?;
+            store.set_primary_address(req.mailbox_id, &req.address).map_err(refused)?;
             audit("alias.primary", &req.address);
             Ok(json!({}))
         }
@@ -1021,19 +1028,19 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             let g = if req.kind == "team" {
                 // The team's own mailbox and library.
                 let name = if req.name.trim().is_empty() { req.address.trim().to_string() } else { req.name.trim().to_string() };
-                let mb = store.create_user(req.address.trim(), &name, &auth::random_password(), "shared").map_err(|e| bad(e.to_string()))?;
+                let mb = store.create_user(req.address.trim(), &name, &auth::random_password(), "shared").map_err(refused)?;
                 let lib = store.create_library(admin.id, &name).map_err(internal)?;
                 match store.add_group(&mb.email, &name, "team", &req.who, mb.id, lib) {
                     Ok(g) => g,
                     Err(e) => {
                         let _ = store.delete_user(mb.id);
-                        return Err(bad(e.to_string()));
+                        return Err(refused(e));
                     }
                 }
             } else {
-                store.add_group(&req.address, &req.name, "list", &req.who, 0, 0).map_err(|e| bad(e.to_string()))?
+                store.add_group(&req.address, &req.name, "list", &req.who, 0, 0).map_err(refused)?
             };
-            let (added, removed) = store.set_group_members(g.id, &req.members).map_err(|e| bad(e.to_string()))?;
+            let (added, removed) = store.set_group_members(g.id, &req.members).map_err(refused)?;
             sync_team(app, &g, &added, &removed);
             audit("group.create", &g.address);
             Ok(group_json(app, &g))
@@ -1045,8 +1052,8 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             if !may("groups", &g.address) {
                 return Err(forbidden());
             }
-            store.update_group(id, &req.name, &req.who).map_err(|e| bad(e.to_string()))?;
-            let (added, removed) = store.set_group_members(id, &req.members).map_err(|e| bad(e.to_string()))?;
+            store.update_group(id, &req.name, &req.who).map_err(refused)?;
+            let (added, removed) = store.set_group_members(id, &req.members).map_err(refused)?;
             sync_team(app, &g, &added, &removed);
             audit("group.update", &g.address);
             Ok(group_json(app, &store.group(id).map_err(internal)?.ok_or_else(not_found)?))
@@ -1065,7 +1072,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         ("GET", ["signin-rules"]) => Ok(json!({ "rule": store.signin_rule(0).map_err(internal)?.unwrap_or_default() })),
         ("POST", ["signin-rules"]) => {
             let r: crate::signin::Rule = parse(body)?;
-            let r = r.clean().map_err(|e| bad(e.to_string()))?;
+            let r = r.clean().map_err(refused)?;
             store.set_signin_rule(0, Some(&r)).map_err(internal)?;
             audit("signin.rule", &format!("all: {} networks, two-step {}, app passwords {}", r.networks.len(), r.two_step, r.app_passwords));
             Ok(json!({ "rule": r }))
@@ -1082,7 +1089,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             let u = find_user(app, id)?;
             let b: B = parse(body)?;
             let own = match b.own {
-                Some(r) => Some(r.clean().map_err(|e| bad(e.to_string()))?),
+                Some(r) => Some(r.clean().map_err(refused)?),
                 None => None,
             };
             store.set_signin_rule(u.id, own.as_ref()).map_err(internal)?;
@@ -1093,7 +1100,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         ("GET", ["labels"]) => Ok(json!({ "labels": store.labels().map_err(internal)? })),
         ("POST", ["labels"]) => {
             let l: crate::labels::Label = parse(body)?;
-            let id = store.save_label(&l).map_err(|e| bad(e.to_string()))?;
+            let id = store.save_label(&l).map_err(refused)?;
             audit(if l.id > 0 { "label.update" } else { "label.create" }, &l.name);
             Ok(json!({ "id": id }))
         }
@@ -1223,7 +1230,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 return Err(forbidden());
             }
             let req: DomainBody = parse(body)?;
-            let name = normalize_domain(&req.name).map_err(|e| bad(e.to_string()))?;
+            let name = normalize_domain(&req.name).map_err(refused)?;
             store.add_domain(&name).map_err(internal)?;
             if store.dkim(&name).map_err(internal)?.is_none() {
                 dkim::generate(store, &name).map_err(internal)?;
@@ -1245,7 +1252,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             if !access.global("domains", Level::Edit) {
                 return Err(forbidden());
             }
-            store.remove_domain(&name).map_err(|e| bad(e.to_string()))?;
+            store.remove_domain(&name).map_err(refused)?;
             audit("domain.remove", &name);
             Ok(json!({}))
         }
@@ -1271,7 +1278,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 [_, id] => Some(id.parse::<i64>().map_err(|_| not_found())?),
                 _ => None,
             };
-            let id = store.save_transport_rule(id, &b.name, b.enabled, b.stop, &b.conditions, &b.actions).map_err(|e| bad(e.to_string()))?;
+            let id = store.save_transport_rule(id, &b.name, b.enabled, b.stop, &b.conditions, &b.actions).map_err(refused)?;
             audit("transport-rule.save", &b.name);
             Ok(json!({ "id": id }))
         }
@@ -1306,13 +1313,13 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             struct B {
                 data: String,
             }
-            let b: B = serde_json::from_slice(body).map_err(|e| bad(e.to_string()))?;
+            let b: B = parse(body)?;
             use base64::Engine;
             let raw = base64::engine::general_purpose::STANDARD.decode(b.data.trim()).map_err(|_| bad("invalid file"))?;
             if raw.len() > 512 * 1024 {
                 return Err(bad("The file is too large."));
             }
-            let n = store.add_smime_roots(&raw).map_err(|e| bad(e.to_string()))?;
+            let n = store.add_smime_roots(&raw).map_err(refused)?;
             audit("smime-root.add", &n.to_string());
             Ok(json!({ "added": n }))
         }
@@ -1491,7 +1498,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             let mut s: crate::dirsync::LdapSettings = parse(body)?;
             keep_ldap_password(&mut s, &app.ldap())?;
             s.enabled = true;
-            s.validate().map_err(|e| bad(e.to_string()))?;
+            s.validate().map_err(refused)?;
             let r = tokio::task::spawn_blocking(move || crate::dirsync::test(&s)).await.map_err(|e| internal(e.into()))?;
             Ok(match r {
                 Ok((users, groups)) => json!({ "ok": true, "users": users, "groups": groups }),
@@ -1565,7 +1572,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             }
             let mut p: Patch = parse(body)?;
             if let Some(f) = p.federation.as_mut() {
-                f.validate().map_err(|e| bad(e.to_string()))?;
+                f.validate().map_err(refused)?;
                 if let Some(d) = f.trusted.iter().map(|t| &t.domain).chain(&f.blocked).find(|d| app.store.is_local_domain(d)) {
                     return Err(bad(format!("{d} is a domain of this server.")));
                 }
@@ -1575,7 +1582,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 Some(patch) => {
                     let current = app.settings.read().unwrap_or_else(|e| e.into_inner()).spam.clone().unwrap_or_default();
                     let mut merged = current.merged(patch);
-                    merged.validate().map_err(|e| bad(e.to_string()))?;
+                    merged.validate().map_err(refused)?;
                     Some(merged)
                 }
                 None => None,
@@ -1583,11 +1590,11 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             if let Some(l) = p.ldap.as_mut() {
                 // An empty password keeps the stored one.
                 keep_ldap_password(l, &app.ldap())?;
-                l.validate().map_err(|e| bad(e.to_string()))?;
+                l.validate().map_err(refused)?;
             }
             if let Some(a) = p.antivirus.as_mut() {
                 a.address = a.address.trim().to_string();
-                a.validate().map_err(|e| bad(e.to_string()))?;
+                a.validate().map_err(refused)?;
             }
             if let Some(i) = p.ice.as_mut() {
                 i.urls = i.urls.iter().map(|u| u.trim().to_string()).filter(|u| !u.is_empty()).collect();
@@ -1595,7 +1602,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 if i.credential.is_empty() {
                     i.credential = app.ice().credential;
                 }
-                i.validate().map_err(|e| bad(e.to_string()))?;
+                i.validate().map_err(refused)?;
             }
             if let Some(o) = p.oidc.as_mut() {
                 // An empty secret keeps the stored one, for the provider it
@@ -1607,7 +1614,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                     }
                     o.client_secret = stored.client_secret;
                 }
-                o.validate().map_err(|e| bad(e.to_string()))?;
+                o.validate().map_err(refused)?;
             }
             if let Some(g) = p.gifs.as_mut() {
                 // An empty key keeps the stored one; "-" removes it.
@@ -1619,10 +1626,10 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 *g = g.clone().clean();
             }
             if let Some(l) = &p.share_links {
-                l.validate().map_err(|e| bad(e.to_string()))?;
+                l.validate().map_err(refused)?;
             }
             if let Some(sm) = p.saml.as_mut() {
-                sm.validate().map_err(|e| bad(e.to_string()))?;
+                sm.validate().map_err(refused)?;
             }
             if let Some(r) = &p.retention {
                 if [r.deleted_days, r.junk_days, r.mail_days, r.bin_days, r.version_days].iter().any(|d| *d > 36_500) {
@@ -1637,7 +1644,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 return Err(bad("Keep audit entries for at most 3650 days."));
             }
             if let Some(n) = p.brand_name.as_mut() {
-                *n = crate::branding::clean_name(n).map_err(|e| bad(e.to_string()))?;
+                *n = crate::branding::clean_name(n).map_err(refused)?;
             }
             if p.default_theme.as_deref().is_some_and(|v| !crate::branding::THEMES.contains(&v)) {
                 return Err(bad("unknown theme"));
@@ -1699,7 +1706,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         // Switch features: `{"files": false, …}`; ids left out keep their state.
         ("PATCH", ["features"]) => {
             let changes: std::collections::BTreeMap<String, bool> = parse(body)?;
-            crate::features::set(app, &changes).map_err(|e| bad(e.to_string()))?;
+            crate::features::set(app, &changes).map_err(refused)?;
             audit("features.change", &serde_json::to_string(&changes).unwrap_or_default());
             Ok(crate::features::status_json(app))
         }
@@ -1718,7 +1725,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         }
         ("POST", ["services", id, action]) => {
             let action = crate::services::Action::parse(action).ok_or_else(not_found)?;
-            crate::services::control(app, id, action).map_err(|e| bad(e.to_string()))?;
+            crate::services::control(app, id, action).map_err(refused)?;
             audit(&format!("service.{}", match action { crate::services::Action::Start => "start", crate::services::Action::Stop => "stop", crate::services::Action::Restart => "restart" }), id);
             Ok(crate::services::status_json(app))
         }
@@ -1748,7 +1755,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 None => 0,
             };
             let created = r.id == 0;
-            let r = store.save_admin_role(r).map_err(|e| bad(e.to_string()))?;
+            let r = store.save_admin_role(r).map_err(refused)?;
             let perms: Vec<String> = r.permissions.iter().map(|(a, l)| format!("{a}={l}")).collect();
             audit(
                 if created { "admin-role.create" } else { "admin-role.update" },

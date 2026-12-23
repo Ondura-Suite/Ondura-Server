@@ -152,7 +152,7 @@ pub fn create_channel(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !role.can_write() {
         return Err((StatusCode::FORBIDDEN, "Only editors of the site add channels.".into()));
     }
-    let id = app.store.create_site_channel(b.site, user.id, &b.name).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.create_site_channel(b.site, user.id, &b.name).map_err(internal)?;
     Ok(json!({ "id": id }))
 }
 
@@ -192,10 +192,10 @@ pub async fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     let id = match b.email {
         // Someone on another Ondura server (see `federation`).
-        Some(e) if app.store.user_for_login(e.trim()).ok().flatten().is_none() && crate::federation::is_external(app, &e) => crate::federation::open_chat(app, user, &e).await.map_err(|e| bad(e.to_string()))?,
+        Some(e) if app.store.user_for_login(e.trim()).ok().flatten().is_none() && crate::federation::is_external(app, &e) => crate::federation::open_chat(app, user, &e).await.map_err(internal)?,
         Some(e) => {
             let other = person(app, user, &e)?;
-            app.store.direct_chat(user.id, other.id).map_err(|e| bad(e.to_string()))?
+            app.store.direct_chat(user.id, other.id).map_err(internal)?
         }
         None => {
             let mut ids = Vec::new();
@@ -206,7 +206,7 @@ pub async fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             if ids.len() + 1 > max {
                 return Err(bad(format!("A group can have at most {max} people on this server.")));
             }
-            app.store.group_chat(&b.name, user.id, &ids).map_err(|e| bad(e.to_string()))?
+            app.store.group_chat(&b.name, user.id, &ids).map_err(internal)?
         }
     };
     // Opening a hidden conversation brings it back into the list.
@@ -325,12 +325,12 @@ pub fn post(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     writable(app, user, b.chat)?;
     let ext = app.store.chat_fed_contact(b.chat).map_err(internal)?;
     if let Some(c) = &ext {
-        crate::federation::before_post(app, user, c).map_err(|e| bad(e.to_string()))?;
+        crate::federation::before_post(app, user, c).map_err(internal)?;
     }
     // Other servers get plain text.
     let (text, fmt, importance) = if ext.is_some() { (crate::chat::plain(&b.body, b.fmt), false, 0) } else { (b.body.clone(), b.fmt, b.importance) };
     let o = crate::chat::SendOpts { reply_to: b.reply_to, fmt, importance, forward: None };
-    let m = app.store.post_chat(b.chat, user.id, &text, o).map_err(|e| bad(e.to_string()))?;
+    let m = app.store.post_chat(b.chat, user.id, &text, o).map_err(internal)?;
     if let Some(c) = &ext {
         crate::federation::sent(app, user, c, &m).map_err(internal)?;
     }
@@ -411,7 +411,7 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &axum::http::Head
     let ct = headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty()).unwrap_or("application/octet-stream");
     let o = crate::chat::SendOpts { fmt, importance, ..Default::default() };
     let mut new = New::of(&files_dir(app, chat), body).map_err(|e| not_stored(e.into()))?;
-    let (m, fid) = app.store.post_chat_file_with(chat, user.id, &name, ct, body.len() as i64, &text, o).map_err(|e| bad(e.to_string()))?;
+    let (m, fid) = app.store.post_chat_file_with(chat, user.id, &name, ct, body.len() as i64, &text, o).map_err(internal)?;
     keep_file(app, chat, m.id, fid, &mut new)?;
     note_mentions(app, user, chat, &text, fmt, m.id);
     Ok(json!({ "message": m }))
@@ -574,7 +574,7 @@ pub async fn gif_send(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let title: String = b.title.trim().chars().filter(|c| !c.is_control() && !"/\\:*?\"<>|".contains(*c)).take(60).collect();
     let name = format!("{}.gif", if title.is_empty() { "GIF" } else { title.as_str() });
     let mut new = New::of(&files_dir(app, b.chat), &data).map_err(|e| not_stored(e.into()))?;
-    let (m, fid) = app.store.post_chat_file(b.chat, user.id, &name, "image/gif", data.len() as i64, &b.text).map_err(|e| bad(e.to_string()))?;
+    let (m, fid) = app.store.post_chat_file(b.chat, user.id, &name, "image/gif", data.len() as i64, &b.text).map_err(internal)?;
     keep_file(app, b.chat, m.id, fid, &mut new)?;
     note_mentions(app, user, b.chat, &b.text, false, m.id);
     Ok(json!({ "message": m }))
@@ -607,7 +607,7 @@ pub fn edit(app: &Shared, user: &User, body: &Bytes, delete: bool) -> ApiResult 
         return Err((StatusCode::FORBIDDEN, why));
     }
     // A deleted message keeps its file for an hour, so its author can undo.
-    app.store.edit_chat_message_fmt(m.id, (!delete).then_some(text.as_str()), fmt).map_err(|e| bad(e.to_string()))?;
+    app.store.edit_chat_message_fmt(m.id, (!delete).then_some(text.as_str()), fmt).map_err(internal)?;
     if let Some(c) = ext {
         crate::federation::edited(app, user, &c, m.id, (!delete).then_some(text.trim_end())).map_err(internal)?;
     }
@@ -739,7 +739,7 @@ pub fn forward(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     for e in b.emails.iter().filter(|e| !e.trim().is_empty()).take(20) {
         let other = person(app, user, e)?;
-        let c = app.store.direct_chat(user.id, other.id).map_err(|e| bad(e.to_string()))?;
+        let c = app.store.direct_chat(user.id, other.id).map_err(internal)?;
         writable(app, user, c)?;
         targets.push(c);
     }
@@ -764,11 +764,11 @@ pub fn forward(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             Some(f) => {
                 let there = files_dir(app, m.chat_id).join(f.id.to_string());
                 let mut new = New::like(&files_dir(app, c), &there).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { not_found() } else { not_stored(e.into()) })?;
-                let (nm, fid) = app.store.post_chat_file_with(c, user.id, &f.name, &f.content_type, f.size, &b.comment, o).map_err(|e| bad(e.to_string()))?;
+                let (nm, fid) = app.store.post_chat_file_with(c, user.id, &f.name, &f.content_type, f.size, &b.comment, o).map_err(internal)?;
                 keep_file(app, c, nm.id, fid, &mut new)?;
                 nm
             }
-            None => app.store.post_chat(c, user.id, &b.comment, o).map_err(|e| bad(e.to_string()))?,
+            None => app.store.post_chat(c, user.id, &b.comment, o).map_err(internal)?,
         };
         note_mentions(app, user, c, &b.comment, b.fmt, out.id);
         sent.push(json!({ "chat": c, "id": out.id }));
@@ -820,7 +820,7 @@ pub fn poll(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err((StatusCode::FORBIDDEN, "Polls are turned off on this server.".into()));
     }
     local_only(app, b.chat)?;
-    let mut m = vec![app.store.post_chat_poll(b.chat, user.id, &b.question, &b.options, b.multi, b.anon).map_err(|e| bad(e.to_string()))?];
+    let mut m = vec![app.store.post_chat_poll(b.chat, user.id, &b.question, &b.options, b.multi, b.anon).map_err(internal)?];
     app.store.fill_polls(b.chat, user.id, &mut m).map_err(internal)?;
     Ok(json!({ "message": m.remove(0) }))
 }
@@ -843,7 +843,7 @@ pub fn vote(app: &Shared, user: &User, body: &Bytes, close: bool) -> ApiResult {
         }
         app.store.close_chat_poll(b.id).map_err(internal)?;
     } else {
-        app.store.vote_chat_poll(b.id, user.id, &b.choices).map_err(|e| bad(e.to_string()))?;
+        app.store.vote_chat_poll(b.id, user.id, &b.choices).map_err(internal)?;
     }
     Ok(json!({ "ok": true }))
 }
@@ -859,7 +859,7 @@ pub fn react(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let m = app.store.chat_message(b.id).map_err(internal)?.filter(|m| !m.deleted).ok_or_else(not_found)?;
     seen(app, user, &m)?;
     local_only(app, m.chat_id)?;
-    let on = app.store.toggle_chat_reaction(b.id, user.id, &b.emoji).map_err(|e| bad(e.to_string()))?;
+    let on = app.store.toggle_chat_reaction(b.id, user.id, &b.emoji).map_err(internal)?;
     // Teams: "reacted to your message" in the author's activity.
     if on && m.user_id != user.id && !m.deleted {
         let text: String = crate::chat::plain(&m.body, m.fmt).chars().take(160).collect();
@@ -904,7 +904,7 @@ pub fn add_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         Some(t) => app.store.add_chat_member_from(chat.id, other.id, t),
         None => app.store.add_chat_member(chat.id, other.id),
     }
-    .map_err(|e| bad(e.to_string()))?;
+    .map_err(internal)?;
     Ok(json!({ "members": app.store.chat_members(chat.id).map_err(internal)? }))
 }
 
@@ -950,7 +950,7 @@ pub fn picture(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !p.is_empty() && !["data:image/jpeg;base64,", "data:image/png;base64,", "data:image/webp;base64,"].iter().any(|x| p.starts_with(x)) {
         return Err(bad("The picture must be a JPEG, PNG or WebP image."));
     }
-    app.store.set_chat_picture(chat.id, p).map_err(|e| bad(e.to_string()))?;
+    app.store.set_chat_picture(chat.id, p).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -983,7 +983,7 @@ pub fn schedule(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err(bad("The message is empty or too long."));
     }
     let s = crate::chat::Scheduled { id: 0, chat_id: b.chat, user_id: user.id, body: b.body, fmt: b.fmt, importance: b.importance.clamp(0, 2), reply_to: b.reply_to.unwrap_or(0), at: b.at };
-    let id = app.store.schedule_chat(&s).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.schedule_chat(&s).map_err(internal)?;
     crate::chat::ring();
     Ok(json!({ "id": id }))
 }
@@ -1244,7 +1244,7 @@ pub fn rename(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// GET /federation/lookup?address= — someone on another Ondura server.
 pub async fn fed_lookup(app: &Shared, user: &User, query: &str) -> ApiResult {
     let address = query_param(query, "address").map(super::mail_api::decode).unwrap_or_default();
-    crate::federation::lookup(app, user, &address).await.map_err(|e| bad(e.to_string()))
+    crate::federation::lookup(app, user, &address).await.map_err(internal)
 }
 
 /// GET /federation/contacts — the people from other servers the caller
@@ -1261,7 +1261,7 @@ pub fn fed_contact(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         action: String,
     }
     let b: B = parse(body)?;
-    crate::federation::contact_action(app, user, &b.address, &b.action).map_err(|e| bad(e.to_string()))
+    crate::federation::contact_action(app, user, &b.address, &b.action).map_err(internal)
 }
 
 /// GET /chat/notes?chat= — a meeting's shared notes (Teams: "Notes").

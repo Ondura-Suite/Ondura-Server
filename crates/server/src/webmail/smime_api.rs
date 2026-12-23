@@ -10,7 +10,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde::Deserialize;
 use serde_json::json;
 
-use super::{ApiResult, bad, internal, parse};
+use super::{ApiResult, internal, parse};
 use crate::app::Shared;
 use crate::store::User;
 
@@ -60,7 +60,7 @@ pub fn import(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         password: String,
     }
     let b: B = parse(body)?;
-    let id = import_into(app, user, &b.data, &b.password).map_err(|e| bad(e.to_string()))?;
+    let id = import_into(app, user, &b.data, &b.password).map_err(internal)?;
     app.store.audit(&user.email, "smime.import", &format!("{} {}", id.cert.emails.join(","), id.cert.fingerprint()));
     get(app, user)
 }

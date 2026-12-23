@@ -84,10 +84,10 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let id = match b.id {
         Some(id) => {
             owner(app, user, id)?;
-            app.store.update_site(id, &b.name, &b.description).map_err(|e| bad(e.to_string()))?;
+            app.store.update_site(id, &b.name, &b.description).map_err(internal)?;
             id
         }
-        None => app.store.create_site(user.id, &b.name, &b.description).map_err(|e| bad(e.to_string()))?,
+        None => app.store.create_site(user.id, &b.name, &b.description).map_err(internal)?,
     };
     Ok(json!({ "id": id }))
 }
@@ -114,7 +114,7 @@ pub fn from_template(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         }
         None => crate::site_templates::create(&app.store, user.id, &by, &b.template, &b.name, &b.description, b.lang != "en"),
     }
-    .map_err(|e| bad(e.to_string()))?;
+    .map_err(internal)?;
     Ok(json!({ "id": id }))
 }
 
@@ -152,7 +152,7 @@ pub fn save_template(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     owner(app, user, b.site)?;
     let bp = app.store.site_blueprint(b.site, user.id, b.notebook_pages).map_err(internal)?;
-    let id = app.store.save_site_template(&b.name, &b.description, &bp, user.id).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.save_site_template(&b.name, &b.description, &bp, user.id).map_err(internal)?;
     app.store.audit(&user.email, "site.template.save", &format!("{} -> {id}", b.site));
     Ok(json!({ "id": id }))
 }
@@ -227,7 +227,7 @@ pub fn remove_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     owner(app, user, b.site)?;
-    app.store.remove_site_member(b.site, b.user).map_err(|e| bad(e.to_string()))?;
+    app.store.remove_site_member(b.site, b.user).map_err(internal)?;
     Ok(json!({ "members": app.store.site_members(b.site).map_err(internal)? }))
 }
 
@@ -258,7 +258,7 @@ pub fn add_library(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             app.store.create_library(user.id, name).map_err(internal)?
         }
     };
-    app.store.add_site_drive(b.site, drive).map_err(|e| bad(e.to_string()))?;
+    app.store.add_site_drive(b.site, drive).map_err(internal)?;
     Ok(json!({ "drive": drive }))
 }
 
@@ -292,7 +292,7 @@ pub fn save_list(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     {
         return Err(not_found());
     }
-    let id = app.store.save_site_list(b.site, b.id, &b.name, b.columns).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.save_site_list(b.site, b.id, &b.name, b.columns).map_err(internal)?;
     Ok(json!({ "id": id, "list": app.store.site_list(id).map_err(internal)? }))
 }
 
@@ -345,7 +345,7 @@ pub fn save_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err(not_found());
     }
     let by = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
-    let id = app.store.save_list_item(&list, b.id, &b.title, b.values, &by).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.save_list_item(&list, b.id, &b.title, b.values, &by).map_err(internal)?;
     Ok(json!({ "id": id }))
 }
 
@@ -394,7 +394,7 @@ pub fn upload_file(app: &Shared, user: &User, query: &str, headers: &axum::http:
     let by = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
     let dir = files_dir(app, list.site_id);
     let mut new = crate::filestore::New::of(&dir, body).map_err(|e| not_stored(e.into()))?;
-    let id = app.store.add_item_file(it.id, list.site_id, &name, ct, body.len() as i64, &by).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.add_item_file(it.id, list.site_id, &name, ct, body.len() as i64, &by).map_err(internal)?;
     if let Err(e) = new.put(&dir.join(id.to_string())) {
         let _ = app.store.delete_item_file(id, &by);
         return Err(not_stored(e.into()));
@@ -468,7 +468,7 @@ pub fn add_comment(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let (list, it, _) = item_role(app, user, b.item)?;
     let name = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
     let before = app.store.item_comments(it.id).map_err(internal)?;
-    app.store.add_item_comment(it.id, user.id, &name, &b.body).map_err(|e| bad(e.to_string()))?;
+    app.store.add_item_comment(it.id, user.id, &name, &b.body).map_err(internal)?;
     let mut told = std::collections::BTreeSet::new();
     let text: String = b.body.trim().chars().take(140).collect();
     for c in before {
@@ -521,8 +521,8 @@ pub fn save_view(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             return Err(forbidden("You can only change your own views."));
         }
     }
-    let spec = b.spec.cleaned(&list.columns).map_err(|e| bad(e.to_string()))?;
-    let id = app.store.save_list_view(b.id, list.id, user.id, (&b.name, b.shared, b.is_default), &spec).map_err(|e| bad(e.to_string()))?;
+    let spec = b.spec.cleaned(&list.columns).map_err(internal)?;
+    let id = app.store.save_list_view(b.id, list.id, user.id, (&b.name, b.shared, b.is_default), &spec).map_err(internal)?;
     Ok(json!({ "id": id, "views": app.store.list_views(list.id, user.id).map_err(internal)? }))
 }
 
@@ -600,15 +600,20 @@ fn clean_attendees(wanted: &[crate::model::Attendee], old: Option<&SiteInvite>) 
     Ok(out)
 }
 
+/// The event is saved, but the people invited didn't hear of it.
+fn not_told(e: anyhow::Error) -> (StatusCode, String) {
+    let (code, why) = internal(e);
+    (code, format!("Saved, but the invitations could not be sent: {why}"))
+}
+
 /// Send what changed to the invited people: invitations to new ones (to
 /// everyone when the event itself changed), cancellations to removed ones.
 async fn send_site_invites(app: &Shared, user: &User, before: Option<&crate::sites::SiteEvent>, after: &crate::sites::SiteEvent, wanted: Vec<crate::model::Attendee>) -> Result<(), (StatusCode, String)> {
     let old = app.store.site_invite(after.id).map_err(internal)?;
-    let fail = |e: anyhow::Error| bad(format!("Saved, but the invitations could not be sent: {e}"));
     if wanted.is_empty() {
         if let Some(mut inv) = old {
             inv.sequence += 1;
-            crate::calendar::send_invitations(app, user, &invite_event(app, after, &inv), "CANCEL", None, None).await.map_err(fail)?;
+            crate::calendar::send_invitations(app, user, &invite_event(app, after, &inv), "CANCEL", None, None).await.map_err(not_told)?;
             app.store.set_site_invite(after.id, None).map_err(internal)?;
         }
         return Ok(());
@@ -626,7 +631,7 @@ async fn send_site_invites(app: &Shared, user: &User, before: Option<&crate::sit
     let added: Vec<crate::model::Person> = wanted.iter().filter(|a| is_new(a)).map(|a| a.person.clone()).collect();
     let removed: Vec<crate::model::Person> = inv.attendees.iter().filter(|x| !wanted.iter().any(|a| a.person.email.eq_ignore_ascii_case(&x.person.email))).map(|a| a.person.clone()).collect();
     if !removed.is_empty() {
-        crate::calendar::send_invitations(app, user, &invite_event(app, after, &inv), "CANCEL", Some(&removed), None).await.map_err(fail)?;
+        crate::calendar::send_invitations(app, user, &invite_event(app, after, &inv), "CANCEL", Some(&removed), None).await.map_err(not_told)?;
     }
     if changed && old.is_some() {
         inv.sequence += 1;
@@ -640,7 +645,7 @@ async fn send_site_invites(app: &Shared, user: &User, before: Option<&crate::sit
     app.store.set_site_invite(after.id, Some(&inv)).map_err(internal)?;
     let ev = invite_event(app, after, &inv);
     let to = if changed { None } else { Some(added.as_slice()) };
-    crate::calendar::send_invitations(app, user, &ev, "REQUEST", to, None).await.map_err(fail)?;
+    crate::calendar::send_invitations(app, user, &ev, "REQUEST", to, None).await.map_err(not_told)?;
     Ok(())
 }
 
@@ -652,7 +657,7 @@ pub(crate) async fn resend_site_invites(app: &Shared, user: &User, event_id: i64
     app.store.set_site_invite(event_id, Some(&inv)).map_err(internal)?;
     crate::calendar::send_invitations(app, user, &invite_event(app, &e, &inv), "REQUEST", None, None)
         .await
-        .map_err(|e| bad(format!("Saved, but the invitations could not be sent: {e}")))
+        .map_err(not_told)
 }
 
 /// POST /site/event { site, id?, title, location, notes, start, end, allDay,
@@ -679,7 +684,7 @@ pub async fn save_event(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err(bad("Invitations are sent by mail; your account has no mailbox."));
     }
     let by = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
-    let id = app.store.save_site_event(b.site, &b.event, &by).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.save_site_event(b.site, &b.event, &by).map_err(internal)?;
     let after = app.store.site_event(id).map_err(internal)?.ok_or_else(not_found)?;
     send_site_invites(app, user, before.as_ref(), &after, wanted).await?;
     Ok(json!({ "id": id }))
@@ -725,7 +730,7 @@ pub async fn save_occurrence(app: &Shared, user: &User, body: &Bytes) -> ApiResu
         end: b.end,
         ..Default::default()
     });
-    app.store.set_site_occurrence(e.id, b.occurrence, change).map_err(|e| bad(e.to_string()))?;
+    app.store.set_site_occurrence(e.id, b.occurrence, change).map_err(internal)?;
     resend_site_invites(app, user, e.id).await?;
     Ok(json!({ "ok": true }))
 }
@@ -838,7 +843,7 @@ pub fn save_page(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             let lists: Vec<i64> = app.store.site_lists(b.site).map_err(internal)?.iter().map(|l| l.id).collect();
             let drives = app.store.site_drives(b.site).map_err(internal)?;
             let notebooks: Vec<i64> = app.store.site_notebook_ids(b.site).map_err(internal)?;
-            let l = l.cleaned(&lists, &drives, &notebooks).map_err(|e| bad(e.to_string()))?;
+            let l = l.cleaned(&lists, &drives, &notebooks).map_err(internal)?;
             for p in l.sections.iter().flat_map(|s| s.columns.iter().flatten()).filter(|p| p.kind == "document") {
                 embeddable(app, user, p.drive, p.item)?;
             }
@@ -846,7 +851,7 @@ pub fn save_page(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         }
         None => None,
     };
-    let id = app.store.save_site_page(b.site, b.id, &crate::sites::PageInput { title: &b.title, body: &b.body, news: b.news, layout: layout.as_ref() }, &by).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.save_site_page(b.site, b.id, &crate::sites::PageInput { title: &b.title, body: &b.body, news: b.news, layout: layout.as_ref() }, &by).map_err(internal)?;
     Ok(json!({ "id": id }))
 }
 

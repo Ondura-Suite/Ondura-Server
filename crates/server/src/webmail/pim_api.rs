@@ -1,7 +1,6 @@
 //! Tasks, notes, folder management and bulk message actions.
 
 use axum::body::Bytes;
-use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -337,7 +336,7 @@ pub fn note_to_document(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let note = item.note().filter(|_| item.kind == ItemKind::Note).ok_or_else(|| bad("not a note"))?;
     let drive = app.store.ensure_personal_drive(user.id).map_err(internal)?;
     let name = if note.subject.trim().is_empty() { "Note".to_string() } else { note.subject.trim().to_string() };
-    let (_, doc) = app.store.create_drive_doc(drive, None, &name, user.id).map_err(|e| bad(e.to_string()))?;
+    let (_, doc) = app.store.create_drive_doc(drive, None, &name, user.id).map_err(internal)?;
     if !note.body.is_empty() {
         app.store.apply_op(doc, user.id, 0, &json!([note.body])).map_err(internal)?;
     }
@@ -375,16 +374,8 @@ pub fn create_folder(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         Some(p) => Some(app.store.folder(p).map_err(internal)?.filter(|f| f.user_id == user.id).ok_or_else(not_found)?.id),
         None => app.store.folder_by_role(user.id, "msgfolderroot").map_err(internal)?.map(|f| f.id),
     };
-    let f = app.store.create_folder(user.id, parent, name, FolderClass::Mail, WRITER).map_err(folder_error)?;
+    let f = app.store.create_folder(user.id, parent, name, FolderClass::Mail, WRITER).map_err(internal)?;
     Ok(json!({ "ok": true, "id": f.id }))
-}
-
-/// What was asked for can't be done, or something went wrong here.
-fn folder_error(e: anyhow::Error) -> (StatusCode, String) {
-    match e.downcast_ref::<crate::store::FolderRefused>() {
-        Some(why) => bad(why.to_string()),
-        None => internal(e),
-    }
 }
 
 /// POST /folder/rename — { id, name }
@@ -399,7 +390,7 @@ pub fn rename_folder(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if folder.role.is_some() {
         return Err(bad("system folders cannot be renamed"));
     }
-    app.store.update_folder(folder.id, Some(b.name.trim()), None).map_err(folder_error)?;
+    app.store.update_folder(folder.id, Some(b.name.trim()), None).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 

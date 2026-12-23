@@ -640,7 +640,7 @@ fn organizes(ctx: &Ctx, e: &Event) -> EwsResult<bool> {
 /// Tells the attendees of a meeting. What keeps it from being sent is for
 /// the person to know.
 async fn tell_attendees(ctx: &Ctx, e: &Event, method: &str, occurrence: Option<i64>) -> EwsResult<()> {
-    calendar::send_invitations(&ctx.app, &ctx.user, e, method, None, occurrence).await.map_err(|e| EwsError::new("ErrorMessageSubmissionBlocked", e.to_string()))
+    calendar::send_invitations(&ctx.app, &ctx.user, e, method, None, occurrence).await.map_err(|e| EwsError::refused("ErrorMessageSubmissionBlocked", e))
 }
 
 fn too_many_changes(e: &Event, original: i64) -> EwsResult<()> {
@@ -695,7 +695,7 @@ async fn create_one(ctx: &Ctx, op: &Node, n: &Node) -> EwsResult<String> {
                 }
                 submit::send(&ctx.app, &ctx.user, raw, submit::Options { recipients: Some(recipients), save_copy: disposition == "SendAndSaveCopy", ..Default::default() })
                     .await
-                    .map_err(|e| EwsError::new("ErrorMessageSubmissionBlocked", e.to_string()))?;
+                    .map_err(|e| EwsError::refused("ErrorMessageSubmissionBlocked", e))?;
                 return Ok(String::new());
             }
             let folder = saved_folder(ctx, op, "drafts")?;
@@ -745,7 +745,7 @@ async fn create_one(ctx: &Ctx, op: &Node, n: &Node) -> EwsResult<String> {
             let item = load_item(ctx, r)?;
             let event = match item.kind {
                 ItemKind::Event => item,
-                ItemKind::Mail => calendar::event_for_request(&ctx.app, &ctx.user, &item).map_err(|e| EwsError::new("ErrorItemNotFound", e.to_string()))?,
+                ItemKind::Mail => calendar::event_for_request(&ctx.app, &ctx.user, &item).map_err(|e| EwsError::refused("ErrorItemNotFound", e))?,
                 _ => return Err(EwsError::not_found()),
             };
             let answer = match n.name.as_str() {
@@ -758,7 +758,7 @@ async fn create_one(ctx: &Ctx, op: &Node, n: &Node) -> EwsResult<String> {
                 _ => None,
             };
             let comment = n.child("Body").map(|b| mime::html_to_text(&b.text)).unwrap_or_default();
-            calendar::respond(&ctx.app, &ctx.user, event.id, answer, occurrence, disposition != "SaveOnly", &comment).await.map_err(|e| EwsError::new("ErrorMessageSubmissionBlocked", e.to_string()))?;
+            calendar::respond(&ctx.app, &ctx.user, event.id, answer, occurrence, disposition != "SaveOnly", &comment).await.map_err(|e| EwsError::refused("ErrorMessageSubmissionBlocked", e))?;
             Ok(String::new())
         }
         "CancelCalendarItem" => {
@@ -810,7 +810,7 @@ async fn create_one(ctx: &Ctx, op: &Node, n: &Node) -> EwsResult<String> {
             if sends(disposition) {
                 submit::send(&ctx.app, &ctx.user, combined, submit::Options { save_copy: disposition == "SendAndSaveCopy", ..Default::default() })
                     .await
-                    .map_err(|e| EwsError::new("ErrorMessageSubmissionBlocked", e.to_string()))?;
+                    .map_err(|e| EwsError::refused("ErrorMessageSubmissionBlocked", e))?;
                 store.update_flags(original.id, if forward { flags::FORWARDED } else { flags::ANSWERED }, 0, None, WRITER)?;
                 Ok(String::new())
             } else {
@@ -917,7 +917,7 @@ async fn update_one(ctx: &Ctx, op: &Node, change: &Node) -> EwsResult<String> {
                 let raw = message_of(ctx, &store.item(item.id)?.ok_or_else(EwsError::not_found)?)?;
                 submit::send(&ctx.app, &ctx.user, raw, submit::Options { save_copy: disposition == "SendAndSaveCopy", ..Default::default() })
                     .await
-                    .map_err(|e| EwsError::new("ErrorMessageSubmissionBlocked", e.to_string()))?;
+                    .map_err(|e| EwsError::refused("ErrorMessageSubmissionBlocked", e))?;
                 store.delete_item(item.id, WRITER)?;
                 return Ok(String::new());
             }
@@ -1138,7 +1138,7 @@ pub async fn send_item(ctx: &Ctx, op: &Node) -> EwsResult<String> {
             let raw = message_of(ctx, &item)?;
             submit::send(&ctx.app, &ctx.user, raw, submit::Options { save_copy: save, ..Default::default() })
                 .await
-                .map_err(|e| EwsError::new("ErrorMessageSubmissionBlocked", e.to_string()))?;
+                .map_err(|e| EwsError::refused("ErrorMessageSubmissionBlocked", e))?;
             ctx.app.store.delete_item(item.id, WRITER)?;
             Ok(String::new())
         }

@@ -263,7 +263,7 @@ pub fn two_step_status(app: &Shared, user: &User) -> ApiResult {
 pub fn two_step_begin(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: PasswordOnly = parse(body)?;
     check_password(app, user, &b.password)?;
-    let secret = app.store.totp_begin(user.id).map_err(|e| bad(e.to_string()))?;
+    let secret = app.store.totp_begin(user.id).map_err(internal)?;
     let issuer = format!("Ondura {}", app.cfg.hostname);
     let uri = crate::totp::otpauth_uri(&issuer, &user.email, &secret);
     Ok(json!({ "secret": secret, "qr": crate::qr::svg(&uri), "uri": uri }))
@@ -273,7 +273,7 @@ pub fn two_step_begin(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// returns the recovery codes (shown once).
 pub fn two_step_enable(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: CodeOnly = parse(body)?;
-    let codes = app.store.totp_enable(user.id, &b.code).map_err(|e| bad(e.to_string()))?;
+    let codes = app.store.totp_enable(user.id, &b.code).map_err(internal)?;
     app.store.audit(&user.email, "2fa.enable", "");
     Ok(json!({ "recovery": codes }))
 }
@@ -383,7 +383,7 @@ pub fn save_quick_step(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             return Err(bad("That folder isn't yours."));
         }
     }
-    let id = app.store.save_quick_step(user.id, b.id, &b.name, &actions).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.save_quick_step(user.id, b.id, &b.name, &actions).map_err(internal)?;
     Ok(json!({ "id": id }))
 }
 
@@ -429,7 +429,7 @@ pub fn focused_sender(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         focused: Option<bool>,
     }
     let b: B = parse(body)?;
-    app.store.set_sender_rule(user.id, &b.sender, b.focused).map_err(|e| bad(e.to_string()))?;
+    app.store.set_sender_rule(user.id, &b.sender, b.focused).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -452,7 +452,7 @@ pub fn save_signature(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             return Err(bad("You don't send from that address."));
         }
     }
-    app.store.set_signature(user.id, &address, &b.html).map_err(|e| bad(e.to_string()))?;
+    app.store.set_signature(user.id, &address, &b.html).map_err(internal)?;
     Ok(json!({ "ok": true, "signatures": app.store.signatures(user.id).map_err(internal)? }))
 }
 
@@ -496,7 +496,7 @@ pub fn save_mailbox_signature(app: &Shared, user: &User, body: &Bytes) -> ApiRes
     let Some(m) = signable_mailboxes(app, user)?.into_iter().find(|m| m.id == b.id) else {
         return Err((axum::http::StatusCode::FORBIDDEN, "You don't send from that mailbox.".into()));
     };
-    app.store.set_signature(m.id, "", &b.html).map_err(|e| bad(e.to_string()))?;
+    app.store.set_signature(m.id, "", &b.html).map_err(internal)?;
     app.store.audit(&user.email, "mailbox.signature", &m.email);
     Ok(json!({ "html": app.store.signatures(m.id).map_err(internal)?.get("").cloned().unwrap_or_default() }))
 }

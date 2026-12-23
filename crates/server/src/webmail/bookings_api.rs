@@ -212,10 +212,10 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let p = match b.id {
         Some(id) => {
             own(app, user, id)?;
-            app.store.update_booking_page(id, &b.title, &b.spec).map_err(|e| bad(e.to_string()))?;
+            app.store.update_booking_page(id, &b.title, &b.spec).map_err(internal)?;
             app.store.booking_page(id).map_err(internal)?.ok_or_else(not_found)?
         }
-        None => app.store.add_booking_page(user.id, &b.title, &b.spec).map_err(|e| bad(e.to_string()))?,
+        None => app.store.add_booking_page(user.id, &b.title, &b.spec).map_err(internal)?,
     };
     ask_team(app, user, &p).map_err(internal)?;
     let upcoming = app.store.bookings_of(p.id, now()).map_err(internal)?;
@@ -423,7 +423,7 @@ async fn book(app: &Shared, owner: &User, page: &Page, service: Option<&Value>, 
     let mut location = spec.get("location").and_then(Value::as_str).unwrap_or("").to_string();
     let mut meet = None;
     if spec.get("meet").and_then(Value::as_bool) == Some(true) {
-        let room = app.store.create_meeting_room(owner.id, &format!("{what} – {name}")).map_err(|e| bad(e.to_string()))?;
+        let room = app.store.create_meeting_room(owner.id, &format!("{what} – {name}")).map_err(internal)?;
         let url = format!("https://{host}/meet/join/{}", room.token);
         if location.is_empty() {
             location = url.clone();
@@ -432,7 +432,7 @@ async fn book(app: &Shared, owner: &User, page: &Page, service: Option<&Value>, 
     }
     let folder = crate::calendar::default_calendar(app, owner.id).map_err(internal)?;
     // The booking first, so the cancel link can go into the invitation.
-    let bk = app.store.add_team_booking(page, owner.id, service.and_then(|s| s["name"].as_str()), 0, &uid, name, email, note, start, end).map_err(|e| bad(e.to_string()))?;
+    let bk = app.store.add_team_booking(page, owner.id, service.and_then(|s| s["name"].as_str()), 0, &uid, name, email, note, start, end).map_err(internal)?;
     let cancel_url = format!("https://{host}/book/c/{}", bk.cancel_token);
     let mut body = String::new();
     if !note.trim().is_empty() {

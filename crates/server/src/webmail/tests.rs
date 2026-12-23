@@ -3753,3 +3753,29 @@ async fn chat_pictures_have_small_previews() {
     assert!(!kept.exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A refusal of the server's own is told as it is. What the database, the disk
+/// or a library says is for the log: nobody else hears of tables or paths.
+#[test]
+fn failures_are_not_told() {
+    let general = "Something went wrong on the server. Please try again later.";
+    let told = |e: anyhow::Error| super::internal(e);
+    assert_eq!(told(anyhow::anyhow!("The name is taken.")), (StatusCode::BAD_REQUEST, "The name is taken.".to_string()));
+    assert_eq!(told(anyhow::anyhow!("At most {} of them.", 7)), (StatusCode::BAD_REQUEST, "At most 7 of them.".to_string()));
+    assert_eq!(told(crate::store::Refused("Too long.").into()), (StatusCode::BAD_REQUEST, "Too long.".to_string()));
+    for hidden in [
+        crate::db::Failure("no such table: x (in: SELECT 1)".into()).into(),
+        std::io::Error::other("/var/lib/ondura-server/x").into(),
+        anyhow::Error::from(std::io::Error::other("/var/lib/ondura-server/x")).context("reading it"),
+    ] {
+        assert_eq!(told(hidden), (StatusCode::INTERNAL_SERVER_ERROR, general.to_string()));
+    }
+
+    // The same with the real database.
+    let (app, user) = App::test();
+    app.store.db().execute_batch("ALTER TABLE drive_items RENAME TO away").unwrap();
+    let r = drive_api::recent(&app, &user, "");
+    app.store.db().execute_batch("ALTER TABLE away RENAME TO drive_items").unwrap();
+    assert_eq!(r.unwrap_err(), (StatusCode::INTERNAL_SERVER_ERROR, general.to_string()));
+    assert!(drive_api::recent(&app, &user, "").is_ok());
+}

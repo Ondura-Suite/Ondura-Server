@@ -19,7 +19,7 @@ use crate::app::Shared;
 use crate::cloud::{Author, Contents, Item, Role};
 use crate::drive_view::Reader;
 use crate::filestore::New;
-use crate::store::{Refused, User};
+use crate::store::User;
 
 /// The most items [`tree`] tells of a drive.
 const MOST_IN_TREE: i64 = 200_000;
@@ -166,8 +166,8 @@ pub(crate) fn not_stored(e: anyhow::Error) -> (StatusCode, String) {
     if crate::filestore::is_full(&e) {
         return (StatusCode::INSUFFICIENT_STORAGE, "There is no room left for this on the server.".into());
     }
-    if let Some(why) = e.downcast_ref::<Refused>() {
-        return bad(why.to_string());
+    if let Some(why) = super::for_people(&e) {
+        return bad(why);
     }
     tracing::warn!("a file wasn't stored: {e:#}");
     (StatusCode::INTERNAL_SERVER_ERROR, "The file could not be stored.".into())
@@ -223,7 +223,7 @@ pub(crate) fn store_over(app: &Shared, item: i64, mut up: Upload, keep: bool, st
 /// Stores contents as a new file. `Err` gives them back when something in
 /// the folder has that name by now.
 pub(crate) fn store_as<'a>(app: &Shared, drive_id: i64, parent: Option<i64>, name: &str, mut up: Upload<'a>) -> Result<Result<Stored, Upload<'a>>, (StatusCode, String)> {
-    let name = crate::cloud::sanitize_name(name).map_err(|e| bad(e.to_string()))?;
+    let name = crate::cloud::sanitize_name(name).map_err(internal)?;
     let dir = drive_dir(app, drive_id);
     let mut place = None;
     let about = up.about();
@@ -246,7 +246,7 @@ pub(crate) fn store_as<'a>(app: &Shared, drive_id: i64, parent: Option<i64>, nam
 /// Stores contents under a name in a folder, over the file that has it or as a
 /// new one. `may` says whether that is allowed for the item that has the name.
 pub(crate) fn store_under(app: &Shared, drive_id: i64, parent: Option<i64>, name: &str, mut up: Upload, may: impl Fn(Option<&Item>) -> Result<(), (StatusCode, String)>) -> Result<Stored, (StatusCode, String)> {
-    let name = crate::cloud::sanitize_name(name).map_err(|e| bad(e.to_string()))?;
+    let name = crate::cloud::sanitize_name(name).map_err(internal)?;
     // Someone else can store the same file in between, or delete it.
     for _ in 0..5 {
         let there = app.store.child_by_name(drive_id, parent, &name).map_err(internal)?;
@@ -566,7 +566,7 @@ pub fn create_folder(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !role_at(app, user, b.drive, b.parent)?.can_write() {
         return Err(forbidden());
     }
-    let id = app.store.create_drive_folder(b.drive, b.parent, &b.name, user.id).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.create_drive_folder(b.drive, b.parent, &b.name, user.id).map_err(internal)?;
     Ok(json!({ "id": id }))
 }
 
@@ -575,7 +575,7 @@ pub fn create_doc(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !role_at(app, user, b.drive, b.parent)?.can_write() {
         return Err(forbidden());
     }
-    let (item, doc) = app.store.create_drive_doc(b.drive, b.parent, &b.name, user.id).map_err(|e| bad(e.to_string()))?;
+    let (item, doc) = app.store.create_drive_doc(b.drive, b.parent, &b.name, user.id).map_err(internal)?;
     Ok(json!({ "id": item, "doc": doc }))
 }
 
@@ -607,7 +607,7 @@ pub fn rename_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     ensure_unlocked(app, user, it.id)?;
     guard_profile(app, &it, b.force)?;
-    app.store.rename_drive_item(b.item, &b.name, user.id).map_err(|e| bad(e.to_string()))?;
+    app.store.rename_drive_item(b.item, &b.name, user.id).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -634,7 +634,7 @@ pub fn move_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         }
     }
     guard_profile(app, &it, b.force)?;
-    app.store.move_drive_item(b.item, b.parent, user.id).map_err(|e| bad(e.to_string()))?;
+    app.store.move_drive_item(b.item, b.parent, user.id).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -1390,7 +1390,7 @@ pub(crate) fn check_link(app: &Shared, folder: bool, write: bool, upload_only: b
     if password.is_some_and(|p| !p.is_empty() && p.chars().count() < 4) {
         return Err(bad("Use a password of at least 4 characters."));
     }
-    policy.expiry(expires).map_err(|e| bad(e.to_string()))
+    policy.expiry(expires).map_err(internal)
 }
 
 /// A link as the web app shows it to the people managing it.
@@ -1497,7 +1497,7 @@ fn change_link(app: &Shared, b: &LinkRef, folder: bool, current: &crate::cloud::
             return Err(bad("Use a password of at least 4 characters."));
         }
     }
-    let expires = if b.expires_at.is_some() || b.expires_days.is_some() { policy.expiry(expires).map_err(|e| bad(e.to_string()))? } else { expires };
+    let expires = if b.expires_at.is_some() || b.expires_days.is_some() { policy.expiry(expires).map_err(internal)? } else { expires };
     o.upload_only = upload_only;
     if let Some(h) = b.hide_download {
         o.hide_download = h;
@@ -1742,7 +1742,7 @@ fn guest_store(app: &Shared, sc: &LinkScope, token: &str, query: &str, content_t
             if !sc.folder_ok(app, parent) {
                 return Err(not_found());
             }
-            (parent, crate::cloud::sanitize_name(&name).map_err(|e| bad(e.to_string()))?)
+            (parent, crate::cloud::sanitize_name(&name).map_err(internal)?)
         }
     };
     crate::antivirus::check_file(app, &format!("(share link {})", &token[..token.len().min(8)]), &name, body).map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, m))?;
@@ -1974,7 +1974,7 @@ pub fn set_restricted(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !role_at(app, user, it.drive_id, Some(it.id))?.can_admin() {
         return Err(forbidden());
     }
-    app.store.set_restricted(b.item, b.restricted).map_err(|e| bad(e.to_string()))?;
+    app.store.set_restricted(b.item, b.restricted).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -2033,7 +2033,7 @@ pub fn check_out(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !role_at(app, user, it.drive_id, Some(it.id))?.can_write() {
         return Err(forbidden());
     }
-    app.store.check_out(it.id, user.id).map_err(|e| (StatusCode::LOCKED, e.to_string()))?;
+    app.store.check_out(it.id, user.id).map_err(|e| super::for_people(&e).map(|why| (StatusCode::LOCKED, why)).unwrap_or_else(|| internal(e)))?;
     Ok(json!({ "ok": true }))
 }
 
@@ -2066,7 +2066,7 @@ pub fn add_column(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !role(app, user, b.drive)?.can_admin() {
         return Err(forbidden());
     }
-    let id = app.store.add_drive_column(b.drive, &b.name, &b.kind, &b.choices).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.add_drive_column(b.drive, &b.name, &b.kind, &b.choices).map_err(internal)?;
     Ok(json!({ "id": id }))
 }
 
@@ -2101,7 +2101,7 @@ pub fn set_field(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err(forbidden());
     }
     ensure_unlocked(app, user, it.id)?;
-    app.store.set_item_field(it.id, b.column, &b.value).map_err(|e| bad(e.to_string()))?;
+    app.store.set_item_field(it.id, b.column, &b.value).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -2141,7 +2141,7 @@ pub fn review(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err(forbidden());
     }
     let before = app.store.approval_of(it.id).map_err(internal)?.ok_or_else(|| bad("nothing to approve"))?;
-    app.store.review_file(it.id, user.id, b.approve, &b.note).map_err(|e| bad(e.to_string()))?;
+    app.store.review_file(it.id, user.id, b.approve, &b.note).map_err(internal)?;
     let link = format!("/sharepoint/{}{}", it.drive_id, it.parent_id.map(|p| format!("/{p}")).unwrap_or_default());
     let kind = if b.approve { "approved" } else { "rejected" };
     let _ = app.store.add_activity(before.submitted_by, (user.id, &crate::activity::display_name(user)), kind, &it.name, b.note.trim(), &link);
@@ -2350,8 +2350,8 @@ pub fn save_view(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         let v = app.store.library_view(id).map_err(internal)?.filter(|v| v.drive_id == b.drive).ok_or_else(not_found)?;
         view_writable(app, user, &v)?;
     }
-    let spec = b.spec.cleaned().map_err(|e| bad(e.to_string()))?;
-    let id = app.store.save_library_view(b.id, b.drive, user.id, crate::views::ViewMeta { name: &b.name, shared: b.shared, is_default: b.is_default }, &spec).map_err(|e| bad(e.to_string()))?;
+    let spec = b.spec.cleaned().map_err(internal)?;
+    let id = app.store.save_library_view(b.id, b.drive, user.id, crate::views::ViewMeta { name: &b.name, shared: b.shared, is_default: b.is_default }, &spec).map_err(internal)?;
     Ok(json!({ "id": id, "views": app.store.library_views(b.drive, user.id).map_err(internal)? }))
 }
 

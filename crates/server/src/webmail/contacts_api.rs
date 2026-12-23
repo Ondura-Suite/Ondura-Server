@@ -169,7 +169,7 @@ pub fn save_group(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         members: Vec<crate::contacts::GroupMember>,
     }
     let b: B = parse(body)?;
-    let id = app.store.save_contact_group(user.id, b.id, &b.name, &b.members).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.save_contact_group(user.id, b.id, &b.name, &b.members).map_err(internal)?;
     Ok(json!({ "id": id }))
 }
 

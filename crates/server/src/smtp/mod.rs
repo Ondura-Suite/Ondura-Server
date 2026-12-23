@@ -639,7 +639,11 @@ impl Session {
                 Ok(()) => "250 2.0.0 OK queued".into(),
                 Err(e) => {
                     warn!(user = %user.email, "submission rejected: {e:#}");
-                    format!("550 5.7.1 {}", first_line(&e.to_string()))
+                    match crate::webmail::for_people(&e) {
+                        Some(why) => format!("550 5.7.1 {}", first_line(&why)),
+                        // Nothing is wrong with the message.
+                        None => "451 4.3.0 The message can't be sent right now, try again later".into(),
+                    }
                 }
             };
         }

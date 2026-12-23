@@ -170,7 +170,7 @@ pub async fn answer_receipt(app: &Shared, user: &User, body: &Bytes) -> ApiResul
     app.store.set_mdn_answered(user.id, &mid, b.send).map_err(internal)?;
     if b.send {
         let out = crate::mdn::build(&user.person(), &to, &raw, &item.subject, app.hostname());
-        submit::send_generated(app, user, &out, false).await.map_err(|e| bad(e.to_string()))?;
+        submit::send_generated(app, user, &out, false).await.map_err(internal)?;
     }
     Ok(json!({ "ok": true }))
 }
@@ -241,8 +241,8 @@ pub async fn propose_meeting_time(app: &Shared, user: &User, body: &Bytes) -> Ap
     if !mail.message_class.starts_with("IPM.Schedule.Meeting.Request") {
         return Err(bad("This message is not a meeting request."));
     }
-    let event = crate::calendar::event_for_request(app, user, &mail).map_err(|e| bad(e.to_string()))?;
-    crate::calendar::propose_time(app, user, event.id, b.start, b.end, &b.comment).await.map_err(|e| bad(e.to_string()))?;
+    let event = crate::calendar::event_for_request(app, user, &mail).map_err(internal)?;
+    crate::calendar::propose_time(app, user, event.id, b.start, b.end, &b.comment).await.map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -257,7 +257,7 @@ pub async fn accept_meeting_proposal(app: &Shared, user: &User, body: &Bytes) ->
     let mail = own_item(app, user, b.id)?;
     let cal = mail.data.as_deref().map(crate::ical::parse).filter(|c| c.method == "COUNTER").ok_or_else(|| bad("This message is not a proposal."))?;
     let e = cal.events.into_iter().next().ok_or_else(|| bad("broken proposal"))?;
-    crate::calendar::accept_proposal(app, user, &e.uid, e.start, e.end).await.map_err(|e| bad(e.to_string()))?;
+    crate::calendar::accept_proposal(app, user, &e.uid, e.start, e.end).await.map_err(internal)?;
     let _ = app.store.set_proposal_answer(mail.id, "accepted");
     Ok(json!({ "ok": true }))
 }
@@ -282,7 +282,7 @@ pub async fn decline_meeting_proposal(app: &Shared, user: &User, body: &Bytes) -
     {
         proposer.name = f.name.clone();
     }
-    crate::calendar::decline_proposal(app, user, &e.uid, &proposer, &b.comment).await.map_err(|e| bad(e.to_string()))?;
+    crate::calendar::decline_proposal(app, user, &e.uid, &proposer, &b.comment).await.map_err(internal)?;
     app.store.set_proposal_answer(mail.id, "declined").map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
@@ -310,7 +310,7 @@ pub async fn answer_meeting(app: &Shared, user: &User, body: &Bytes) -> ApiResul
     if !mail.message_class.starts_with("IPM.Schedule.Meeting.Request") {
         return Err(bad("This message is not a meeting request."));
     }
-    let event = crate::calendar::event_for_request(app, user, &mail).map_err(|e| bad(e.to_string()))?;
+    let event = crate::calendar::event_for_request(app, user, &mail).map_err(internal)?;
     crate::calendar::respond(app, user, event.id, response, None, b.send, &b.comment).await.map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
@@ -343,7 +343,7 @@ pub async fn recall(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     let sent = own_item(app, user, b.id)?;
-    let outcomes = crate::recall::recall(&app.store, user, &sent).map_err(|e| bad(e.to_string()))?;
+    let outcomes = crate::recall::recall(&app.store, user, &sent).map_err(internal)?;
     let de = app.store.settings(user.id).unwrap_or_default().language.as_deref().unwrap_or("en").starts_with("de");
     let (subject, text, html) = crate::recall::report(&sent.subject, &outcomes, de);
     let raw = crate::digest::message(app, user, &subject, &text, &html);
@@ -712,7 +712,7 @@ async fn send_now(app: &Shared, user: &User, c: &Compose, out: Outgoing) -> ApiR
         }
         for (to, cert) in &sealed.copies {
             let readers = [&sealed.readers[..], std::slice::from_ref(cert)].concat();
-            let copy = crate::blocking(|| crate::smime::encrypt_message(&sealed.plain, &readers)).map_err(|e| bad(e.to_string()))?;
+            let copy = crate::blocking(|| crate::smime::encrypt_message(&sealed.plain, &readers)).map_err(internal)?;
             submit::send(app, user, copy, submit::Options { recipients: Some(vec![to.clone()]), ..Default::default() }).await.map_err(internal)?;
         }
         (raw, recipients) = (sealed.raw, sealed.recipients);
@@ -775,7 +775,7 @@ fn protect(app: &Shared, user: &User, c: &Compose, out: &Outgoing, raw: Vec<u8>)
     let mut raw = raw;
     if c.sign {
         let Some(id) = &own else { return Err(bad(format!("You have no valid S/MIME certificate for {from}. Add one in Settings → Security."))) };
-        raw = crate::smime::sign_message(&raw, id).map_err(|e| bad(e.to_string()))?;
+        raw = crate::smime::sign_message(&raw, id).map_err(internal)?;
     }
     if !c.encrypt {
         return Ok(Sealed { raw, recipients: None, copies: Vec::new(), plain: Vec::new(), readers: Vec::new() });
@@ -813,7 +813,7 @@ fn protect(app: &Shared, user: &User, c: &Compose, out: &Outgoing, raw: Vec<u8>)
     if copies.len() > most {
         return Err(bad(format!("An encrypted message of this size can go to at most {most} hidden recipients (Bcc): each of them gets a copy of their own.")));
     }
-    let sealed = crate::smime::encrypt_message(&raw, &first).map_err(|e| bad(e.to_string()))?;
+    let sealed = crate::smime::encrypt_message(&raw, &first).map_err(internal)?;
     Ok(Sealed { raw: sealed, recipients: Some(recipients), copies, plain: raw, readers })
 }
 
@@ -937,15 +937,6 @@ pub fn flag(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     Ok(json!({ "ok": true }))
 }
 
-/// Something the store didn't keep: the reason, when it is one for the
-/// person.
-fn refused(e: anyhow::Error) -> (axum::http::StatusCode, String) {
-    match e.downcast_ref::<crate::store::Refused>() {
-        Some(why) => bad(why.to_string()),
-        None => internal(e),
-    }
-}
-
 /// GET /categories — the user's colour-category registry.
 pub fn categories(app: &Shared, user: &User) -> ApiResult {
     let cats = app.store.categories(user.id).map_err(internal)?;
@@ -972,10 +963,10 @@ pub fn save_category(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let color = if b.color.trim().is_empty() { "blue".to_string() } else { b.color.trim().to_string() };
     let id = match b.id {
         Some(id) => {
-            app.store.update_category(user.id, id, name, &color).map_err(refused)?;
+            app.store.update_category(user.id, id, name, &color).map_err(internal)?;
             id
         }
-        None => app.store.create_category(user.id, name, &color).map_err(refused)?,
+        None => app.store.create_category(user.id, name, &color).map_err(internal)?,
     };
     Ok(json!({ "ok": true, "id": id }))
 }
@@ -1038,7 +1029,7 @@ pub fn save_rule(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let id = app
         .store
         .save_rule(user.id, b.id, b.name.trim(), b.enabled, b.match_all, b.stop, &b.conditions, &b.actions)
-        .map_err(refused)?;
+        .map_err(internal)?;
     Ok(json!({ "ok": true, "id": id }))
 }
 
@@ -1197,7 +1188,7 @@ async fn send_kept(app: &Shared, user: &User, body: &str) -> Result<(), String> 
     // A message the Ondura client built itself (`/api/v1/submit` with `sendAt`).
     if let Some(n) = NativeScheduled::of(body) {
         let options = submit::Options { recipients: n.recipients, save_copy: n.save_copy, ..Default::default() };
-        return submit::send(app, user, n.mime, options).await.map(|_| ()).map_err(|e| e.to_string());
+        return submit::send(app, user, n.mime, options).await.map(|_| ()).map_err(|e| internal(e).1);
     }
     let result = async {
         let c: Compose = serde_json::from_str(body).map_err(|e| bad(e.to_string()))?;
@@ -1390,7 +1381,7 @@ pub fn save_template(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if b.html.len() > 512 * 1024 {
         return Err(bad("The template is too large."));
     }
-    let id = app.store.save_mail_template(user.id, b.id, b.name.trim(), &b.subject, &b.html).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.save_mail_template(user.id, b.id, b.name.trim(), &b.subject, &b.html).map_err(internal)?;
     Ok(json!({ "id": id }))
 }
 

@@ -113,7 +113,7 @@ pub fn create(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let id = match template {
         Some(t) => {
             let start = b.start.unwrap_or_else(crate::store::now);
-            app.store.create_plan_from_template(b.drive, &b.name, &t, start, user.id).map_err(|e| bad(e.to_string()))?
+            app.store.create_plan_from_template(b.drive, &b.name, &t, start, user.id).map_err(internal)?
         }
         None => app.store.create_plan(b.drive, &b.name, &b.bucket, user.id).map_err(internal)?,
     };
@@ -149,7 +149,7 @@ pub fn save_template(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     let plan = writable(app, user, b.plan)?;
     let t = app.store.plan_as_template(plan.id).map_err(internal)?;
-    let id = app.store.save_plan_template(plan.drive_id, &b.name, &t, user.id).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.save_plan_template(plan.drive_id, &b.name, &t, user.id).map_err(internal)?;
     Ok(json!({ "id": id }))
 }
 
@@ -219,7 +219,7 @@ pub fn save_bucket(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             app.store.rename_bucket(id, &b.name).map_err(internal)?;
             Ok(json!({ "id": id }))
         }
-        None => Ok(json!({ "id": app.store.add_bucket(b.plan, &b.name).map_err(|e| bad(e.to_string()))? })),
+        None => Ok(json!({ "id": app.store.add_bucket(b.plan, &b.name).map_err(internal)? })),
     }
 }
 
@@ -246,7 +246,7 @@ pub fn move_bucket(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 pub fn delete_bucket(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: Id = parse(body)?;
     bucket_writable(app, user, b.id)?;
-    app.store.delete_bucket(b.id).map_err(|e| bad(e.to_string()))?;
+    app.store.delete_bucket(b.id).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -270,7 +270,7 @@ pub fn save_card(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     } else {
         Vec::new()
     };
-    let id = app.store.save_card(&b.card, user.id).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.save_card(&b.card, user.id).map_err(internal)?;
     let card = app.store.card(id).map_err(internal)?.ok_or_else(not_found)?;
     let actor = crate::activity::display_name(user);
     for a in card.assignees.iter().filter(|a| !before.contains(a)) {
@@ -290,7 +290,7 @@ pub fn move_card(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     let card = app.store.card(b.id).map_err(internal)?.ok_or_else(not_found)?;
     writable(app, user, card.plan_id)?;
-    app.store.move_card(b.id, b.bucket, b.index).map_err(|e| bad(e.to_string()))?;
+    app.store.move_card(b.id, b.bucket, b.index).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -335,7 +335,7 @@ pub fn add_comment(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     let (card, plan, _) = card_role(app, user, b.id)?;
-    let cid = app.store.add_plan_comment(card.id, user.id, &b.body).map_err(|e| bad(e.to_string()))?;
+    let cid = app.store.add_plan_comment(card.id, user.id, &b.body).map_err(internal)?;
     let actor = crate::activity::display_name(user);
     let mut notify = card.assignees.clone();
     notify.push(card.created_by);
@@ -397,7 +397,7 @@ pub fn attach(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             app.store.add_plan_attachment(card.id, None, url, name, user.id)
         }
     }
-    .map_err(|e| bad(e.to_string()))?;
+    .map_err(internal)?;
     Ok(json!({ "id": id }))
 }
 

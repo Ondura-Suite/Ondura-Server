@@ -73,8 +73,8 @@ pub fn create(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     let de = b.lang != "en";
     let by = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
-    let site = crate::site_templates::create(&app.store, user.id, &by, "team", &b.name, &b.description, de).map_err(|e| bad(e.to_string()))?;
-    let chat = app.store.create_site_channel(site, user.id, general_name(de)).map_err(|e| bad(e.to_string()))?;
+    let site = crate::site_templates::create(&app.store, user.id, &by, "team", &b.name, &b.description, de).map_err(internal)?;
+    let chat = app.store.create_site_channel(site, user.id, general_name(de)).map_err(internal)?;
     app.store.audit(&user.email, "team.create", &site.to_string());
     Ok(json!({ "id": site, "chat": chat }))
 }
@@ -95,7 +95,7 @@ pub fn enable(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if let Some((chat, _)) = app.store.site_channels(b.site).map_err(internal)?.into_iter().next() {
         return Ok(json!({ "id": b.site, "chat": chat }));
     }
-    let chat = app.store.create_site_channel(b.site, user.id, general_name(b.lang != "en")).map_err(|e| bad(e.to_string()))?;
+    let chat = app.store.create_site_channel(b.site, user.id, general_name(b.lang != "en")).map_err(internal)?;
     Ok(json!({ "id": b.site, "chat": chat }))
 }
 
@@ -136,7 +136,7 @@ pub fn files(app: &Shared, user: &User, query: &str) -> ApiResult {
         let clean: String = name.chars().map(|c| if "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
         folder = match app.store.child_by_name(drive, None, &clean).map_err(internal)? {
             Some(it) if it.kind == "folder" => Some(it.id),
-            _ if role.can_write() => Some(app.store.create_drive_folder(drive, None, &clean, user.id).map_err(|e| bad(e.to_string()))?),
+            _ if role.can_write() => Some(app.store.create_drive_folder(drive, None, &clean, user.id).map_err(internal)?),
             _ => None,
         };
         if let Some(f) = folder {

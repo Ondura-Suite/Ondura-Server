@@ -179,6 +179,14 @@ impl EwsError {
         Self::new("ErrorAccessDenied", "Access is denied. Check credentials and try again.")
     }
 
+    /// Refused with `code` and the reason, or something went wrong here.
+    pub fn refused(code: &'static str, e: anyhow::Error) -> Self {
+        match crate::webmail::for_people(&e) {
+            Some(why) => Self::new(code, why),
+            None => e.into(),
+        }
+    }
+
     /// The request has read or been told as much as one can: programs ask
     /// for the rest again.
     pub fn busy() -> Self {

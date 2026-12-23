@@ -35,7 +35,7 @@ use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::mpsc::Sender;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::Result;
 use rusqlite::params_from_iter;
 
 /// Error returned by [`Db::query_row`]/[`Tx::query_row`] when the query matched
@@ -104,6 +104,18 @@ pub enum Val {
     Real(f64),
     Text(String),
     Blob(Vec<u8>),
+}
+
+impl Val {
+    fn kind(&self) -> &'static str {
+        match self {
+            Val::Null => "nothing",
+            Val::Int(_) => "integer",
+            Val::Real(_) => "real",
+            Val::Text(_) => "text",
+            Val::Blob(_) => "blob",
+        }
+    }
 }
 
 macro_rules! val_from_int {
@@ -199,6 +211,33 @@ macro_rules! params {
 }
 pub(crate) use params;
 
+// ---------------------------------------------------------------- failures
+
+/// Something is wrong with the database itself. What it says names statements
+/// and tables and is for the log: people are told that something went wrong.
+#[derive(Debug)]
+pub struct Failure(pub String);
+
+impl std::fmt::Display for Failure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Failure {}
+
+/// Whether an error is the database's: then nothing is known about what was
+/// asked for.
+pub fn failed(e: &anyhow::Error) -> bool {
+    e.chain().any(|c| c.is::<Failure>() || c.is::<rusqlite::Error>() || c.is::<postgres::Error>())
+}
+
+macro_rules! failure {
+    ($($text:tt)*) => {
+        anyhow::Error::new($crate::db::Failure(format!($($text)*)))
+    };
+}
+
 // -------------------------------------------------------------------- rows
 
 /// One row read back from the database, as a list of [`Val`]s.
@@ -219,7 +258,7 @@ impl RowIdx for usize {
 impl Row {
     pub fn get<I: RowIdx, T: FromVal>(&self, i: I) -> Result<T> {
         let i = i.idx();
-        let v = self.cols.get(i).ok_or_else(|| anyhow!("column {i} out of range"))?;
+        let v = self.cols.get(i).ok_or_else(|| failure!("column {i} out of range"))?;
         T::from_val(v)
     }
 }
@@ -233,7 +272,7 @@ impl FromVal for i64 {
         match v {
             Val::Int(x) => Ok(*x),
             Val::Real(x) => Ok(*x as i64),
-            _ => bail!("expected integer, found {v:?}"),
+            _ => Err(failure!("expected integer, found {}", v.kind())),
         }
     }
 }
@@ -257,7 +296,7 @@ impl FromVal for f64 {
         match v {
             Val::Real(x) => Ok(*x),
             Val::Int(x) => Ok(*x as f64),
-            _ => bail!("expected real, found {v:?}"),
+            _ => Err(failure!("expected real, found {}", v.kind())),
         }
     }
 }
@@ -265,7 +304,7 @@ impl FromVal for String {
     fn from_val(v: &Val) -> Result<Self> {
         match v {
             Val::Text(s) => Ok(s.clone()),
-            _ => bail!("expected text, found {v:?}"),
+            _ => Err(failure!("expected text, found {}", v.kind())),
         }
     }
 }
@@ -274,7 +313,7 @@ impl FromVal for Vec<u8> {
         match v {
             Val::Blob(b) => Ok(b.clone()),
             Val::Text(s) => Ok(s.clone().into_bytes()),
-            _ => bail!("expected blob, found {v:?}"),
+            _ => Err(failure!("expected blob, found {}", v.kind())),
         }
     }
 }
@@ -369,7 +408,7 @@ impl Db {
     }
 
     pub fn query_one<T>(&self, sql: &str, params: impl IntoParams, f: impl FnMut(&Row) -> Result<T>) -> Result<T> {
-        self.query_opt(sql, params, f)?.ok_or_else(|| anyhow!("query returned no rows"))
+        self.query_opt(sql, params, f)?.ok_or_else(|| failure!("query returned no rows"))
     }
 
     /// Fetch exactly one row, like `rusqlite`'s `query_row`. Returns the
@@ -421,7 +460,7 @@ impl Tx<'_> {
         let p = params.into_params();
         match self {
             Tx::Sqlite(t) => {
-                let t = t.as_ref().ok_or_else(|| anyhow!("transaction already finished"))?;
+                let t = t.as_ref().ok_or_else(|| failure!("transaction already finished"))?;
                 Ok(t.execute(&fresh_id(sql), params_from_iter(p.iter().map(sqlite_value)))? as u64)
             }
             Tx::Postgres { sender, .. } => pg::exec(sender, &pg::sql_to_pg(sql), p),
@@ -432,7 +471,7 @@ impl Tx<'_> {
         let p = params.into_params();
         match self {
             Tx::Sqlite(t) => {
-                let t = t.as_ref().ok_or_else(|| anyhow!("transaction already finished"))?;
+                let t = t.as_ref().ok_or_else(|| failure!("transaction already finished"))?;
                 sqlite_query(t, sql, p, f)
             }
             Tx::Postgres { sender, .. } => pg::query(sender, &pg::sql_to_pg(sql), p, f),
@@ -444,7 +483,7 @@ impl Tx<'_> {
     }
 
     pub fn query_one<T>(&self, sql: &str, params: impl IntoParams, f: impl FnMut(&Row) -> Result<T>) -> Result<T> {
-        self.query_opt(sql, params, f)?.ok_or_else(|| anyhow!("query returned no rows"))
+        self.query_opt(sql, params, f)?.ok_or_else(|| failure!("query returned no rows"))
     }
 
     pub fn query_row<T>(&self, sql: &str, params: impl IntoParams, f: impl FnMut(&Row) -> Result<T>) -> Result<T> {
@@ -601,7 +640,7 @@ impl PgHandle {
 
 mod pg {
     use super::{Row, Val};
-    use anyhow::{Result, anyhow, bail};
+    use anyhow::{Result, anyhow};
     use postgres::types::{IsNull, ToSql, Type, to_sql_checked};
     use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 
@@ -648,7 +687,7 @@ mod pg {
         match ready_rx.recv() {
             Ok(Ok(())) => Ok(super::PgHandle { sender: tx }),
             Ok(Err(e)) => Err(e),
-            Err(_) => bail!("PostgreSQL worker did not start"),
+            Err(_) => Err(failure!("PostgreSQL worker did not start")),
         }
     }
 
@@ -658,12 +697,30 @@ mod pg {
             // The useful message (e.g. FATAL: role "ondura" does not exist)
             // is in the error's source, not its terse Display.
             let detail = e.source().map(|s| s.to_string()).unwrap_or_else(|| e.to_string());
-            anyhow!("connect PostgreSQL ({url}): {detail}")
+            failure!("connect PostgreSQL ({}): {detail}", place(url))
         })?;
         if let Some(sql) = init {
-            c.batch_execute(sql).map_err(|e| anyhow!("{e}"))?;
+            c.batch_execute(sql).map_err(|e| anyhow!(e))?;
         }
         Ok(c)
+    }
+
+    /// Where the database is, for the log. The connection string itself can
+    /// have a password in it.
+    fn place(url: &str) -> String {
+        use postgres::config::Host;
+        let Ok(c) = url.parse::<postgres::Config>() else { return "database.url".into() };
+        let hosts: Vec<String> = c
+            .get_hosts()
+            .iter()
+            .map(|h| match h {
+                Host::Tcp(name) => name.clone(),
+                Host::Unix(folder) => folder.display().to_string(),
+            })
+            .collect();
+        let user = c.get_user().map(|u| format!(" user={u}")).unwrap_or_default();
+        let name = c.get_dbname().map(|d| format!(" dbname={d}")).unwrap_or_default();
+        format!("host={}{user}{name}", hosts.join(","))
     }
 
     /// Whether an error means the connection is gone (rather than the
@@ -713,7 +770,7 @@ mod pg {
             }
             if self.client.is_none() {
                 if self.last_try.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(1)) {
-                    bail!("PostgreSQL is not reachable");
+                    return Err(failure!("PostgreSQL is not reachable"));
                 }
                 match connect(&self.url, self.init.as_deref()) {
                     Ok(c) => {
@@ -734,12 +791,12 @@ mod pg {
         /// more on a new one.
         fn run<T>(&mut self, sql: &str, mut f: impl FnMut(&mut postgres::Client) -> Result<T>) -> Result<T> {
             if self.tx_lost {
-                bail!("the connection to PostgreSQL was lost during the transaction (while running: {sql})");
+                return Err(failure!("the connection to PostgreSQL was lost during the transaction (while running: {sql})"));
             }
             if self.in_tx && self.client.as_ref().is_none_or(|c| c.is_closed()) {
                 self.tx_lost = true;
                 self.client = None;
-                bail!("the connection to PostgreSQL was lost during the transaction (while running: {sql})");
+                return Err(failure!("the connection to PostgreSQL was lost during the transaction (while running: {sql})"));
             }
             let first = f(self.client()?);
             match first {
@@ -765,7 +822,7 @@ mod pg {
                     self.in_tx = false;
                     self.tx_lost = false;
                     if word == "COMMIT" {
-                        bail!("the connection to PostgreSQL was lost during the transaction; nothing was saved");
+                        return Err(failure!("the connection to PostgreSQL was lost during the transaction; nothing was saved"));
                     }
                     Ok(())
                 }
@@ -850,20 +907,20 @@ mod pg {
 
     pub fn exec(sender: &Sender<Cmd>, sql: &str, params: Vec<Val>) -> Result<u64> {
         let (resp, rx) = channel();
-        sender.send(Cmd::Exec { sql: sql.to_string(), params, resp }).map_err(|_| anyhow!("PostgreSQL worker gone"))?;
+        sender.send(Cmd::Exec { sql: sql.to_string(), params, resp }).map_err(|_| failure!("PostgreSQL worker gone"))?;
         answer(&rx)
     }
 
     pub fn query<T>(sender: &Sender<Cmd>, sql: &str, params: Vec<Val>, f: impl FnMut(&Row) -> Result<T>) -> Result<Vec<T>> {
         let (resp, rx) = channel();
-        sender.send(Cmd::Query { sql: sql.to_string(), params, resp }).map_err(|_| anyhow!("PostgreSQL worker gone"))?;
+        sender.send(Cmd::Query { sql: sql.to_string(), params, resp }).map_err(|_| failure!("PostgreSQL worker gone"))?;
         let rows = answer(&rx)?;
         rows.iter().map(f).collect()
     }
 
     pub fn batch(sender: &Sender<Cmd>, sql: &str) -> Result<()> {
         let (resp, rx) = channel();
-        sender.send(Cmd::Batch { sql: sql.to_string(), resp }).map_err(|_| anyhow!("PostgreSQL worker gone"))?;
+        sender.send(Cmd::Batch { sql: sql.to_string(), resp }).map_err(|_| failure!("PostgreSQL worker gone"))?;
         answer(&rx)
     }
 
@@ -876,7 +933,7 @@ mod pg {
                 RecvTimeoutError::Timeout => crate::blocking(|| rx.recv()).map_err(|_| e),
                 RecvTimeoutError::Disconnected => Err(e),
             })
-            .map_err(|_| anyhow!("PostgreSQL worker gone"))?
+            .map_err(|_| failure!("PostgreSQL worker gone"))?
     }
 
     // ------------------------------------------------------- parameter codec
@@ -1045,6 +1102,15 @@ mod pg {
 mod tests {
     use super::*;
     use super::pg::{schema_to_pg, sql_to_pg};
+
+    #[test]
+    fn a_failure_names_the_database_without_its_password() {
+        let Err(e) = Db::connect_postgres("host=/nowhere/at/all port=5433 user=ondura password=hunter2 dbname=mail") else { panic!("no database there") };
+        let said = format!("{e:#}");
+        assert!(said.contains("host=/nowhere/at/all user=ondura dbname=mail"), "{said}");
+        assert!(!said.contains("hunter2"), "{said}");
+        assert!(failed(&e) && crate::webmail::for_people(&e).is_none());
+    }
 
     #[test]
     fn new_rows_get_ids_after_deleted_ones() {

@@ -1128,6 +1128,15 @@ fn ierr(e: anyhow::Error) -> (u16, String) {
     (500, "internal error".to_string())
 }
 
+/// Not kept, and why. The other server asks again only when it wasn't the
+/// message's fault.
+fn not_kept(e: anyhow::Error) -> (u16, String) {
+    match crate::webmail::for_people(&e) {
+        Some(why) => (400, why),
+        None => ierr(e),
+    }
+}
+
 /// The local person a call is for, by one of their addresses. (Not whoever
 /// takes the mail for addresses nobody has.)
 fn target(app: &App, address: Option<&str>) -> std::result::Result<User, (u16, String)> {
@@ -1226,7 +1235,7 @@ fn in_message(app: &App, acc: Access, from: &str, v: &Value) -> In {
         (Some(r), Some(false)) => r.parse::<i64>().ok().filter(|id| app.store.chat_message(*id).ok().flatten().is_some_and(|m| m.chat_id == chat && m.user_id == u.id)),
         _ => None,
     };
-    let m = app.store.post_chat_reply(chat, -c.id, body, reply_to).map_err(|e| (400, e.to_string()))?;
+    let m = app.store.post_chat_reply(chat, -c.id, body, reply_to).map_err(not_kept)?;
     app.store.note_fed_message(m.id, c.id, uid).map_err(ierr)?;
     Ok(json!({ "ok": true }))
 }
@@ -1243,7 +1252,7 @@ fn in_edit(app: &App, from: &str, v: &Value) -> In {
         return Err((403, "not your message".into()));
     }
     let body = if v["deleted"].as_bool() == Some(true) { None } else { v["body"].as_str() };
-    app.store.edit_chat_message(id, body).map_err(|e| (400, e.to_string()))?;
+    app.store.edit_chat_message(id, body).map_err(not_kept)?;
     Ok(json!({ "ok": true }))
 }
 

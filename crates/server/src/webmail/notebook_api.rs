@@ -81,13 +81,13 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     if let Some(id) = b.id {
         managed(app, user, id)?;
-        app.store.rename_notebook(id, &b.name).map_err(|e| bad(e.to_string()))?;
+        app.store.rename_notebook(id, &b.name).map_err(internal)?;
         return Ok(json!({ "id": id }));
     }
     if b.site > 0 && !app.store.site_role(b.site, user.id).map_err(internal)?.is_some_and(|r| r.can_write()) {
         return Err(forbidden("You can't add notebooks to this site."));
     }
-    let id = app.store.create_notebook(user.id, &b.name, b.site.max(0)).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.create_notebook(user.id, &b.name, b.site.max(0)).map_err(internal)?;
     Ok(json!({ "id": id }))
 }
 
@@ -131,7 +131,7 @@ pub fn set_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         "viewer" => false,
         _ => return Err(bad("no such role")),
     };
-    app.store.set_notebook_member(nb.id, target.id, can_write).map_err(|e| bad(e.to_string()))?;
+    app.store.set_notebook_member(nb.id, target.id, can_write).map_err(internal)?;
     app.store.audit(&user.email, "share.notebook", &format!("{} {} {}", nb.name, target.email, if can_write { "editor" } else { "viewer" }));
     if !had {
         let _ = app.store.add_activity(target.id, (user.id, &name_of(user)), "notebook_shared", &nb.name, "", &format!("/notes#notebook={}", nb.id));
@@ -174,14 +174,14 @@ pub fn save_page(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     let nb = writable(app, user, b.notebook)?;
     let Some(id) = b.id else {
-        let page = app.store.add_notebook_page(nb.id, b.section.as_deref().unwrap_or(""), b.title.as_deref().unwrap_or(""), &b.body, user.id).map_err(|e| bad(e.to_string()))?;
+        let page = app.store.add_notebook_page(nb.id, b.section.as_deref().unwrap_or(""), b.title.as_deref().unwrap_or(""), &b.body, user.id).map_err(internal)?;
         return Ok(json!({ "page": page }));
     };
     let page = app.store.notebook_page(id).map_err(internal)?.filter(|p| p.notebook_id == nb.id).ok_or_else(not_found)?;
     if let Some(to) = b.move_to.filter(|t| *t != nb.id) {
         writable(app, user, to)?;
     }
-    app.store.update_notebook_page(page.id, b.title.as_deref(), b.section.as_deref(), b.pinned, b.move_to).map_err(|e| bad(e.to_string()))?;
+    app.store.update_notebook_page(page.id, b.title.as_deref(), b.section.as_deref(), b.pinned, b.move_to).map_err(internal)?;
     Ok(json!({ "page": app.store.notebook_page(page.id).map_err(internal)? }))
 }
 
@@ -265,12 +265,12 @@ pub fn from_notes(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
                 return Err(forbidden("You can't add notebooks to this site."));
             }
             let name = if b.name.trim().is_empty() { b.notebook.trim() } else { b.name.trim() };
-            app.store.create_notebook(user.id, name, b.site.max(0)).map_err(|e| bad(e.to_string()))?
+            app.store.create_notebook(user.id, name, b.site.max(0)).map_err(internal)?
         }
     };
     let mut moved = 0;
     for (item, note) in notes {
-        let page = app.store.add_notebook_page(target, &note.section, &note.subject, &note_text(&note), user.id).map_err(|e| bad(e.to_string()))?;
+        let page = app.store.add_notebook_page(target, &note.section, &note.subject, &note_text(&note), user.id).map_err(internal)?;
         if note.pinned {
             app.store.update_notebook_page(page.id, None, None, Some(true), None).map_err(internal)?;
         }
@@ -295,7 +295,7 @@ pub fn note_to_notebook(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let item = own_item(app, user, b.id)?;
     let note = item.note().filter(|_| item.kind == ItemKind::Note).ok_or_else(|| bad("not a note"))?;
     let section = b.section.unwrap_or_else(|| note.section.clone());
-    let page = app.store.add_notebook_page(nb.id, &section, &note.subject, &note_text(&note), user.id).map_err(|e| bad(e.to_string()))?;
+    let page = app.store.add_notebook_page(nb.id, &section, &note.subject, &note_text(&note), user.id).map_err(internal)?;
     app.store.delete_item(item.id, WRITER).map_err(internal)?;
     Ok(json!({ "page": page }))
 }
@@ -343,7 +343,7 @@ pub fn save_page_template(app: &Shared, user: &User, body: &Bytes) -> ApiResult 
         enabled(app)?;
         writable(app, user, b.notebook)?;
     }
-    let id = app.store.add_page_template(user.id, b.notebook.max(0), &b.name, &b.body).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.add_page_template(user.id, b.notebook.max(0), &b.name, &b.body).map_err(internal)?;
     Ok(json!({ "id": id }))
 }
 

@@ -75,9 +75,9 @@ pub fn handle(app: &Shared, user: &User, method: &axum::http::Method, api: &str,
             }
             let b: B = parse(body)?;
             let rp = rp_id(app, headers).ok_or_else(no_rp)?;
-            let cd = unb64(&b.client_data).map_err(|e| bad(e.to_string()))?;
-            let att = unb64(&b.attestation).map_err(|e| bad(e.to_string()))?;
-            let pk = webauthn::register(&app.store, user.id, &rp, &cd, &att, &b.name).map_err(|e| bad(e.to_string()))?;
+            let cd = unb64(&b.client_data).map_err(internal)?;
+            let att = unb64(&b.attestation).map_err(internal)?;
+            let pk = webauthn::register(&app.store, user.id, &rp, &cd, &att, &b.name).map_err(internal)?;
             app.store.audit(&user.email, "passkey.add", &pk.name);
             Ok(json!(pk))
         }
@@ -89,7 +89,7 @@ pub fn handle(app: &Shared, user: &User, method: &axum::http::Method, api: &str,
             }
             let b: B = parse(body)?;
             app.store.passkey(b.id).map_err(internal)?.filter(|p| p.user_id == user.id).ok_or_else(not_found)?;
-            app.store.rename_passkey(b.id, &b.name).map_err(|e| bad(e.to_string()))?;
+            app.store.rename_passkey(b.id, &b.name).map_err(internal)?;
             Ok(json!({ "ok": true }))
         }
         (&Method::POST, "/passkeys/delete") => {
@@ -155,12 +155,17 @@ pub(crate) fn check_sign_in(app: &Shared, body: &Bytes, headers: &HeaderMap, ip:
         };
         Ok((unb64(&b.id)?, unb64(&b.client_data)?, unb64(&b.auth_data)?, unb64(&b.signature)?, handle))
     })();
-    let (id, cd, ad, sig, handle) = decoded.map_err(|e| json_response(Err(bad(e.to_string()))))?;
+    let (id, cd, ad, sig, handle) = decoded.map_err(|e| json_response(Err(internal(e))))?;
     let pk = match webauthn::authenticate(&app.store, &rp, &id, &cd, &ad, &sig, handle.as_deref()) {
         Ok(pk) => pk,
+        Err(e) if crate::db::failed(&e) => {
+            tracing::warn!("sign-in not checked: {e:#}");
+            return Err(super::sign_in_error(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "The sign-in can't be checked right now. Try again later."));
+        }
         Err(e) => {
             crate::audit::failed_sign_in(app, "(passkey)", what, ip, false);
-            return Err(super::sign_in_error(StatusCode::UNAUTHORIZED, "passkeyFailed", &e.to_string()));
+            let why = super::for_people(&e).unwrap_or_else(|| "The passkey couldn't be checked.".into());
+            return Err(super::sign_in_error(StatusCode::UNAUTHORIZED, "passkeyFailed", &why));
         }
     };
     let user = match app.store.user(pk.user_id) {

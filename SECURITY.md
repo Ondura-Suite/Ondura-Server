@@ -169,6 +169,11 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   file, and a file that someone else changed meanwhile isn't replaced when the
   client says which one it knows. Lists, searches, copies and unfinished
   uploads have limits, and a search ends after ten seconds.
+- **What an error says.** Whoever asked is told why something wasn't done only
+  when the reason is the server's own ("The name is taken."). What the
+  database, the disk or a library says names statements, paths and addresses.
+  It goes to the log, and the answer is that something went wrong here. The
+  log names the database without the password its connection string can have.
 - **Whom the spam filter trusts.** Mail from a contact goes past the filter,
   so a contact counts only with its complete address.
 - **Text from senders in what the server writes.** A subject, a name or

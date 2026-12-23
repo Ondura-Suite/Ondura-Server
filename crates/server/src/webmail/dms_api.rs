@@ -189,7 +189,7 @@ pub fn save_doc(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         tags: b.tags.filter(|_| in_archive),
         asn: b.asn.filter(|_| in_archive),
     };
-    let d = app.store.dms_update(d.id, &u).map_err(|e| bad(e.to_string()))?;
+    let d = app.store.dms_update(d.id, &u).map_err(internal)?;
     dms::wake();
     Ok(doc_json(&d, role))
 }
@@ -266,7 +266,7 @@ fn clear_auto(app: &Shared, d: &Doc) -> Result<(), (StatusCode, String)> {
     }
     let auto_tags: Vec<i64> = auto.get("tags").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_i64).collect();
     u.tags = Some(d.tags.iter().copied().filter(|t| !auto_tags.contains(t)).collect());
-    app.store.dms_update(d.id, &u).map_err(|e| bad(e.to_string()))?;
+    app.store.dms_update(d.id, &u).map_err(internal)?;
     Ok(())
 }
 
@@ -359,7 +359,7 @@ pub fn bulk(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             }
         }
         let u = Update { correspondent: b.correspondent, doc_type: b.doc_type, created: created.clone(), tags: Some(tags), ..Default::default() };
-        app.store.dms_update(d.id, &u).map_err(|e| bad(e.to_string()))?;
+        app.store.dms_update(d.id, &u).map_err(internal)?;
         changed += 1;
     }
     dms::wake();
@@ -407,7 +407,7 @@ pub fn defaults(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     let b: B = parse(body)?;
     let owner = writable(app, user, b.archive)?;
-    let added = dms::defaults::seed(&app.store, owner, &b.lang).map_err(|e| bad(e.to_string()))?;
+    let added = dms::defaults::seed(&app.store, owner, &b.lang).map_err(internal)?;
     Ok(json!({ "added": added, "labels": app.store.dms_labels(owner).map_err(internal)? }))
 }
 
@@ -441,7 +441,7 @@ pub fn save_label(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if b.id > 0 && app.store.dms_label(b.id).map_err(internal)?.is_none_or(|l| l.owner_id != owner) {
         return Err(not_found());
     }
-    let id = app.store.dms_save_label(owner, b.id, &b.kind, &b.name, &b.color, &b.matching, &b.algorithm, b.insensitive, b.inbox).map_err(|e| bad(e.to_string()))?;
+    let id = app.store.dms_save_label(owner, b.id, &b.kind, &b.name, &b.color, &b.matching, &b.algorithm, b.insensitive, b.inbox).map_err(internal)?;
     let label = app.store.dms_labels(owner).map_err(internal)?.into_iter().find(|l| l.id == id);
     Ok(json!({ "label": label }))
 }
@@ -486,7 +486,7 @@ pub fn share(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     };
     let target = app.store.user_by_email(b.email.trim()).map_err(internal)?.filter(|u| u.enabled).ok_or_else(|| bad("There is no account with this address."))?;
     let edit = b.role == "editor";
-    let new = app.store.dms_share(user.id, b.doc, target.id, edit).map_err(|e| bad(e.to_string()))?;
+    let new = app.store.dms_share(user.id, b.doc, target.id, edit).map_err(internal)?;
     app.store.audit(&user.email, "share.dms", &format!("{} {} {}", if b.doc > 0 { &title } else { "archive" }, target.email, if edit { "editor" } else { "viewer" }));
     if new {
         let (kind, subject, link) = if b.doc > 0 { ("dms_doc_shared", title.clone(), format!("/dms?doc={}", b.doc)) } else { ("dms_shared", crate::activity::display_name(user), format!("/dms?archive={}", user.id)) };
@@ -664,7 +664,7 @@ pub fn from_drive(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
                                     let t = match tag_ids.get(&key) {
                                         Some(t) => *t,
                                         None => {
-                                            let t = app.store.dms_save_label(owner, 0, "tag", name, "", "", "auto", true, false).map_err(|e| bad(e.to_string()))?;
+                                            let t = app.store.dms_save_label(owner, 0, "tag", name, "", "", "auto", true, false).map_err(internal)?;
                                             tag_ids.insert(key, t);
                                             t
                                         }
