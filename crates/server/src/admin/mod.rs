@@ -301,7 +301,8 @@ fn ediscovery_download(app: &Shared, admin: &User, file: &str, query: &str) -> R
     match file {
         "export.mbox" => {
             app.store.audit(&admin.email, "ediscovery.export", &detail);
-            send(crate::ediscovery::export_mbox(&app.store, &hits), "ediscovery.mbox", "application/mbox")
+            let app = app.clone();
+            crate::filebody::made(admin.id, "ediscovery.mbox", "application/mbox", move |put| crate::ediscovery::export_mbox(&app.store, &hits, put))
         }
         "export.csv" => {
             app.store.audit(&admin.email, "ediscovery.list", &detail);
@@ -315,9 +316,9 @@ fn held_download(app: &Shared, admin: &User, id: &str, file: &str) -> Response {
     let Ok(u) = find_user(app, id) else { return StatusCode::NOT_FOUND.into_response() };
     let (body, name, ctype) = if file == "export.mbox" {
         let Ok(ids) = app.store.held_mail_ids(u.id) else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
-        let mbox = crate::compliance::mbox(ids.into_iter().filter_map(|h| app.store.held_content(u.id, h).ok().flatten().map(|(it, raw)| (it.received, raw))));
         app.store.audit(&admin.email, "mailbox.held.export", &u.email);
-        (mbox, format!("{}-held.mbox", u.email), "application/mbox")
+        let app = app.clone();
+        return crate::filebody::made(admin.id, &format!("{}-held.mbox", u.email), "application/mbox", move |put| crate::compliance::held_mbox(&app.store, u.id, &ids, put));
     } else {
         let Some(hid) = file.strip_suffix(".eml").or_else(|| file.strip_suffix(".json")).and_then(|h| h.parse::<i64>().ok()) else { return StatusCode::NOT_FOUND.into_response() };
         let Ok(Some((it, raw))) = app.store.held_content(u.id, hid) else { return StatusCode::NOT_FOUND.into_response() };

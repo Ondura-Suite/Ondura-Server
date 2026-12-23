@@ -21,9 +21,9 @@
 
 use std::collections::HashSet;
 
-use axum::body::{Body, Bytes};
-use axum::http::{header, HeaderValue, StatusCode};
-use axum::response::{IntoResponse, Response};
+use axum::body::Bytes;
+use axum::http::StatusCode;
+use axum::response::Response;
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use chrono::{Datelike, TimeZone, Timelike};
@@ -238,8 +238,8 @@ fn mail_folders(store: &Store, user_id: i64) -> anyhow::Result<Vec<(Folder, Stri
 }
 
 /// Writes the whole archive of a mailbox to `sink`, in pieces of about
-/// 256 KB. Stops early (Ok) when `sink` returns false: the download was
-/// cancelled.
+/// 256 KB (a large message in one). Stops early (Ok) when `sink` returns
+/// false: the download was cancelled.
 pub(crate) fn write_export(store: &Store, user: &User, mut sink: impl FnMut(Vec<u8>) -> bool) -> anyhow::Result<()> {
     let mut zip = ZipStream::new();
     let mut buf: Vec<u8> = Vec::new();
@@ -247,8 +247,10 @@ pub(crate) fn write_export(store: &Store, user: &User, mut sink: impl FnMut(Vec<
     let mut messages_json = Vec::new();
     macro_rules! put {
         ($bytes:expr) => {{
-            buf.extend_from_slice(&$bytes);
-            if buf.len() >= 256 * 1024 && !sink(std::mem::take(&mut buf)) {
+            let piece = $bytes;
+            if buf.len() + piece.len() < 256 * 1024 {
+                buf.extend_from_slice(&piece);
+            } else if !sink(std::mem::take(&mut buf)) || !sink(piece) {
                 return Ok(());
             }
         }};
@@ -265,7 +267,9 @@ pub(crate) fn write_export(store: &Store, user: &User, mut sink: impl FnMut(Vec<
             if !names.insert(name.to_lowercase()) {
                 name = format!("{path}/{:06}-{}.eml", n + 1, item.id);
             }
-            put!(zip.entry(&name, &mime, item.received));
+            let entry = zip.entry(&name, &mime, item.received);
+            drop(mime);
+            put!(entry);
             let mut m = json!({ "file": name, "received": item.received, "flags": flag_names(item.flags) });
             if !item.categories.is_empty() {
                 m["categories"] = json!(item.categories);
@@ -296,27 +300,9 @@ fn archive_name(user: &User) -> String {
 
 /// GET /mailbox/export — the mailbox as a ZIP archive, streamed.
 pub(crate) fn export(app: &Shared, user: &User) -> Response {
-    let (tx, rx) = tokio::sync::mpsc::channel::<Result<Bytes, std::io::Error>>(4);
-    let store = app.store.clone();
-    let who = user.clone();
     app.store.audit(&user.email, "mailbox.export", "");
-    tokio::task::spawn_blocking(move || {
-        let err_tx = tx.clone();
-        if let Err(e) = write_export(&store, &who, |chunk| tx.blocking_send(Ok(Bytes::from(chunk))).is_ok()) {
-            tracing::warn!("mailbox export of {} failed: {e:#}", who.email);
-            let _ = err_tx.blocking_send(Err(std::io::Error::other(e.to_string())));
-        }
-    });
-    let stream = futures::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|c| (c, rx)) });
-    let mut r = Body::from_stream(stream).into_response();
-    let h = r.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-    let name = archive_name(user);
-    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
-        h.insert(header::CONTENT_DISPOSITION, v);
-    }
-    r
+    let (app, who) = (app.clone(), user.clone());
+    crate::filebody::made(user.id, &archive_name(user), "application/zip", move |put| write_export(&app.store, &who, put))
 }
 
 // ------------------------------------------------------------------ import

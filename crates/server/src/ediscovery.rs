@@ -218,16 +218,16 @@ impl Store {
 }
 
 /// The matches as one mbox file; each message's `From ` line names its mailbox.
-pub fn export_mbox(store: &Store, hits: &[Hit]) -> Vec<u8> {
-    let mut out = Vec::new();
+pub fn export_mbox(store: &Store, hits: &[Hit], put: crate::filebody::Put) -> Result<()> {
     for h in hits {
-        let Ok(Some((mailbox, received, raw))) = store.ediscovery_message(&h.id) else { continue };
-        let one = crate::compliance::mbox(std::iter::once((received, raw)));
-        // `From MAILER-DAEMON …` → `From <mailbox> …`.
-        let one = String::from_utf8_lossy(&one[..one.len().min(40)]).find("MAILER-DAEMON").map_or(one.clone(), |p| [&one[..p], mailbox.as_bytes(), &one[p + "MAILER-DAEMON".len()..]].concat());
-        out.extend(one);
+        // One deleted meanwhile is left out.
+        if let Some((mailbox, received, raw)) = store.ediscovery_message(&h.id)?
+            && !put(crate::compliance::mbox(&mailbox, received, &raw))
+        {
+            break;
+        }
     }
-    out
+    Ok(())
 }
 
 /// The matches as CSV (UTF-8, times in UTC).
@@ -280,7 +280,13 @@ mod tests {
         assert!(hits.len() == 1 && hits[0].held);
         // Export: the mailbox in each From line, the message whole.
         let (_, hits) = s.ediscovery(&Query { words: "nordlicht".into(), held: true, ..Default::default() }, 100).unwrap();
-        let mb = String::from_utf8(export_mbox(&s, &hits)).unwrap();
+        let mut mb = Vec::new();
+        export_mbox(&s, &hits, &mut |piece| {
+            mb.extend(piece);
+            true
+        })
+        .unwrap();
+        let mb = String::from_utf8(mb).unwrap();
         assert!(mb.starts_with("From ben@example.com ") && mb.contains("\nFrom anna@example.com ") && mb.contains("Preis 12.000 Euro"));
         assert!(to_csv(&hits).lines().nth(1).unwrap().starts_with("\"ben@example.com\",\"Inbox\""));
     }

@@ -1250,6 +1250,24 @@ The Admin Center shows them under *Settings → Services* with their state (*Run
 - **Stopping a web part** (`activesync`, `ews`, `dav`, `files`, `meet`) answers its requests with `503 Service Unavailable`; the rest of the web server keeps working. Restarting Meet ends calls in progress.
 - **Stopped services stay stopped** when the server restarts, until an administrator starts them again (meta key `services_stopped`).
 
+### Connections and memory
+
+Each port takes a number of connections at once. The numbers are fixed, there is nothing to set:
+
+| Service | In all | From one address | Of one account |
+|---|---|---|---|
+| `smtp`, `submission` (per port) | 512 | 20 | 100 |
+| `imap` (per port) | 4,096 | 64 | 200 |
+| `pop3` (per port) | 512 | 32 | 200 |
+| `web` (per port, WebSockets included) | 4,096 | 256 | 300 |
+| Documents open for editing | 4,096, and 300 people in one document | 100 (guests) | 100 |
+
+- **An address** is an IPv4 address or an IPv6 `/64`. Its number counts for connections without a sign-in only, so an office behind one address isn't short of any. Private addresses (a reverse proxy, a gateway, the own network) have no number of their own.
+- **When all are in use**, a new connection takes the place of one that nobody has signed in on, from the network that holds most of them.
+- **Messages and uploads on their way, and answers being fetched**, have room for eight of the largest messages there can be (`max_message_size`; at least 1 GB, at most a quarter of the machine's memory), once for mail and once for the web. What doesn't fit is answered `452` (mail) or `503` (web) and comes again a little later.
+- **Open files**: the server raises its own limit to 65,536, as far as the system lets it.
+- **Exports** (mailbox archives, held messages, search results of eDiscovery): one at a time for each mailbox or administrator, four in all.
+
 **Reading the configuration again**: *Reload configuration* on the same page, `systemctl reload ondura-server` (SIGHUP) or `POST /admin/api/config/reload` reads `config.toml` again without restarting the server. Values read when they are used – app host names, `only_known_hosts`, limits, `[spam]`, `[cloud]`, `[features]`, `[activesync]`, … – apply at once; listeners whose ports (or `behind_proxy`/`hsts`) changed are restarted, unless they were stopped. `hostname`, `time_zone`, `data_dir`, `[database]` and `[tls]` keep their running values until the server is restarted; the result says which. A file with an error changes nothing and the error is shown. Reloads are audited (`config.reload`).
 
 Endpoints: `GET /admin/api/services`, `POST /admin/api/services/<id>/start|stop|restart`. Changes are audited (`service.start`, `service.stop`, `service.restart`).

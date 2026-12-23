@@ -9,10 +9,12 @@
 
 use std::io::{Read as _, Seek as _};
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::Duration;
 
 use axum::body::{Body, Bytes};
-use axum::http::{HeaderValue, header};
-use axum::response::Response;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse as _, Response};
 use tokio::io::AsyncReadExt as _;
 
 /// How much of a file is read at once.
@@ -32,6 +34,61 @@ pub fn answer(path: &Path) -> Option<Response> {
     let mut r = Response::new(body);
     r.headers_mut().insert(header::CONTENT_LENGTH, HeaderValue::from(len));
     Some(r)
+}
+
+/// What all answers share: a part of the program, a page made once. Such an
+/// answer takes no memory of its own, however many people ask for it and
+/// however slowly they fetch it.
+pub fn shared(pieces: Vec<Bytes>) -> Response {
+    let len: usize = pieces.iter().map(Bytes::len).sum();
+    let mut r = Response::new(Body::from_stream(futures::stream::iter(pieces.into_iter().map(Ok::<_, std::convert::Infallible>))));
+    r.headers_mut().insert(header::CONTENT_LENGTH, HeaderValue::from(len));
+    r
+}
+
+/// Takes what a download is made of; `false` when nobody fetches it any more.
+pub type Put<'a> = &'a mut dyn FnMut(Vec<u8>) -> bool;
+
+/// A download that is put together while it is sent, such as the export of a
+/// mailbox. `make` has a thread of its own and waits there until a piece has
+/// been fetched. Whole messages are in memory meanwhile, so there is one at
+/// a time for the account `whose`, and there are four in all.
+pub fn made(whose: i64, name: &str, kind: &'static str, make: impl FnOnce(Put) -> anyhow::Result<()> + Send + 'static) -> Response {
+    static RUNNING: Mutex<Vec<i64>> = Mutex::new(Vec::new());
+    struct Running(i64);
+    impl Drop for Running {
+        fn drop(&mut self) {
+            RUNNING.lock().unwrap_or_else(|e| e.into_inner()).retain(|w| *w != self.0);
+        }
+    }
+    {
+        let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+        if running.len() >= 4 || running.contains(&whose) {
+            return (StatusCode::SERVICE_UNAVAILABLE, [(header::RETRY_AFTER, "60")], "Another export is still running. Please try again when it is done.").into_response();
+        }
+        running.push(whose);
+    }
+    let running = Running(whose);
+    let (tx, rx) = tokio::sync::mpsc::channel::<std::io::Result<Bytes>>(1);
+    let runtime = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        let _running = running;
+        let mut put = |piece: Vec<u8>| runtime.block_on(tx.send_timeout(Ok(piece.into()), Duration::from_secs(600))).is_ok();
+        if let Err(e) = make(&mut put) {
+            // The connection breaks off, so half of it isn't taken for all.
+            tracing::warn!("a download broke off: {e:#}");
+            let _ = runtime.block_on(tx.send_timeout(Err(std::io::Error::other("failed")), Duration::from_secs(600)));
+        }
+    });
+    let mut r = Response::new(Body::from_stream(futures::stream::unfold(rx, |mut rx| async move { rx.recv().await.map(|c| (c, rx)) })));
+    let name: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || "@.-_+ ".contains(c) { c } else { '_' }).collect();
+    let h = r.headers_mut();
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    if let Ok(v) = HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")) {
+        h.insert(header::CONTENT_DISPOSITION, v);
+    }
+    r
 }
 
 /// `len` bytes of the file from `start` on.
@@ -322,6 +379,45 @@ mod tests {
         let p = dir.join(name);
         std::fs::write(&p, data).unwrap();
         p
+    }
+
+    #[tokio::test]
+    async fn an_export_is_made_while_it_is_fetched() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let made_so_far = Arc::new(AtomicUsize::new(0));
+        let endless = |whose: i64| {
+            let n = made_so_far.clone();
+            made(whose, "a\"b.zip", "application/zip", move |put| {
+                while put(vec![1; 1000]) {
+                    n.fetch_add(1, Ordering::Relaxed);
+                }
+                Ok(())
+            })
+        };
+        let first = endless(-1);
+        assert_eq!(first.headers()["content-disposition"], "attachment; filename=\"a_b.zip\"");
+        // It waits for whoever fetches it, and isn't made twice at once.
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(made_so_far.load(Ordering::Relaxed) <= 2);
+        assert_eq!(endless(-1).status(), 503);
+        // Broken off, there is room for the next one.
+        drop(first);
+        while endless(-1).status() == 503 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        // Complete, or not at all.
+        let all = made(-2, "x", "text/plain", |put| {
+            put(b"one ".to_vec());
+            put(b"two".to_vec());
+            Ok(())
+        });
+        assert_eq!(read(all.into_body()).await.unwrap(), b"one two");
+        let half = made(-3, "x", "text/plain", |put| {
+            put(b"one ".to_vec());
+            anyhow::bail!("the database is gone")
+        });
+        assert!(read(half.into_body()).await.is_err());
     }
 
     #[test]

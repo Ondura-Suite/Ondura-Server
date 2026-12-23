@@ -293,24 +293,35 @@ impl Store {
     }
 }
 
-/// An mbox file of messages: `From ` lines, `>From` quoting.
-pub fn mbox(messages: impl Iterator<Item = (i64, Vec<u8>)>) -> Vec<u8> {
-    let mut out = Vec::new();
-    for (received, raw) in messages {
-        let when = chrono::DateTime::from_timestamp(received, 0).map(|d| d.format("%a %b %e %H:%M:%S %Y").to_string()).unwrap_or_default();
-        out.extend_from_slice(format!("From MAILER-DAEMON {when}\n").as_bytes());
-        for line in raw.split(|b| *b == b'\n') {
-            let line = line.strip_suffix(b"\r").unwrap_or(line);
-            let unquoted = line.iter().position(|b| *b != b'>').is_some_and(|p| line[p..].starts_with(b"From "));
-            if unquoted {
-                out.push(b'>');
-            }
-            out.extend_from_slice(line);
-            out.push(b'\n');
+/// A message as it stands in an mbox file: a `From ` line that names `who`
+/// and when it came, and `>From` quoting.
+pub fn mbox(who: &str, received: i64, raw: &[u8]) -> Vec<u8> {
+    let when = chrono::DateTime::from_timestamp(received, 0).map(|d| d.format("%a %b %e %H:%M:%S %Y").to_string()).unwrap_or_default();
+    let mut out = Vec::with_capacity(raw.len() + 200);
+    out.extend_from_slice(format!("From {who} {when}\n").as_bytes());
+    for line in raw.split(|b| *b == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let unquoted = line.iter().position(|b| *b != b'>').is_some_and(|p| line[p..].starts_with(b"From "));
+        if unquoted {
+            out.push(b'>');
         }
+        out.extend_from_slice(line);
         out.push(b'\n');
     }
+    out.push(b'\n');
     out
+}
+
+/// The held messages `ids` of a mailbox as one mbox file.
+pub fn held_mbox(store: &Store, user: i64, ids: &[i64], put: crate::filebody::Put) -> Result<()> {
+    for id in ids {
+        if let Some((it, raw)) = store.held_content(user, *id)?
+            && !put(mbox("MAILER-DAEMON", it.received, &raw))
+        {
+            break;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -393,7 +404,12 @@ mod tests {
         assert_eq!((h.folder.as_str(), h.writer.as_str()), (inbox.name.as_str(), "imap"));
         assert!(String::from_utf8_lossy(&raw).contains("Subject: Vertrag"));
         // The mbox quotes body lines starting with "From ".
-        let mb = mbox(s.held_mail_ids(u.id).unwrap().into_iter().filter_map(|id| s.held_content(u.id, id).unwrap().map(|(h, r)| (h.received, r))));
+        let mut mb = Vec::new();
+        held_mbox(&s, u.id, &s.held_mail_ids(u.id).unwrap(), &mut |piece| {
+            mb.extend(piece);
+            true
+        })
+        .unwrap();
         let text = String::from_utf8_lossy(&mb);
         assert_eq!(text.matches("\nFrom MAILER-DAEMON").count() + usize::from(text.starts_with("From MAILER-DAEMON")), 3);
         assert!(text.contains(">From here on."));
