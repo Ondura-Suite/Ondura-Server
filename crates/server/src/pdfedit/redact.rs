@@ -146,7 +146,7 @@ pub fn redact(orig: &[u8], text: &str, sources: Sources) -> Result<(Vec<u8>, usi
     // Form fields whose widget went: their values go too, and they leave the form.
     clean::drop_fields(&pdf, &mut ch, &mut dropped, None);
     clean::structure(&pdf, &mut ch, &mut dropped, &pages, Some(&loose));
-    clean::drop_previews(&pdf, &mut ch);
+    clean::drop_previews(&pdf, &mut ch, &model);
     clean::tidy(&pdf, &mut ch, &dropped, &loose, true)?;
     Ok((rewrite(&pdf, &ch, &dropped), count))
 }

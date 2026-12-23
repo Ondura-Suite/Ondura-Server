@@ -72,7 +72,7 @@ pub(super) fn detach(pdf: &Pdf, model: &Model, ch: &mut Changes, dropped: &mut H
     drop_fields(pdf, ch, dropped, Some(&kept));
     structure(pdf, ch, dropped, &pages, None);
     drop_bookmarks(pdf, ch, dropped, &pages);
-    drop_previews(pdf, ch);
+    drop_previews(pdf, ch, model);
     let loose = gone.iter().filter_map(|p| p.resources.as_ref()).flat_map(|r| behind(pdf, ch, r, &KINDS[..3])).collect();
     tidy(pdf, ch, dropped, &loose, false)
 }
@@ -447,9 +447,17 @@ fn destinations(pdf: &Pdf, ch: &Changes, cat: &Dict) -> HashMap<Vec<u8>, Obj> {
     out
 }
 
-/// Takes out what programs keep of the whole document in its catalog: their
-/// own copy of it, and small pictures of its pages among the properties.
-pub(super) fn drop_previews(pdf: &Pdf, ch: &mut Changes) {
+/// Takes out what programs keep of the whole document: their own copy of it,
+/// with the catalog or a page, and small pictures of its pages among the
+/// properties.
+pub(super) fn drop_previews(pdf: &Pdf, ch: &mut Changes, model: &Model) {
+    for page in &model.pages {
+        let mut d = ch.dict(pdf, Some(&Obj::Ref(page.num, 0)));
+        if d.get("PieceInfo").is_some() {
+            d.remove("PieceInfo");
+            ch.set(pdf, page.num, Obj::Dict(d));
+        }
+    }
     let Some((num, mut cat)) = catalog(pdf, ch) else { return };
     let mut any = cat.get("PieceInfo").is_some();
     cat.remove("PieceInfo");
@@ -547,7 +555,23 @@ fn drawn(pdf: &Pdf, ch: &Changes, x: &Obj) -> Vec<Result<Vec<u8>>> {
             let glyphs = ch.dict(pdf, d.get("CharProcs")).0;
             glyphs.iter().filter_map(|(_, g)| if let Obj::Stream(d, raw) = ch.resolve(pdf, Some(g)) { Some(decode(&d, &raw)) } else { None }).collect()
         }
-        Obj::Dict(d) => vec![page_content(&|o| ch.resolve(pdf, Some(o)), d)],
+        Obj::Dict(d) => {
+            let mut out = vec![page_content(&|o| ch.resolve(pdf, Some(o)), d)];
+            // Notes drawn without resources of their own.
+            for note in ch.list(pdf, d.get("Annots")) {
+                for (_, look) in ch.dict(pdf, ch.dict(pdf, Some(&note)).get("AP")).0 {
+                    let states = match ch.resolve(pdf, Some(&look)) {
+                        Obj::Dict(d) => d.0.iter().map(|(_, s)| ch.resolve(pdf, Some(s))).collect(),
+                        one => vec![one],
+                    };
+                    out.extend(states.iter().filter_map(|s| match s {
+                        Obj::Stream(d, raw) if d.get("Resources").is_none() => Some(decode(d, raw)),
+                        _ => None,
+                    }));
+                }
+            }
+            out
+        }
         _ => vec![],
     }
 }
@@ -635,15 +659,17 @@ pub(super) fn tidy(pdf: &Pdf, ch: &mut Changes, dropped: &HashSet<u32>, loose: &
             ch.set(pdf, num, x);
         }
     }
-    // The form's own list: only its fonts are used by name.
+    // Of the form's own list only fonts are used by their names, and none that is drawn.
     let form = ch.dict(pdf, cat.get("AcroForm"));
     if form.get("DR").is_some_and(|r| mentions(ch, r)) {
         in_catalog(pdf, ch, "AcroForm", |ch, form| {
             let mut list = ch.dict(pdf, form.get("DR"));
-            for kind in &KINDS[..3] {
+            let mut fonts = ch.dict(pdf, list.get("Font"));
+            fonts.0.retain(|(_, f)| ch.dict(pdf, Some(f)).get("CharProcs").is_none());
+            for kind in KINDS {
                 list.remove(kind);
             }
-            form.set("DR", Obj::Dict(list));
+            form.set("DR", Obj::Dict(list.with("Font", Obj::Dict(fonts))));
         });
     }
     Ok(())
@@ -693,20 +719,21 @@ mod tests {
     /// Two pages that share much, and all that tells of the first one.
     fn two_pages() -> Vec<String> {
         let mut objects = vec![
-            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [20 0 R 22 0 R 25 0 R] /DR << /XObject << /X 10 0 R >> /Font << /Helv 9 0 R >> >> >> /StructTreeRoot 30 0 R /Outlines 40 0 R /Names << /Dests << /Names [(eins) [3 0 R /Fit] (zwei) << /D [4 0 R /Fit] >>] >> >> >>".to_string(),
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [20 0 R 22 0 R 25 0 R] /DR << /XObject << /X 10 0 R >> /Font << /Helv 9 0 R /F2 13 0 R >> /ExtGState << /G << /SMask << /G 10 0 R >> >> >> >> >> /StructTreeRoot 30 0 R /Outlines 40 0 R /Names << /Dests << /Names [(eins) [3 0 R /Fit] (zwei) << /D [4 0 R /Fit] >>] >> >> >>".to_string(),
             "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".into(),
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 6 0 R /Resources 5 0 R /Annots [20 0 R 23 0 R 26 0 R 28 0 R] >>".into(),
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 7 0 R /Resources 5 0 R /Annots [24 0 R 27 0 R 28 0 R] >>".into(),
-            "<< /Font << /F1 9 0 R /F2 13 0 R >> /XObject << /Im1 10 0 R /Im2 11 0 R /Fm 12 0 R >> >>".into(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 7 0 R /Resources 5 0 R /Annots [24 0 R 27 0 R 28 0 R] /PieceInfo << /Prog << /Private (WHOLE-SECRET) >> >> >>".into(),
+            "<< /Font << /F1 9 0 R /F2 13 0 R >> /XObject << /Im1 10 0 R /Im2 11 0 R /Fm 12 0 R /Fm2 14 0 R >> >>".into(),
             stream("", "q /Im1 Do Q BT /F2 12 Tf 72 700 Td (PAGE-SECRET) Tj ET"),
             stream("", "q /Im2 Do Q /Fm Do BT /F1 12 Tf 72 700 Td (Zweite) Tj ET"),
-            "null".into(),
+            stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9] /Filter /FlateDecode", ""),
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
             stream("/Type /XObject /Subtype /Image", "PIC-SECRET"),
             stream("/Type /XObject /Subtype /Image", "PIC-OTHER"),
             // A form with the same list.
             stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources 5 0 R", "/Im2 Do"),
             "<< /Type /Font /Subtype /Type3 /Name /FONT-SECRET /FontMatrix [1 0 0 1 0 0] /CharProcs << >> >>".into(),
+            stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9]", "(Notiz) Tj"),
         ];
         objects.resize(19, "null".into());
         objects.extend([
@@ -720,8 +747,9 @@ mod tests {
             "<< /Type /Annot /Subtype /Widget /Parent 25 0 R /T (eins) /FT /Tx /V (KID-SECRET) /Rect [0 0 9 9] >>".into(),
             "<< /Type /Annot /Subtype /Widget /Parent 25 0 R /T (zwei) /FT /Tx /V (Kind) /Rect [0 0 9 9] >>".into(),
             // A link both pages list.
-            "<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /A << /S /URI /URI (https://example.com/) >> >>".into(),
-            "null".into(),
+            "<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /A << /S /URI /URI (https://example.com/) >> /AP << /N 29 0 R /D << /Off 8 0 R >> >> >>".into(),
+            // Drawn with what the page has.
+            stream("/Type /XObject /Subtype /Form /BBox [0 0 9 9]", "/Fm2 Do"),
             // 30: the structure. The second element is on both pages.
             "<< /Type /StructTreeRoot /K 31 0 R >>".into(),
             "<< /S /Document /P 30 0 R /K [32 0 R 33 0 R 34 0 R] >>".into(),
@@ -771,7 +799,7 @@ mod tests {
         let out = write_onto(&orig, &st.text()).unwrap();
         let all = inside(&out);
         assert!(!all.contains("SECRET"), "{all}");
-        for kept in ["PIC-OTHER", "(Zweite)", "(Beide)", "(Kind)", "(Bleibt)", "example.com", "(Kapitel)", "(Unterkapitel)", "(Ende)", "/Helvetica"] {
+        for kept in ["PIC-OTHER", "(Zweite)", "(Beide)", "(Kind)", "(Bleibt)", "example.com", "(Kapitel)", "(Unterkapitel)", "(Ende)", "/Helvetica", "(Notiz) Tj"] {
             assert!(all.contains(kept), "{kept} is gone: {all}");
         }
         let pdf = Pdf::load(&out).unwrap();

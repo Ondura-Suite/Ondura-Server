@@ -530,6 +530,9 @@ fn from_lzw(data: &[u8], early: bool) -> Result<Vec<u8>> {
 
 /// The decoded data of a stream: packed, written as text, or neither.
 fn decode(dict: &Dict, raw: &[u8]) -> Result<Vec<u8>> {
+    if raw.is_empty() {
+        return Ok(Vec::new());
+    }
     let filters: Vec<String> = match dict.get("Filter") {
         None => vec![],
         Some(Obj::Name(n)) => vec![n.clone()],
@@ -539,6 +542,7 @@ fn decode(dict: &Dict, raw: &[u8]) -> Result<Vec<u8>> {
     let parms: Vec<Option<&Dict>> = match dict.get("DecodeParms").or_else(|| dict.get("DP")) {
         Some(Obj::Dict(d)) => vec![Some(d)],
         Some(Obj::Array(a)) => a.iter().map(|p| p.dict()).collect(),
+        Some(Obj::Ref(..)) => bail!("the stream says elsewhere how it is packed"),
         _ => vec![],
     };
     let mut data = raw.to_vec();
@@ -2041,11 +2045,14 @@ fn import_page(src: &Pdf, page: &Page, ch: &mut Changes, map: &mut HashMap<u32, 
         ch.next - 1
     });
     let mut d = page.dict.clone();
-    for k in ["Parent", "Annots", "B", "StructParents", "Thumb", "PieceInfo"] {
-        d.remove(k);
-    }
     if let Some(r) = &page.resources {
         d.set("Resources", r.clone());
+    }
+    if let Obj::Dict(own) = clean::alone(src, Obj::Dict(d.clone())) {
+        d = own;
+    }
+    for k in ["Parent", "Annots", "B", "StructParents", "Thumb", "PieceInfo"] {
+        d.remove(k);
     }
     d.set("MediaBox", Obj::reals(&page.media));
     if page.crop != page.media {
@@ -2075,7 +2082,7 @@ fn import_page(src: &Pdf, page: &Page, ch: &mut Changes, map: &mut HashMap<u32, 
             other => other.clone(),
         }
     }
-    let page_obj = remap(&clean::alone(src, Obj::Dict(d)), map, ch, &mut queue, &skip);
+    let page_obj = remap(&Obj::Dict(d), map, ch, &mut queue, &skip);
     let annots: Vec<Obj> = annots.iter().map(|a| remap(a, map, ch, &mut queue, &skip)).collect();
     ch.objects.insert(num, (0, page_obj));
     let mut copied = 0usize;

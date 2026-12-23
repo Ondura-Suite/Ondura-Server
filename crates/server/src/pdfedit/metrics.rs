@@ -1,5 +1,8 @@
 //! Widths of the fonts every PDF viewer has. Files that use them often don't
-//! state any; the numbers are those of Adobe's AFM files.
+//! state any; the numbers are those of Adobe's AFM files: Copyright (c) 1985,
+//! 1987, 1989, 1990, 1991, 1992, 1993, 1997 Adobe Systems Incorporated. All
+//! Rights Reserved. (They may be used, copied and distributed for any purpose
+//! and without charge, with or without modification, with these notices.)
 
 /// The characters of WinAnsiEncoding from 32 on, by their glyph names.
 pub(super) const WIN: &str = "\
