@@ -510,12 +510,13 @@ mod tests {
     #[test]
     fn only_a_few_key_blocks_are_opened() {
         let (c, k) = me();
-        // A sender with a spare certificate of the recipient is fine.
-        assert_eq!(decrypt(&crowded(&c, 2), &[me()]).unwrap(), b"secret entity");
+        // A sender with a spare certificate of the recipient is fine. (A wrong
+        // key comes out with a valid padding once in 256 times, so one of a few
+        // messages has to open, not each.)
+        assert!((0..5).any(|_| decrypt(&crowded(&c, 2), &[me()]).is_ok_and(|e| e == b"secret entity")));
         // Hundreds of blocks for one certificate are a way to keep the
         // server busy with private key work, nothing else: the real one
-        // behind them isn't reached. (A wrong key can come out with a valid
-        // padding by chance.)
+        // behind them isn't reached.
         assert_ne!(decrypt(&crowded(&c, 400), &[(c, k)]).ok().as_deref(), Some(&b"secret entity"[..]));
     }
 
