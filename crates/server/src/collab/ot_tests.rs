@@ -257,10 +257,10 @@ fn a_log_in_parts_gives_the_same_text() {
             parts.apply(&o).unwrap();
         }
         assert!(whole.len() > large, "{}", whole.len());
-        assert!(parts.into_text() == whole);
+        assert!(parts.text() == whole);
     }
     // One that is for another text changes nothing.
     let mut parts = Parts::new(&to_u16("abc"));
     assert!(parts.apply(&op("abcd", json!([4, "x"]))).is_err());
-    assert_eq!(from_u16(&parts.into_text()), "abc");
+    assert_eq!(from_u16(&parts.text()), "abc");
 }

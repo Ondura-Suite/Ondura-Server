@@ -74,8 +74,8 @@ its drive. The endpoints here operate on an existing document by id.
 | `POST /docs/{id}/link/revoke` | Owner only. Body `{ "token": "…" }`. |
 | `GET /link/{token}` | **Public, no auth.** Resolve a share link to `{ "docId": N, "title": "…", "canWrite": … }`. |
 | `GET /docs/{id}/ops?since=R` | Operations committed after revision `R` (for reconnect/catch-up), oldest first and at most 1,000 at a time: ask again with the last revision until none come. |
-| `GET /docs/{id}/history` | Revision log: each entry has `rev`, editor `email`/`name`, `ts`, and `added`/`removed` unit counts. |
-| `GET /docs/{id}/at/{rev}` | The document content as it stood at revision `rev` (replayed from the log), as long as it is [kept](#limits). |
+| `GET /docs/{id}/history` | The versions, newest first: each entry stands for what one person changed within ten minutes and has the last `rev` of it, editor `email`/`name`, `ts`, and `added`/`removed` unit counts. At most 200: the newest 100 as they are, and of those before some from all of the time since the beginning. |
+| `GET /docs/{id}/at/{rev}` | The document content as it stood at revision `rev` (replayed from the log). Works for every entry of the history, and for any other revision as long as it is [kept](#limits). |
 | `GET /docs/{id}/comments` | All comments, oldest first: `id`, `parentId` (replies), `author`, `email`, `start`/`end` (anchored range), `quote`, `body`, `created`, `resolved`. |
 | `POST /docs/{id}/comments` | Add a comment or reply. Body `{ "body": "…", "start": N, "end": M, "parent": null }`. Returns `{ "id": N, "noAccess": ["…"] }`. Needs read access. |
 | `POST /docs/{id}/comments/{cid}/resolve` | Body `{ "resolved": true }`. The comment's author or anyone who can edit. |
@@ -172,8 +172,12 @@ takes only so much of the server:
   ones within a little more.
 - The log of changes keeps at least the last 32 MB of a document, each change
   counted with 100 bytes more. Whatever is older is cut off when twice that
-  has come together, with the versions only it could show; the history then
-  begins later.
+  has come together. The texts that the history shows of that time are kept
+  instead, up to 200 or about 64 MB. When there are more, those go that are
+  close to others in time, large ones first; the first stays. So nobody can
+  push out what was there before by changing much, only their own versions.
+  (An opened Office or text file keeps none: files have versions of their
+  own.)
 
 ### Client algorithm
 

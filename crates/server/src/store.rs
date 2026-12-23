@@ -215,12 +215,18 @@ CREATE TABLE IF NOT EXISTS collab_ops (
     op TEXT NOT NULL,
     base_len INTEGER NOT NULL,
     ts INTEGER NOT NULL,
+    added INTEGER NOT NULL DEFAULT 0,
+    removed INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (doc_id, revision)
 );
 CREATE TABLE IF NOT EXISTS collab_snapshots (
     doc_id INTEGER NOT NULL REFERENCES collab_docs(id) ON DELETE CASCADE,
     revision INTEGER NOT NULL,
     content TEXT NOT NULL,
+    ts INTEGER NOT NULL DEFAULT 0,
+    user_id INTEGER NOT NULL DEFAULT 0,
+    added INTEGER NOT NULL DEFAULT 0,
+    removed INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (doc_id, revision)
 );
 CREATE TABLE IF NOT EXISTS collab_shares (
@@ -2511,6 +2517,7 @@ const STILL_NAMED: &[(&str, &str, &str)] = &[
     ("users", "user_profiles", "manager_id"),
     ("users", "activity", "actor_id"),
     ("users", "collab_ops", "user_id"),
+    ("users", "collab_snapshots", "user_id"),
     ("users", "drive_items", "created_by"),
     ("users", "drive_items", "updated_by"),
     ("users", "drive_links", "created_by"),

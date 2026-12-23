@@ -573,10 +573,6 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 - **DANE.** TLSA records aren't checked for outbound delivery: that needs a
   DNSSEC-validating resolver, which the built-in resolver is not. MTA-STS
   covers domains that publish a policy.
-- **Document history.** The versions of a collaborative document go back only
-  as far as its latest 32 to 64 MB of changes. Someone with write access can
-  push out old versions by changing much. What is saved as a file has versions
-  of its own.
 
 ### Dependency advisories (`cargo audit`)
 

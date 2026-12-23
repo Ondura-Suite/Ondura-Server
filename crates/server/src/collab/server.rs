@@ -1047,11 +1047,7 @@ fn unshare_doc(app: &Shared, user: &User, id: &str, body: &Bytes) -> ApiResult {
 
 fn history(app: &Shared, user: &User, id: &str) -> ApiResult {
     let id = owned_or_shared(app, user, id)?;
-    let rows = app.store.doc_history(id, 200).map_err(internal)?;
-    let list: Vec<Value> = rows
-        .into_iter()
-        .map(|(rev, email, name, ts, added, removed)| json!({ "rev": rev, "email": email, "name": name, "ts": ts, "added": added, "removed": removed }))
-        .collect();
+    let list = crate::blocking(|| app.store.doc_history(id, 200)).map_err(internal)?;
     Ok(json!({ "history": list }))
 }
 

@@ -5,7 +5,7 @@ use serde_json::Value;
 
 use crate::db::{params, OptionalExtension, Tx};
 
-use super::ot::{to_u16, Parts, TextOp};
+use super::ot::{to_u16, TextOp};
 use crate::store::{now, sql_list, Portions, Store};
 
 /// Upper bound on a document's size, in UTF-16 units, to bound memory.
@@ -24,33 +24,13 @@ const MOST_WORK: usize = if cfg!(test) { 20_000 } else { 50 << 20 };
 const MOST_PARTS: usize = 10_000;
 
 /// How much of a document's log of changes is kept at least, in bytes. It is
-/// cut when there is twice as much: otherwise whoever may change a document,
-/// also a guest with a link, could fill the disk with changes.
+/// cut when there is twice as much (see [`super::history`]): otherwise whoever
+/// may change a document, also a guest with a link, could fill the disk with
+/// changes.
 const LOG_KEPT: i64 = if cfg!(test) { 10_000 } else { 32 << 20 };
 
 /// Comments on one document, replies included.
 const MOST_COMMENTS: i64 = 5_000;
-
-/// One revision in a document's history: (revision, editor email, editor name,
-/// timestamp, units added, units removed).
-pub type HistoryEntry = (i64, String, String, i64, i64, i64);
-
-/// Count the UTF-16 units inserted and deleted by a stored operation.
-fn op_deltas(op_json: &str) -> (i64, i64) {
-    let Ok(Value::Array(items)) = serde_json::from_str::<Value>(op_json) else { return (0, 0) };
-    let mut added = 0i64;
-    let mut removed = 0i64;
-    for it in items {
-        if let Some(n) = it.as_i64() {
-            if n < 0 {
-                removed += -n;
-            }
-        } else if let Some(s) = it.as_str() {
-            added += s.encode_utf16().count() as i64;
-        }
-    }
-    (added, removed)
-}
 
 /// Metadata about a collaborative document (no content).
 #[derive(Debug, Clone)]
@@ -382,34 +362,9 @@ impl Store {
         Ok(())
     }
 
-    /// Revision history, newest first: (revision, editor email, editor name,
-    /// timestamp, units added, units deleted).
-    pub fn doc_history(&self, doc_id: i64, limit: i64) -> Result<Vec<HistoryEntry>> {
-        let limit = limit.clamp(1, 1000) as usize;
-        let mut list: Vec<HistoryEntry> = Vec::new();
-        let mut before = i64::MAX;
-        // A few at a time: a change can hold a megabyte of text.
-        while list.len() < limit {
-            let page: Vec<(i64, String, String, i64, String)> = self.db_read().query_all(
-                "SELECT o.revision, COALESCE(u.email, '?'), COALESCE(u.name, ''), o.ts, o.op
-                 FROM collab_ops o LEFT JOIN users u ON u.id = o.user_id
-                 WHERE o.doc_id = ?1 AND o.revision < ?2 ORDER BY o.revision DESC LIMIT ?3",
-                params![doc_id, before, (limit - list.len()).min(20) as i64],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
-            )?;
-            let Some(last) = page.last() else { break };
-            before = last.0;
-            list.extend(page.into_iter().map(|(rev, email, name, ts, op)| {
-                let (added, removed) = op_deltas(&op);
-                (rev, email, name, ts, added, removed)
-            }));
-        }
-        Ok(list)
-    }
-
     /// The changes after revision `after`, the first `most` of them in order:
     /// the revision, the operation and the length of the text it was made for.
-    fn doc_changes(&self, doc_id: i64, after: i64, most: i64) -> Result<Portions<'_, (i64, String, u32)>> {
+    pub(super) fn doc_changes(&self, doc_id: i64, after: i64, most: i64) -> Result<Portions<'_, (i64, String, u32)>> {
         let rows = self.db_read().query_all(
             "SELECT revision, octet_length(op) FROM collab_ops WHERE doc_id = ?1 AND revision > ?2 ORDER BY revision LIMIT ?3",
             params![doc_id, after, most],
@@ -419,34 +374,6 @@ impl Store {
             let sql = format!("SELECT revision, op, base_len FROM collab_ops WHERE doc_id = ?1 AND revision IN ({}) ORDER BY revision", sql_list(revisions));
             self.db_read().query_all(&sql, [doc_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
         }))
-    }
-
-    /// Reconstruct the document content as it stood at `revision` by
-    /// replaying the log of changes, from its beginning or from the last text
-    /// that was kept for this.
-    pub fn doc_content_at(&self, doc_id: i64, revision: i64) -> Result<String> {
-        let revision = revision.min(self.doc_revision(doc_id)?.unwrap_or(0));
-        let kept: Option<(i64, String)> = self
-            .db_read()
-            .query_row("SELECT revision, content FROM collab_snapshots WHERE doc_id = ?1 AND revision <= ?2 ORDER BY revision DESC LIMIT 1", params![doc_id, revision], |r| Ok((r.get(0)?, r.get(1)?)))
-            .optional()?;
-        let (mut at, text) = kept.unwrap_or_default();
-        let first = at;
-        let mut doc = Parts::new(&to_u16(&text));
-        for change in self.doc_changes(doc_id, first, revision - first)? {
-            let (rev, op, base_len) = change?;
-            // The first of a log that was cut doesn't follow on nothing.
-            if rev != at + 1 || rev > revision {
-                bail!("this version is no longer kept");
-            }
-            at = rev;
-            let op = TextOp::from_json(&serde_json::from_str(&op)?, base_len).map_err(|e| anyhow::anyhow!(e))?;
-            doc.apply(&op).map_err(|e| anyhow::anyhow!(e))?;
-        }
-        if at < revision {
-            bail!("this version is no longer kept");
-        }
-        Ok(super::ot::from_u16(&doc.into_text()))
     }
 
     /// Operations with revision greater than `since`, for client catch-up: at
@@ -473,9 +400,14 @@ impl Store {
     pub fn apply_op(&self, doc_id: i64, user_id: i64, base_rev: i64, op_json: &Value) -> Result<(i64, Value)> {
         let mut db = self.db();
         let tx = db.transaction()?;
-        let done = change_doc(&tx, doc_id, user_id, base_rev, op_json)?;
+        let (rev, op, full) = apply(&tx, doc_id, user_id, base_rev, op_json)?;
         tx.commit()?;
-        Ok(done)
+        drop(db);
+        // The change is made, whatever becomes of the log.
+        if full && let Err(e) = self.cut_log(doc_id) {
+            tracing::warn!("the log of a document wasn't cut: {e:#}");
+        }
+        Ok((rev, op))
     }
 }
 
@@ -490,8 +422,14 @@ pub(crate) fn new_doc(tx: &Tx, owner_id: i64, name: &str) -> Result<i64> {
     )
 }
 
-/// [`Store::apply_op`] as part of `tx`.
+/// [`Store::apply_op`] as part of `tx`, for a document with a short log.
 pub(crate) fn change_doc(tx: &Tx, doc_id: i64, user_id: i64, base_rev: i64, op_json: &Value) -> Result<(i64, Value)> {
+    apply(tx, doc_id, user_id, base_rev, op_json).map(|(rev, op, _)| (rev, op))
+}
+
+/// Says as well whether the log is full, so that [`Store::cut_log`] has to
+/// follow.
+fn apply(tx: &Tx, doc_id: i64, user_id: i64, base_rev: i64, op_json: &Value) -> Result<(i64, Value, bool)> {
     if op_json.as_array().is_some_and(|parts| parts.len() > MOST_PARTS) {
         bail!("the operation has too many parts");
     }
@@ -552,25 +490,21 @@ pub(crate) fn change_doc(tx: &Tx, doc_id: i64, user_id: i64, base_rev: i64, op_j
     let new_rev = cur_rev + 1;
     let transformed = incoming.to_json();
     let op = transformed.to_string();
+    let added = incoming.inserted() as i64;
+    let removed = doc_u16.len() as i64 + added - incoming.target_len() as i64;
 
     tx.execute(
-        "INSERT INTO collab_ops (doc_id, revision, user_id, op, base_len, ts) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![doc_id, new_rev, user_id, &op, doc_u16.len() as u32, now()],
+        "INSERT INTO collab_ops (doc_id, revision, user_id, op, base_len, ts, added, removed) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![doc_id, new_rev, user_id, &op, doc_u16.len() as u32, now(), added, removed],
     )?;
     // Also a change of one letter takes a row.
-    let mut log = log + op.len() as i64 + 100;
-    if log > LOG_KEPT {
-        // The text as it is now, for replays to start from. What was
-        // changed before the one kept last time goes.
-        tx.execute("INSERT INTO collab_snapshots (doc_id, revision, content) VALUES (?1, ?2, ?3)", params![doc_id, new_rev, &content])?;
-        let before: Option<i64> =
-            tx.query_row("SELECT revision FROM collab_snapshots WHERE doc_id = ?1 AND revision < ?2 ORDER BY revision DESC LIMIT 1", params![doc_id, new_rev], |r| r.get(0)).optional()?;
-        if let Some(before) = before {
-            tx.execute("DELETE FROM collab_ops WHERE doc_id = ?1 AND revision <= ?2", params![doc_id, before])?;
-            tx.execute("DELETE FROM collab_snapshots WHERE doc_id = ?1 AND revision < ?2", params![doc_id, before])?;
-        }
-        log = 0;
+    let log = log + op.len() as i64 + 100;
+    let full = log > LOG_KEPT;
+    if full {
+        // The text as it is now, for replays to start from.
+        tx.execute("INSERT INTO collab_snapshots (doc_id, revision, content, ts, user_id) VALUES (?1, ?2, ?3, ?4, ?5)", params![doc_id, new_rev, &content, now(), user_id])?;
     }
+    let log = if full { 0 } else { log };
     tx.execute("UPDATE collab_docs SET content = ?1, revision = ?2, updated = ?3, log_size = ?4 WHERE id = ?5", params![content, new_rev, now(), log, doc_id])?;
     // Comment anchors move with the text: text typed at the start of a
     // commented range stays outside it, and so does text typed at its end.
@@ -591,5 +525,5 @@ pub(crate) fn change_doc(tx: &Tx, doc_id: i64, user_id: i64, base_rev: i64, op_j
     for ((by, end_by), ids) in moves {
         tx.execute(&format!("UPDATE collab_comments SET start_pos = start_pos + ?1, end_pos = end_pos + ?2 WHERE id IN ({})", ids.join(",")), params![by, end_by])?;
     }
-    Ok((new_rev, transformed))
+    Ok((new_rev, transformed, full))
 }

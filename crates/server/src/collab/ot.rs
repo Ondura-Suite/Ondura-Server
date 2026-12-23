@@ -337,7 +337,7 @@ impl Parts {
         Parts { parts: text.chunks(PART).map(<[u16]>::to_vec).collect(), len: text.len() }
     }
 
-    pub fn into_text(self) -> Vec<u16> {
+    pub fn text(&self) -> Vec<u16> {
         self.parts.concat()
     }
 
