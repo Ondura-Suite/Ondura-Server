@@ -141,7 +141,12 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   the first 32 CA certificates, goes six intermediates deep and checks each
   pair's signature once, at most eight key blocks addressed to the reader
   are opened, and a structure with more elements than a message of its size
-  can need is refused (each takes many times its own size in memory).
+  can need is refused (each takes many times its own size in memory). The
+  parts of a key file (PKCS#12) share 20 million rounds of key derivation.
+- **What encrypted mail gives away.** Hidden (Bcc) recipients of a message
+  the web app encrypts get a copy of their own, as the certificates a
+  message is encrypted for can be read by everybody who gets it. Transport
+  rules and the virus scanner look at it before it is encrypted.
 - **Password hashing.** Argon2id; no more passwords are hashed at once
   than there are processors (at most 16), so sign-in attempts from many
   addresses can't take memory by the gigabyte.

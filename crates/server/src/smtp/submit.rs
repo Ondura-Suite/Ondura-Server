@@ -44,6 +44,35 @@ fn log(app: &Shared, sender: &str, outcome: Outcome, rcpt: &str, subject: &str, 
     maillog::record(&app.store, Event { direction: Direction::Out, outcome, sender, recipient: rcpt, subject, reason, peer: "" });
 }
 
+/// Look at a message that is about to be encrypted, for everybody it goes to:
+/// afterwards neither the virus scanner nor the rules can see what is in it.
+pub async fn check_open(app: &Shared, user: &User, raw: &[u8]) -> Result<()> {
+    let meta = mime::parse_meta(raw);
+    let from = meta.from.map_or_else(|| user.email.clone(), |f| f.email.to_ascii_lowercase());
+    let recipients = mime::recipients(raw);
+    let result = look_into(app, user, &from, &recipients, raw).await;
+    if let Err(e) = &result {
+        for r in &recipients {
+            log(app, &from, Outcome::Rejected, r, &meta.subject, &e.to_string());
+        }
+    }
+    result.map(|_| ())
+}
+
+/// The virus scanner and the organization-wide transport rules.
+async fn look_into(app: &Shared, user: &User, from: &str, recipients: &[String], raw: &[u8]) -> Result<crate::transport::Outcome> {
+    match crate::antivirus::check_mail(app, &user.email, "sent mail", raw).await {
+        crate::antivirus::Verdict::Pass => {}
+        crate::antivirus::Verdict::Infected(name) => bail!("The message contains a virus ({name}) and was not sent."),
+        crate::antivirus::Verdict::Unavailable => bail!("Mail can't be checked for viruses right now; please try again later."),
+    }
+    let ruled = app.store.apply_transport_rules(crate::transport::Direction::Outgoing, from, recipients, raw)?;
+    match ruled.reject {
+        Some(reason) => bail!("{reason}"),
+        None => Ok(ruled),
+    }
+}
+
 async fn send_checked(app: &Shared, user: &User, raw: Vec<u8>, opts: Options, subject: &str) -> Result<()> {
     // Everything below judges the message as it goes out.
     let mut raw = mime::complete_headers(&mime::settle_lines(&raw), app.hostname());
@@ -90,16 +119,7 @@ async fn send_checked(app: &Shared, user: &User, raw: Vec<u8>, opts: Options, su
     if raw.len() > app.cfg.smtp.max_message_size {
         bail!("The message is larger than the allowed {} MB", app.cfg.smtp.max_message_size / 1024 / 1024);
     }
-    match crate::antivirus::check_mail(app, &user.email, "sent mail", &raw).await {
-        crate::antivirus::Verdict::Pass => {}
-        crate::antivirus::Verdict::Infected(name) => bail!("The message contains a virus ({name}) and was not sent."),
-        crate::antivirus::Verdict::Unavailable => bail!("Mail can't be checked for viruses right now; please try again later."),
-    }
-    // Organization-wide transport rules.
-    let ruled = app.store.apply_transport_rules(crate::transport::Direction::Outgoing, &from, &recipients, &raw)?;
-    if let Some(reason) = ruled.reject {
-        bail!("{reason}");
-    }
+    let ruled = look_into(app, user, &from, &recipients, &raw).await?;
     let recipients = ruled.recipients;
     let raw = ruled.raw;
     let envelope_from = opts.envelope_from.unwrap_or_else(|| from.clone());

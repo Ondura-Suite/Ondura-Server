@@ -36,7 +36,7 @@ pub(crate) fn import_into(app: &Shared, account: &User, data_b64: &str, password
     if data.len() > MAX_FILE {
         anyhow::bail!("The file is too large for a certificate.");
     }
-    let id = crate::smime::import(&data, password)?;
+    let id = crate::blocking(|| crate::smime::import(&data, password))?;
     let mine: Vec<String> = app.store.send_as_addresses(account.id)?.into_iter().map(|a| a.to_ascii_lowercase()).collect();
     if !id.cert.emails.iter().any(|e| mine.contains(e)) {
         anyhow::bail!("The certificate is for {}, not for one of the addresses of {}.", id.cert.emails.join(", "), account.email);

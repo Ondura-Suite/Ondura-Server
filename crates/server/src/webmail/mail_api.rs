@@ -12,6 +12,8 @@ use super::{bad, internal, not_found, own_item, parse, role_folder, ApiResult, W
 use crate::app::Shared;
 use crate::mime::{self, File, Outgoing};
 use crate::model::{flags, ItemKind, Person};
+use crate::smime::Cert;
+use crate::smtp::submit;
 use crate::store::{NewMail, User};
 
 pub(crate) fn query_param<'a>(query: &'a str, key: &str) -> Option<&'a str> {
@@ -167,7 +169,7 @@ pub async fn answer_receipt(app: &Shared, user: &User, body: &Bytes) -> ApiResul
     app.store.set_mdn_answered(user.id, &mid, b.send).map_err(internal)?;
     if b.send {
         let out = crate::mdn::build(&user.person(), &to, &raw, &item.subject, app.hostname());
-        crate::smtp::submit::send_generated(app, user, &out, false).await.map_err(|e| bad(e.to_string()))?;
+        submit::send_generated(app, user, &out, false).await.map_err(|e| bad(e.to_string()))?;
     }
     Ok(json!({ "ok": true }))
 }
@@ -697,10 +699,24 @@ pub async fn send(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// Send a composed message now.
 async fn send_now(app: &Shared, user: &User, c: &Compose, out: Outgoing) -> ApiResult {
     let mut raw = out.build(app.hostname());
-    if c.sign || c.encrypt {
-        raw = protect(app, user, c, &out, raw)?;
+    let mut recipients = None;
+    if c.encrypt {
+        submit::check_open(app, user, &raw).await.map_err(internal)?;
     }
-    crate::smtp::submit::send(app, user, raw, crate::smtp::submit::Options { save_copy: true, ..Default::default() }).await.map_err(internal)?;
+    if c.sign || c.encrypt {
+        let sealed = crate::blocking(|| protect(app, user, c, &out, raw))?;
+        if !sealed.copies.is_empty() {
+            // For all of them, before the first one goes out.
+            crate::labels::check_mail(&app.store, &sealed.raw, &mime::recipients(&sealed.raw)).map_err(internal)?;
+        }
+        for (to, cert) in &sealed.copies {
+            let readers = [&sealed.readers[..], std::slice::from_ref(cert)].concat();
+            let copy = crate::blocking(|| crate::smime::encrypt_message(&sealed.plain, &readers)).map_err(|e| bad(e.to_string()))?;
+            submit::send(app, user, copy, submit::Options { recipients: Some(vec![to.clone()]), ..Default::default() }).await.map_err(internal)?;
+        }
+        (raw, recipients) = (sealed.raw, sealed.recipients);
+    }
+    submit::send(app, user, raw, submit::Options { recipients, save_copy: true, ..Default::default() }).await.map_err(internal)?;
     if let Some(aid) = c.answering
         && let Ok(item) = own_item(app, user, aid)
     {
@@ -715,10 +731,34 @@ async fn send_now(app: &Shared, user: &User, c: &Compose, out: Outgoing) -> ApiR
     Ok(json!({ "ok": true }))
 }
 
+/// A message as [`protect`] made it.
+///
+/// An encrypted message lists the certificates it can be opened with. A
+/// hidden (Bcc) recipient would be on that list for all others to see, so
+/// each of them gets a copy of their own (RFC 9787, 9.4.1).
+struct Sealed {
+    /// The one to keep in Sent Items.
+    raw: Vec<u8>,
+    /// Who `raw` goes to; `None`: everybody in its header.
+    recipients: Option<Vec<String>>,
+    /// The hidden recipients who get a copy. The copies go out before `raw`:
+    /// when that is sent, everything is.
+    copies: Vec<(String, Cert)>,
+    /// What the copies are made of, and who can open all of them: the named
+    /// recipients and the sender.
+    plain: Vec<u8>,
+    readers: Vec<Cert>,
+}
+
+/// All copies of a message together, in bytes. Encrypting for one more
+/// reader is about as much work as some more of the message.
+const MAX_COPIES: usize = 500 << 20;
+const PER_READER: usize = 16 << 10;
+
 /// Sign and/or encrypt a message with S/MIME. Encryption needs a certificate
 /// for every recipient; the sender's own one is added so Sent Items stays
 /// readable.
-fn protect(app: &Shared, user: &User, c: &Compose, out: &Outgoing, raw: Vec<u8>) -> Result<Vec<u8>, (StatusCode, String)> {
+fn protect(app: &Shared, user: &User, c: &Compose, out: &Outgoing, raw: Vec<u8>) -> Result<Sealed, (StatusCode, String)> {
     let dir = &app.cfg.data_dir;
     let from = out.from.email.to_ascii_lowercase();
     let mut own = app.store.smime_signer(dir, user.id, &from).map_err(internal)?;
@@ -736,26 +776,44 @@ fn protect(app: &Shared, user: &User, c: &Compose, out: &Outgoing, raw: Vec<u8>)
         let Some(id) = &own else { return Err(bad(format!("You have no valid S/MIME certificate for {from}. Add one in Settings → Security."))) };
         raw = crate::smime::sign_message(&raw, id).map_err(|e| bad(e.to_string()))?;
     }
-    if c.encrypt {
-        let mut certs = Vec::new();
-        let mut missing = Vec::new();
-        let bcc = parse_addresses(&c.bcc);
-        for p in out.to.iter().chain(&out.cc).chain(&bcc) {
+    if !c.encrypt {
+        return Ok(Sealed { raw, recipients: None, copies: Vec::new(), plain: Vec::new(), readers: Vec::new() });
+    }
+    let mut missing = Vec::new();
+    // Everybody once, a named recipient isn't hidden as well.
+    let mut seen = std::collections::HashSet::new();
+    let mut with_certs = |people: &[Person]| -> Result<Vec<(String, Cert)>, (StatusCode, String)> {
+        let mut list = Vec::new();
+        for p in people.iter().filter(|p| seen.insert(p.email.to_ascii_lowercase())) {
             match app.store.smime_recipient_cert(user.id, &p.email).map_err(internal)? {
-                Some(cert) => certs.push(cert),
+                Some(cert) => list.push((p.email.clone(), cert)),
                 None => missing.push(p.email.clone()),
             }
         }
-        if !missing.is_empty() {
-            return Err(bad(format!("No S/MIME certificate is known for: {}. They need to send you a signed message first.", missing.join(", "))));
-        }
-        match &own {
-            Some(id) => certs.push(id.cert.clone()),
-            None => return Err(bad(format!("You have no valid S/MIME certificate for {from}. Add one in Settings → Security."))),
-        }
-        raw = crate::smime::encrypt_message(&raw, &certs).map_err(|e| bad(e.to_string()))?;
+        Ok(list)
+    };
+    let named = with_certs(&[&out.to[..], &out.cc[..]].concat())?;
+    let mut copies = with_certs(&parse_addresses(&c.bcc))?;
+    if !missing.is_empty() {
+        return Err(bad(format!("No S/MIME certificate is known for: {}. They need to send you a signed message first.", missing.join(", "))));
     }
-    Ok(raw)
+    let Some(id) = &own else { return Err(bad(format!("You have no valid S/MIME certificate for {from}. Add one in Settings → Security."))) };
+    let mut recipients: Vec<String> = named.iter().map(|(a, _)| a.clone()).collect();
+    let mut readers: Vec<Cert> = named.into_iter().map(|(_, cert)| cert).collect();
+    readers.push(id.cert.clone());
+    let mut first = readers.clone();
+    if recipients.is_empty() && !copies.is_empty() {
+        // Only hidden recipients: the message itself is the first one's copy.
+        let (address, cert) = copies.remove(0);
+        recipients.push(address);
+        first.push(cert);
+    }
+    let most = MAX_COPIES / (raw.len() + readers.len() * PER_READER);
+    if copies.len() > most {
+        return Err(bad(format!("An encrypted message of this size can go to at most {most} hidden recipients (Bcc): each of them gets a copy of their own.")));
+    }
+    let sealed = crate::smime::encrypt_message(&raw, &first).map_err(|e| bad(e.to_string()))?;
+    Ok(Sealed { raw: sealed, recipients: Some(recipients), copies, plain: raw, readers })
 }
 
 /// The message with S/MIME layers removed, and what they said. Keys are
@@ -1135,8 +1193,8 @@ async fn send_scheduled(app: &Shared, id: i64, user_id: i64) {
 async fn send_kept(app: &Shared, user: &User, body: &str) -> Result<(), String> {
     // A message the Ondura client built itself (`/api/v1/submit` with `sendAt`).
     if let Some(n) = NativeScheduled::of(body) {
-        let options = crate::smtp::submit::Options { recipients: n.recipients, save_copy: n.save_copy, ..Default::default() };
-        return crate::smtp::submit::send(app, user, n.mime, options).await.map(|_| ()).map_err(|e| e.to_string());
+        let options = submit::Options { recipients: n.recipients, save_copy: n.save_copy, ..Default::default() };
+        return submit::send(app, user, n.mime, options).await.map(|_| ()).map_err(|e| e.to_string());
     }
     let result = async {
         let c: Compose = serde_json::from_str(body).map_err(|e| bad(e.to_string()))?;

@@ -1092,7 +1092,7 @@ or a rule is in the [quarantine](#quarantine) instead.
 
 ### Transport rules
 
-*Mail flow → Rules* holds rules for the whole organization. They run in order on every message the server accepts: mail coming in from other servers (*incoming*) and mail sent by the organization's accounts — from Outlook, phones, the web app or any SMTP client, also to other mailboxes on the server (*sent*). A rule applies when all of its filled-in conditions match:
+*Mail flow → Rules* holds rules for the whole organization. They run in order on every message the server accepts: mail coming in from other servers (*incoming*) and mail sent by the organization's accounts — from Outlook, phones, the web app or any SMTP client, also to other mailboxes on the server (*sent*). Mail the web app encrypts (S/MIME) is looked at twice: before it is encrypted, so that a rule can reject it for what it says, and like all other mail when it is sent, when only its headers can be read; mail encrypted by Outlook or another program is only seen encrypted. A rule applies when all of its filled-in conditions match:
 
 | Condition | Matches when |
 | --- | --- |

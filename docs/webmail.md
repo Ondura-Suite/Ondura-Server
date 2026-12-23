@@ -345,7 +345,12 @@ included); each can be downloaded as a `.cer` file to hand to others.
   turn them on by default. Signing creates a `multipart/signed` message with a
   detached SHA-256 signature, the certificate and the sender's capabilities.
   Encryption uses AES-256-CBC for every recipient and the sender (so Sent Items
-  stays readable). A recipient on this server uses the certificate they
+  stays readable). An encrypted message lists the certificates it can be
+  opened with, so hidden (Bcc) recipients aren't in the one the others get:
+  each of them gets a copy of their own (RFC 9787, 9.4.1), all copies of a
+  message together at most 500 MB. The rules for outgoing mail and the virus
+  scanner see the message before it is encrypted. A recipient on this server
+  uses the certificate they
   imported. For others one from correctly signed mail of theirs is used: the
   newest from a trusted issuer, otherwise the first one seen that is still
   valid (to take a newer one, remove the old one in Settings). If a recipient

@@ -1731,6 +1731,71 @@ async fn smime_sign_encrypt_and_read() {
     let _ = std::fs::remove_dir_all(dir);
 }
 
+/// An encrypted message lists who can open it: nobody may see from it who
+/// else got it hidden.
+#[tokio::test]
+async fn hidden_recipients_of_encrypted_mail() {
+    use crate::mime;
+    use crate::smime::{SenderCert, testdata};
+    use base64::Engine;
+    let dir = std::env::temp_dir().join(format!("ondura-smime-bcc-{}", uuid::Uuid::new_v4().simple()));
+    let (app, user) = crate::app::App::test_in(dir.clone());
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let b64 = |d: Vec<u8>| base64::engine::general_purpose::STANDARD.encode(d);
+    super::smime_api::import(&app, &user, &body(serde_json::json!({ "data": b64(testdata::p12_aes()), "password": "geheim" }))).unwrap();
+    for (who, issuer) in [("anna@example.com", "Anna CA"), ("bert@other.org", "Bert CA"), ("clara@other.org", "Clara CA")] {
+        let cert = testdata::draft(who, issuer).mail(&[who]).sign();
+        app.store.remember_smime_cert(user.id, &SenderCert { cert, email: who.into(), trusted: true, revoked: false }).unwrap();
+    }
+    // Whose certificates a message was encrypted for.
+    let readers = |raw: &[u8]| -> Vec<&str> {
+        let text: String = String::from_utf8_lossy(&raw[mime::find_header_end(raw)..]).split_whitespace().collect();
+        let p7 = base64::engine::general_purpose::STANDARD.decode(text).unwrap();
+        ["Anna CA", "Bert CA", "Clara CA"].into_iter().filter(|n| p7.windows(n.len()).any(|w| w == n.as_bytes())).collect()
+    };
+    let inbox = app.store.folder_by_role(anna.id, "inbox").unwrap().unwrap().id;
+    let newest = |folder: i64| app.store.items(folder, 0, 10).unwrap().into_iter().max_by_key(|i| i.id).and_then(|i| app.store.mime(i.id).unwrap()).unwrap();
+    let queued = |from: usize| -> Vec<(String, Vec<&str>)> {
+        let sent: Vec<_> = app.store.queue().unwrap().into_iter().skip(from).collect();
+        for q in &sent {
+            let text = String::from_utf8_lossy(&q.mime).to_ascii_lowercase();
+            assert!(!text.contains("bcc") && !text.contains("bert") && !text.contains("clara"), "{text}");
+        }
+        sent.iter().map(|q| (q.recipients.join(","), readers(&q.mime))).collect()
+    };
+    let send = |v: serde_json::Value| {
+        let (app, user) = (app.clone(), user.clone());
+        async move { mail_api::send(&app, &user, &body(v)).await }
+    };
+    // Anna is named: she gets no second copy.
+    send(serde_json::json!({ "to": "anna@example.com", "bcc": "Bert <bert@other.org>, clara@other.org, Anna@example.com, BERT@other.org", "subject": "x", "text": "y", "sign": true, "encrypt": true })).await.unwrap();
+    assert_eq!(readers(&newest(inbox)), ["Anna CA"]);
+    assert_eq!(app.store.items(inbox, 0, 10).unwrap().len(), 1);
+    assert_eq!(queued(0), [("bert@other.org".to_string(), vec!["Anna CA", "Bert CA"]), ("clara@other.org".to_string(), vec!["Anna CA", "Clara CA"])]);
+    // The sender still sees who got it.
+    let sent = app.store.folder_by_role(user.id, "sentitems").unwrap().unwrap().id;
+    assert_eq!(app.store.items(sent, 0, 10).unwrap().len(), 1);
+    assert!(mime::recipients(&newest(sent)).contains(&"clara@other.org".to_string()) && readers(&newest(sent)) == ["Anna CA"]);
+
+    // Only hidden recipients: still one message each.
+    send(serde_json::json!({ "bcc": "bert@other.org, clara@other.org", "subject": "x", "text": "y", "encrypt": true })).await.unwrap();
+    let mut two = queued(2);
+    two.sort();
+    assert_eq!(two, [("bert@other.org".to_string(), vec!["Bert CA"]), ("clara@other.org".to_string(), vec!["Clara CA"])]);
+
+    // Somebody the message may not go to: nobody gets it.
+    let label = app.store.save_label(&crate::labels::Label { name: "Intern".into(), internal_only: true, ..Default::default() }).unwrap();
+    assert!(send(serde_json::json!({ "to": "anna@example.com", "bcc": "clara@other.org", "subject": "x", "text": "y", "encrypt": true, "label": label })).await.is_err());
+    // The rules see the text before it is encrypted.
+    let words = crate::transport::Conditions { to_outside: true, body_words: vec!["geheim".into()], ..Default::default() };
+    let refuse = crate::transport::Actions { reject: "Das bleibt hier.".into(), ..Default::default() };
+    app.store.save_transport_rule(None, "Geheim", true, false, &words, &refuse).unwrap();
+    let refused = send(serde_json::json!({ "to": "anna@example.com", "bcc": "clara@other.org", "subject": "x", "text": "streng geheim", "encrypt": true })).await.unwrap_err();
+    assert!(refused.1.contains("bleibt hier"), "{}", refused.1);
+    assert_eq!((app.store.items(inbox, 0, 10).unwrap().len(), app.store.queue().unwrap().len()), (1, 4));
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[test]
 fn plan_templates_and_start_dates() {
     let (app, user) = App::test();

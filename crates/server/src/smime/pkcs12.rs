@@ -15,7 +15,20 @@ pub struct Contents {
     pub certs: Vec<Vec<u8>>,
 }
 
+/// Rounds of the key derivation all parts of a file may ask for together.
+/// Usual are a few thousand up to about a million; a file with many parts
+/// that each ask for the most would keep a core busy for hours.
+const MAX_ROUNDS: u64 = 20_000_000;
+
+/// The rounds a part asks for, taken from what is `left`.
+fn rounds(n: u64, left: &mut u64) -> Result<u32> {
+    let n = n.max(1);
+    *left = left.checked_sub(n).ok_or_else(|| anyhow!("The file is encrypted in a way that isn't supported."))?;
+    Ok(u32::try_from(n)?)
+}
+
 pub fn parse(data: &[u8], password: &str) -> Result<Contents> {
+    let mut left = MAX_ROUNDS;
     let pfx = asn1::parse(data).map_err(|_| anyhow!("This is not a PKCS#12 file."))?;
     let auth_safe = pfx.child(1)?;
     if auth_safe.child(0)?.oid()? != oids::DATA {
@@ -23,7 +36,7 @@ pub fn parse(data: &[u8], password: &str) -> Result<Contents> {
     }
     let safe_bytes = auth_safe.child(1)?.child(0)?.bytes();
     if let Ok(mac) = pfx.child(2) {
-        check_mac(mac, &safe_bytes, password)?;
+        check_mac(mac, &safe_bytes, password, &mut left)?;
     }
     let safe = asn1::parse(&safe_bytes)?;
     let mut out = Contents { keys: Vec::new(), certs: Vec::new() };
@@ -36,7 +49,7 @@ pub fn parse(data: &[u8], password: &str) -> Result<Contents> {
                 let eci = ed.child(1)?;
                 let alg = eci.child(1)?;
                 let enc = eci.find_context(0).ok_or_else(|| anyhow!("empty encrypted data"))?.bytes();
-                decrypt(alg, &enc, password)?
+                decrypt(alg, &enc, password, &mut left)?
             }
             _ => continue,
         };
@@ -45,7 +58,7 @@ pub fn parse(data: &[u8], password: &str) -> Result<Contents> {
             let value = bag.child(1)?.child(0)?;
             match bag.child(0)?.oid()?.as_str() {
                 oids::KEY_BAG => out.keys.push(value.raw.to_vec()),
-                oids::SHROUDED_KEY_BAG => out.keys.push(decrypt(value.child(0)?, &value.child(1)?.bytes(), password)?),
+                oids::SHROUDED_KEY_BAG => out.keys.push(decrypt(value.child(0)?, &value.child(1)?.bytes(), password, &mut left)?),
                 oids::CERT_BAG if value.child(0)?.oid()? == oids::X509_CERT => out.certs.push(value.child(1)?.child(0)?.bytes()),
                 _ => {}
             }
@@ -57,7 +70,7 @@ pub fn parse(data: &[u8], password: &str) -> Result<Contents> {
     Ok(out)
 }
 
-fn check_mac(mac: &Node, data: &[u8], password: &str) -> Result<()> {
+fn check_mac(mac: &Node, data: &[u8], password: &str, left: &mut u64) -> Result<()> {
     let di = mac.child(0)?;
     let hash = di.child(0)?.child(0)?.oid()?;
     let want = di.child(1)?.bytes();
@@ -69,7 +82,7 @@ fn check_mac(mac: &Node, data: &[u8], password: &str) -> Result<()> {
         oids::SHA512 => (ring::hmac::HMAC_SHA512, 64),
         _ => bail!("The file uses an integrity check that isn't supported."),
     };
-    let key = kdf(&hash, &salt, iter, password, 3, len)?;
+    let key = kdf(&hash, &salt, rounds(iter, left)?, password, 3, len)?;
     let tag = ring::hmac::sign(&ring::hmac::Key::new(alg, &key), data);
     if !super::ct_eq(tag.as_ref(), &want) {
         bail!("The password is wrong.");
@@ -77,7 +90,7 @@ fn check_mac(mac: &Node, data: &[u8], password: &str) -> Result<()> {
     Ok(())
 }
 
-fn decrypt(alg: &Node, data: &[u8], password: &str) -> Result<Vec<u8>> {
+fn decrypt(alg: &Node, data: &[u8], password: &str, left: &mut u64) -> Result<Vec<u8>> {
     match alg.child(0)?.oid()?.as_str() {
         oids::PBES2 => {
             let params = alg.child(1)?;
@@ -87,7 +100,7 @@ fn decrypt(alg: &Node, data: &[u8], password: &str) -> Result<Vec<u8>> {
             }
             let kp = kdf_alg.child(1)?;
             let salt = kp.child(0)?.bytes();
-            let iter = kp.child(1)?.small_int()? as u32;
+            let iter = rounds(kp.child(1)?.small_int()?, left)?;
             let prf = kp.children.iter().find(|c| c.tag == asn1::SEQUENCE).and_then(|p| p.child(0).ok()?.oid().ok()).unwrap_or_else(|| oids::HMAC_SHA1.to_string());
             let enc = params.child(1)?;
             let iv = enc.child(1)?.bytes();
@@ -105,7 +118,7 @@ fn decrypt(alg: &Node, data: &[u8], password: &str) -> Result<Vec<u8>> {
                 _ => bail!("unsupported key derivation"),
             };
             let mut key = vec![0u8; key_len];
-            let iter = std::num::NonZeroU32::new(iter.clamp(1, 10_000_000)).ok_or_else(|| anyhow!("bad iteration count"))?;
+            let iter = std::num::NonZeroU32::new(iter).ok_or_else(|| anyhow!("bad iteration count"))?;
             ring::pbkdf2::derive(prf, iter, &salt, password.as_bytes(), &mut key);
             let cipher = if aes { Cipher::Aes(Aes::new(&key)?) } else { Cipher::TripleDes(Box::new(TripleDes::new(&key)?)) };
             cipher.cbc_decrypt(&iv, data).map_err(|_| anyhow!("The password is wrong."))
@@ -113,7 +126,7 @@ fn decrypt(alg: &Node, data: &[u8], password: &str) -> Result<Vec<u8>> {
         oids::PBE_SHA1_3DES => {
             let params = alg.child(1)?;
             let salt = params.child(0)?.bytes();
-            let iter = params.child(1)?.small_int()?;
+            let iter = rounds(params.child(1)?.small_int()?, left)?;
             let key = kdf(oids::SHA1, &salt, iter, password, 1, 24)?;
             let iv = kdf(oids::SHA1, &salt, iter, password, 2, 8)?;
             Cipher::TripleDes(Box::new(TripleDes::new(&key)?)).cbc_decrypt(&iv, data).map_err(|_| anyhow!("The password is wrong."))
@@ -126,7 +139,7 @@ fn decrypt(alg: &Node, data: &[u8], password: &str) -> Result<Vec<u8>> {
 }
 
 /// The PKCS#12 key derivation (RFC 7292 appendix B) with SHA-1 or SHA-256.
-fn kdf(hash: &str, salt: &[u8], iter: u64, password: &str, id: u8, n: usize) -> Result<Vec<u8>> {
+fn kdf(hash: &str, salt: &[u8], iter: u32, password: &str, id: u8, n: usize) -> Result<Vec<u8>> {
     let alg = match hash {
         oids::SHA1 => &ring::digest::SHA1_FOR_LEGACY_USE_ONLY,
         oids::SHA256 => &ring::digest::SHA256,
@@ -148,7 +161,6 @@ fn kdf(hash: &str, salt: &[u8], iter: u64, password: &str, id: u8, n: usize) -> 
     i_buf.extend(fill(&pw));
     let d = vec![id; v];
     let mut out = Vec::new();
-    let iter = iter.clamp(1, 10_000_000);
     while out.len() < n {
         let mut ctx = ring::digest::Context::new(alg);
         ctx.update(&d);
@@ -192,5 +204,29 @@ mod tests {
             let err = parse(&data, "falsch").err().unwrap().to_string();
             assert!(err.contains("password"), "{err}");
         }
+    }
+
+    /// Every part states its own rounds; together they have a limit.
+    #[test]
+    fn a_whole_file_shares_the_rounds() {
+        let part = |rounds: u64| {
+            let kdf = asn1::seq(&[asn1::oid(oids::PBKDF2), asn1::seq(&[asn1::octets(b"salz"), asn1::small_uint(rounds)])]);
+            let cipher = asn1::seq(&[asn1::oid(oids::AES256_CBC), asn1::octets(&[0; 16])]);
+            let alg = asn1::seq(&[asn1::oid(oids::PBES2), asn1::seq(&[kdf, cipher])]);
+            let value = asn1::explicit(0, &asn1::seq(&[alg, asn1::octets(&[0; 16])]));
+            asn1::seq(&[asn1::oid(oids::SHROUDED_KEY_BAG), value])
+        };
+        let file = |parts: &[Vec<u8>]| {
+            let data = |d: &[u8]| asn1::seq(&[asn1::oid(oids::DATA), asn1::explicit(0, &asn1::octets(d))]);
+            asn1::seq(&[asn1::small_uint(3), data(&asn1::seq(&[data(&asn1::seq(parts))]))])
+        };
+        let error = |f: &[u8]| parse(f, "x").err().unwrap().to_string();
+        assert!(error(&file(&[part(1000)])).contains("password"), "only the content is wrong");
+        for rounds in [MAX_ROUNDS + 1, u64::from(u32::MAX) + 1, 1 << 62] {
+            assert!(error(&file(&[part(rounds)])).contains("isn't supported"));
+        }
+        let mut left = 100;
+        assert_eq!((rounds(60, &mut left).unwrap(), rounds(0, &mut left).unwrap(), left), (60, 1, 39));
+        assert!(rounds(40, &mut left).is_err());
     }
 }
