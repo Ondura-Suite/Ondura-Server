@@ -68,6 +68,7 @@ pub mod ical;
 pub mod imap;
 pub mod images;
 pub mod mime;
+pub mod mimeparts;
 pub mod plans;
 pub mod qr;
 pub mod calendar_mirror;

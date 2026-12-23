@@ -8,7 +8,7 @@ use crate::app::Shared;
 use crate::calendar;
 use crate::mime::{self, Outgoing};
 use crate::model::Person;
-use crate::store::{NewMail, now};
+use crate::store::{NewMail, User, UserSettings, now};
 
 #[derive(Debug, Clone, Default)]
 pub struct Options {
@@ -27,10 +27,13 @@ pub fn deliver<'a>(app: &'a Shared, user_id: i64, raw: &'a [u8], opts: Options) 
     Box::pin(deliver_inner(app, user_id, raw, opts))
 }
 
+/// Senders an automatic reply went to that are remembered.
+const MAX_ANSWERED: usize = 5_000;
+
 async fn deliver_inner(app: &Shared, user_id: i64, raw: &[u8], opts: Options) -> Result<()> {
     let user = app.store.user(user_id)?.ok_or_else(|| anyhow!("mailbox {user_id} not found"))?;
-    let mut settings = app.store.settings(user_id)?;
-    let meta = mime::parse_meta(raw);
+    let settings = app.store.settings(user_id)?;
+    let meta = crate::blocking(|| mime::parse_meta(raw));
 
     // Forwarding.
     if let Some(target) = settings.forward_to.clone().filter(|t| t.contains('@')) {
@@ -38,6 +41,7 @@ async fn deliver_inner(app: &Shared, user_id: i64, raw: &[u8], opts: Options) ->
         if !String::from_utf8_lossy(&raw[..mime::find_header_end(raw)]).contains(&loop_marker) {
             let fwd = mime::prepend_headers(raw, &[("X-Ondura-Forwarded".into(), user.email.clone())]);
             let domain = target.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
+            let mut forwarded = true;
             if app.store.is_local_domain(domain) {
                 if let Some((uid, _)) = app.store.resolve_address(&target)?
                     && uid != user_id
@@ -49,12 +53,17 @@ async fn deliver_inner(app: &Shared, user_id: i64, raw: &[u8], opts: Options) ->
                             warn!("forwarding failed: {e:#}");
                         }
                     });
+                } else {
+                    // No mailbox (any more): without its copy here the
+                    // message would be lost.
+                    warn!(user = %user.email, "forwarding: no mailbox {target}");
+                    forwarded = false;
                 }
             } else {
                 app.store.enqueue(&user.email, std::slice::from_ref(&target), &fwd)?;
                 app.queue_wake.notify_one();
             }
-            if !settings.keep_forwarded_copy {
+            if forwarded && !settings.keep_forwarded_copy {
                 return Ok(());
             }
         }
@@ -70,7 +79,13 @@ async fn deliver_inner(app: &Shared, user_id: i64, raw: &[u8], opts: Options) ->
     {
         warn!(user = %user.email, "meeting message not processed: {e:#}");
     }
+    crate::blocking(|| file(app, user, settings, raw, &opts, &meta))
+}
 
+/// Puts a message into the mailbox and does what follows from it: receipts,
+/// inbox rules, the focused inbox, the automatic reply.
+fn file(app: &Shared, user: User, mut settings: UserSettings, raw: &[u8], opts: &Options, meta: &mime::MailMeta) -> Result<()> {
+    let user_id = user.id;
     let folder = app.store.ensure_folder(user_id, if opts.junk { "junkemail" } else { "inbox" })?;
     let item_id = app.store.insert_mail(NewMail { user_id, folder_id: folder.id, mime: raw, flags: if opts.sender_verified { crate::model::flags::SENDER_VERIFIED } else { 0 }, received: now(), writer: "smtp" })?;
     debug!(user = %user.email, folder = %folder.name, "delivered");
@@ -115,16 +130,24 @@ async fn deliver_inner(app: &Shared, user_id: i64, raw: &[u8], opts: Options) ->
         if allowed && !recently && !text.trim().is_empty() {
             settings.oof_sent.insert(sender.clone(), now());
             settings.oof_sent.retain(|_, t| now() - *t < 14 * 86_400);
+            // The settings are read all the time, and anyone can write from
+            // thousands of addresses: the oldest answers are forgotten.
+            if settings.oof_sent.len() > MAX_ANSWERED {
+                let mut times: Vec<i64> = settings.oof_sent.values().copied().collect();
+                times.sort_unstable();
+                let since = times[times.len() - MAX_ANSWERED / 2];
+                settings.oof_sent.retain(|a, t| *t > since || *a == sender);
+            }
             app.store.set_settings(user_id, &settings)?;
             let is_html = text.contains('<') && text.contains('>');
             let out = Outgoing {
                 from: user.person(),
                 to: vec![Person::new("", sender.clone())],
-                subject: format!("Automatic reply: {}", meta.subject),
+                subject: format!("Automatic reply: {}", meta.subject.chars().take(300).collect::<String>()),
                 text: if is_html { mime::html_to_text(&text) } else { text.clone() },
                 html: Some(if is_html { text } else { mime::text_to_html(&text) }),
                 headers: vec![("Auto-Submitted".into(), "auto-replied".into()), ("X-Auto-Response-Suppress".into(), "All".into())],
-                in_reply_to: meta.message_id.clone(),
+                in_reply_to: meta.message_id.clone().filter(|id| id.len() <= 900),
                 ..Default::default()
             };
             let app2 = app.clone();
@@ -167,17 +190,16 @@ fn should_auto_reply(raw: &[u8], envelope_from: &str) -> bool {
 }
 
 pub(crate) fn is_known_contact(app: &Shared, user_id: i64, address: &str) -> bool {
-    let folders: Vec<i64> = app.store.folders(user_id).unwrap_or_default().into_iter().filter(|f| f.class == crate::model::FolderClass::Contacts).map(|f| f.id).collect();
-    if folders.is_empty() {
-        return false;
-    }
-    app.store.search(user_id, &folders, address, 1).map(|r| !r.is_empty()).unwrap_or(false)
+    app.store.is_contact(user_id, address).unwrap_or_else(|e| {
+        warn!("contacts: {e:#}");
+        false
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::{OofSettings, UserSettings};
+    use crate::store::OofSettings;
 
     #[tokio::test]
     async fn delivers_and_replies() {
@@ -201,6 +223,22 @@ mod tests {
         assert_eq!(app.store.queue().unwrap().len(), 1);
         assert!(!should_auto_reply(b"Precedence: bulk\r\n\r\n", "a@b.de"));
         assert!(!should_auto_reply(b"\r\n", ""));
+    }
+
+    #[tokio::test]
+    async fn forwarding_loses_nothing() {
+        let (app, user) = crate::app::App::test();
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let count = |id| app.store.items(app.store.folder_by_role(id, "inbox").unwrap().unwrap().id, 0, 10).unwrap().len();
+        let raw = b"From: max@other.org\r\nTo: niklas@example.com\r\nSubject: Hi\r\n\r\nx";
+        // To a mailbox here, to one there isn't any more, to oneself.
+        for (to, kept) in [("anna@example.com", 0), ("gone@example.com", 1), ("niklas@example.com", 2)] {
+            app.store.set_settings(user.id, &UserSettings { forward_to: Some(to.into()), keep_forwarded_copy: false, ..Default::default() }).unwrap();
+            deliver(&app, user.id, raw, Options { envelope_from: "max@other.org".into(), ..Default::default() }).await.unwrap();
+            assert_eq!(count(user.id), kept, "{to}");
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        assert_eq!(count(anna.id), 1);
     }
 
     #[tokio::test]

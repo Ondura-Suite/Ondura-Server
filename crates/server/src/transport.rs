@@ -6,6 +6,8 @@
 //! (`incoming`) — until one says "stop". Mail delivered between the server's
 //! own mailboxes counts as outgoing for the sender.
 
+use std::cell::OnceCell;
+
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
 
@@ -251,7 +253,6 @@ pub fn add_disclaimer(raw: &[u8], text: &str) -> Vec<u8> {
     v
 }
 
-/// Whether the message has a non-inline attachment.
 /// The values of a header (unfolded), as written.
 fn header_values(raw: &[u8], name: &str) -> Vec<String> {
     let end = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap_or(raw.len());
@@ -279,6 +280,34 @@ fn header_values(raw: &[u8], name: &str) -> Vec<String> {
     out
 }
 
+/// What the rules search through, made when the first of them asks for it.
+struct Searched<'a> {
+    raw: &'a [u8],
+    subject: &'a str,
+    body: OnceCell<(String, String)>,
+    with_files: OnceCell<(String, String)>,
+}
+
+impl Searched<'_> {
+    /// Subject and text, on request also that of the attachments: as written
+    /// and in small letters.
+    fn text(&self, files: bool) -> &(String, String) {
+        let both = |t: String| {
+            let small = t.to_lowercase();
+            (t, small)
+        };
+        if files {
+            return self.with_files.get_or_init(|| both(format!("{}\n{}", self.text(false).0, crate::dlp::attachments_text(self.raw))));
+        }
+        self.body.get_or_init(|| {
+            let (plain, html) = mime::bodies(self.raw);
+            let body = plain.or_else(|| html.map(|h| mime::html_to_text(&h))).unwrap_or_default();
+            both(format!("{}\n{}", self.subject, body))
+        })
+    }
+}
+
+/// Whether the message has a non-inline attachment.
 fn has_attachment(raw: &[u8]) -> bool {
     mime::attachments(raw).iter().any(|a| !a.inline)
 }
@@ -364,18 +393,7 @@ impl Store {
         let subject_lc = meta.subject.to_lowercase();
         let outside = |a: &str| !self.is_local_domain(a.rsplit_once('@').map(|(_, d)| d).unwrap_or_default());
         let mut attachment: Option<bool> = None;
-        // Subject and body text (and the attachments' text), made once when
-        // a rule needs it.
-        let mut text: Option<String> = None;
-        let mut with_files: Option<String> = None;
-        let mut body_text = || -> String {
-            text.get_or_insert_with(|| {
-                let (plain, html) = mime::bodies(raw);
-                let body = plain.or_else(|| html.map(|h| mime::html_to_text(&h))).unwrap_or_default();
-                format!("{}\n{}", meta.subject, body)
-            })
-            .clone()
-        };
+        let searched = Searched { raw, subject: &meta.subject, body: OnceCell::new(), with_files: OnceCell::new() };
         let mut subject = meta.subject.clone();
         // One notice per message, whatever the message says about itself.
         let mut noticed = false;
@@ -405,20 +423,10 @@ impl Store {
             if !c.header_name.is_empty() && !header_values(raw, &c.header_name).iter().any(|v| v.to_lowercase().contains(c.header_contains.as_str())) {
                 continue;
             }
-            let mut searched = |files: bool| -> String {
-                let base = body_text();
-                if !files {
-                    return base;
-                }
-                with_files.get_or_insert_with(|| format!("{base}\n{}", crate::dlp::attachments_text(raw))).clone()
-            };
-            if !c.body_words.is_empty() {
-                let t = searched(c.in_attachments).to_lowercase();
-                if !c.body_words.iter().any(|w| t.contains(w.as_str())) {
-                    continue;
-                }
+            if !c.body_words.is_empty() && !c.body_words.iter().any(|w| searched.text(c.in_attachments).1.contains(w.as_str())) {
+                continue;
             }
-            if !c.sensitive.is_empty() && crate::dlp::count(&searched(c.in_attachments), &c.sensitive) < c.sensitive_min.max(1) as usize {
+            if !c.sensitive.is_empty() && crate::dlp::count(&searched.text(c.in_attachments).0, &c.sensitive) < c.sensitive_min.max(1) as usize {
                 continue;
             }
             if (!c.except_senders.is_empty() && matches_entry(sender, &c.except_senders))

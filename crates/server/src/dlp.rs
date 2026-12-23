@@ -161,6 +161,9 @@ const MAX_ATTACHMENT: usize = 25 * 1024 * 1024;
 const MAX_TEXT: usize = 8 * 1024 * 1024;
 /// Bytes that the archives of a message, or one file, are unpacked to.
 const MAX_UNPACKED: usize = 256 * 1024 * 1024;
+/// Messages attached to attached messages are read this deep.
+const MAX_MESSAGES: usize = 3;
+
 /// After this no further file of a message is looked into.
 const MAX_TIME: Duration = Duration::from_secs(60);
 
@@ -356,21 +359,36 @@ fn zip_text(data: &[u8], depth: usize, effort: &Effort) -> Option<String> {
 
 /// The text of all readable attachments of a message.
 pub fn attachments_text(raw: &[u8]) -> String {
-    let effort = Effort::new();
     let mut out = String::new();
-    let mut left = 50;
+    files_text(raw, 0, &Effort::new(), &mut 50, &mut out);
+    out
+}
+
+/// The same for a message `depth` messages deep: one that is attached counts
+/// with its text and its own attachments, or whatever a rule keeps in would
+/// only have to be forwarded as a file first.
+fn files_text(raw: &[u8], depth: usize, effort: &Effort, left: &mut usize, out: &mut String) {
     crate::mime::each_attachment(raw, |info, data| {
         if info.inline {
             return true;
         }
-        if let Some(t) = text_within(&info.name, &info.content_type, data, &effort) {
+        let ct = info.content_type.to_ascii_lowercase();
+        if matches!(ct.as_str(), "message/rfc822" | "message/global") || info.name.to_ascii_lowercase().ends_with(".eml") {
+            if depth < MAX_MESSAGES && data.len() <= MAX_ATTACHMENT {
+                let (text, html) = crate::mime::bodies(data);
+                out.push_str(&crate::mime::parse_meta(data).subject);
+                out.push('\n');
+                out.push_str(&text.or_else(|| html.map(|h| crate::mime::html_to_text(&h))).unwrap_or_default());
+                out.push('\n');
+                files_text(data, depth + 1, effort, left, out);
+            }
+        } else if let Some(t) = text_within(&info.name, &info.content_type, data, effort) {
             out.push_str(&t);
             out.push('\n');
         }
-        left -= 1;
-        left > 0 && out.len() <= MAX_TEXT
+        *left = left.saturating_sub(1);
+        *left > 0 && out.len() <= MAX_TEXT
     });
-    out
 }
 
 #[cfg(test)]
@@ -397,6 +415,29 @@ mod tests {
         assert!(cards("4111 1111-1111 1111").is_empty());
         assert!(cards("ID4111111111111111").is_empty());
         assert_eq!(count("4111111111111111 DE89370400440532013000", &["iban".into(), "card".into()]), 2);
+    }
+
+    #[test]
+    fn reads_attached_messages() {
+        use base64::Engine;
+        let b64 = |t: &str| base64::engine::general_purpose::STANDARD.encode(t);
+        let file = format!("Content-Type: text/csv; name=k.csv\r\nContent-Disposition: attachment; filename=k.csv\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n", b64("Karte;4111 1111 1111 1111"));
+        let inner = format!("Subject: Zahlen\r\nContent-Type: multipart/mixed; boundary=i\r\n\r\n--i\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--i\r\n{file}--i--\r\n", b64("IBAN DE89 3704 0044 0532 0130 00"));
+        let attached = |inner: &str| format!("Subject: Fwd\r\nContent-Type: multipart/mixed; boundary=o{0}\r\n\r\n--o{0}\r\n\r\nsee below\r\n--o{0}\r\nContent-Type: message/rfc822\r\n\r\n{inner}\r\n--o{0}--\r\n", inner.len());
+        let once = attached(&inner);
+        let t = attachments_text(once.as_bytes());
+        assert!(t.contains("Zahlen") && cards(&t).len() == 1 && ibans(&t).len() == 1, "{t}");
+        // Sent as a file, and in a message in a message.
+        let as_file = format!("Content-Type: multipart/mixed; boundary=f\r\n\r\n--f\r\nContent-Type: application/octet-stream; name=Mail.EML\r\nContent-Transfer-Encoding: base64\r\n\r\n{}\r\n--f--\r\n", b64(&inner));
+        for raw in [as_file, attached(&once), attached(&attached(&once))] {
+            assert_eq!(cards(&attachments_text(raw.as_bytes())).len(), 1, "{raw}");
+        }
+        // It ends somewhere.
+        let mut deep = inner;
+        for _ in 0..12 {
+            deep = attached(&deep);
+        }
+        assert!(cards(&attachments_text(deep.as_bytes())).is_empty());
     }
 
     #[test]

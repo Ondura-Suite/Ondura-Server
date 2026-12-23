@@ -3514,11 +3514,38 @@ impl Store {
     }
 
 
+    /// Whether one of the mailbox's contacts has this very address. Mail
+    /// from contacts isn't junk, so a piece of an address ("From: <de>") or
+    /// a word from a contact's notes must not do.
+    pub fn is_contact(&self, user_id: i64, address: &str) -> Result<bool> {
+        let address = address.trim();
+        if address.len() > 320 || !address.split_once('@').is_some_and(|(l, d)| !l.is_empty() && !d.is_empty()) {
+            return Ok(false);
+        }
+        let folders: Vec<i64> = self.folders(user_id)?.into_iter().filter(|f| f.class == model::FolderClass::Contacts).map(|f| f.id).collect();
+        let found = self.db_read().query_all(
+            "SELECT folder_id, data FROM items WHERE user_id = ?1 AND kind = 'contact' AND data LIKE ?2 ESCAPE '\\'",
+            params![user_id, format!("%{}%", crate::db::like_literal(address))],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, Option<String>>(1)?)),
+        )?;
+        // Programs also keep them as `"Max" <max@example.com>`.
+        let bare = |e: &str| match (e.rfind('<'), e.rfind('>')) {
+            (Some(a), Some(b)) if a < b => e[a + 1..b].trim().to_lowercase(),
+            _ => e.trim().to_lowercase(),
+        };
+        let address = address.to_lowercase();
+        Ok(found
+            .into_iter()
+            .filter(|(folder, _)| folders.contains(folder))
+            .filter_map(|(_, data)| serde_json::from_str::<model::Contact>(&data?).ok())
+            .any(|c| c.emails.iter().any(|e| bare(e) == address)))
+    }
+
     /// Simple full-text search over subject, sender, recipients, preview, the
     /// full body text and attachment names, and (for PIM items) the JSON data.
-    /// All words must match.
+    /// All words must match (the first 30 are looked for).
     pub fn search(&self, user_id: i64, folder_ids: &[i64], query: &str, limit: i64) -> Result<Vec<Item>> {
-        let words: Vec<String> = query.split_whitespace().map(|w| format!("%{}%", w.replace(['%', '_'], ""))).filter(|w| w.len() > 2).collect();
+        let words: Vec<String> = query.split_whitespace().map(|w| format!("%{}%", w.replace(['%', '_'], ""))).filter(|w| w.len() > 2).take(30).collect();
         let db = self.db_read();
         let mut sql = format!("SELECT {} FROM items i WHERE i.user_id = ?1", list_columns());
         if !folder_ids.is_empty() {

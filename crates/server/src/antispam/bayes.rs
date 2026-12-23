@@ -35,44 +35,26 @@ pub enum Kind {
 pub fn tokens(raw: &[u8]) -> Vec<i64> {
     let meta = crate::mime::parse_meta(raw);
     let (text, html) = crate::mime::bodies(raw);
-    let body = match (text, html) {
-        (Some(t), _) if !t.trim().is_empty() => t,
-        (_, Some(h)) => crate::mime::html_to_text(&h),
-        (t, None) => t.unwrap_or_default(),
+    let body = match (&text, &html) {
+        (Some(t), _) if !t.trim().is_empty() => t.clone(),
+        (_, Some(h)) => crate::mime::html_to_text(h),
+        (t, None) => t.clone().unwrap_or_default(),
     };
-    let mut out: Vec<String> = Vec::new();
-    for w in words(&meta.subject) {
-        out.push(format!("s:{w}"));
-    }
-    if let Some(from) = &meta.from {
-        if let Some((_, domain)) = from.email.rsplit_once('@') {
-            out.push(format!("fd:{}", domain.to_ascii_lowercase()));
-        }
-        out.push(format!("fa:{}", from.email.to_ascii_lowercase()));
-    }
-    for p in &meta.reply_to {
-        if let Some((_, domain)) = p.email.rsplit_once('@') {
-            out.push(format!("rd:{}", domain.to_ascii_lowercase()));
-        }
-    }
+    let html = html.unwrap_or_default();
+    let from = meta.from.iter().flat_map(|from| {
+        let domain = from.email.rsplit_once('@').map(|(_, domain)| format!("fd:{}", domain.to_ascii_lowercase()));
+        domain.into_iter().chain([format!("fa:{}", from.email.to_ascii_lowercase())])
+    });
+    let answers = meta.reply_to.iter().filter_map(|p| p.email.rsplit_once('@')).map(|(_, domain)| format!("rd:{}", domain.to_ascii_lowercase()));
     // Domains of links, also from the HTML part.
-    let (_, html) = crate::mime::bodies(raw);
-    for src in [body.as_str(), html.as_deref().unwrap_or("")] {
-        for part in src.split("://").skip(1) {
-            let host: String = part.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-').collect();
-            if host.contains('.') {
-                out.push(format!("u:{}", host.to_ascii_lowercase()));
-            }
-        }
-    }
-    for w in words(&body) {
-        out.push(w);
-    }
-    if meta.has_attachments {
-        out.push("attachment".into());
-    }
+    let links = [body.as_str(), html.as_str()].into_iter().flat_map(|src| src.split("://").skip(1)).filter_map(|part| {
+        let host: String = part.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '-').collect();
+        host.contains('.').then(|| format!("u:{}", host.to_ascii_lowercase()))
+    });
+    // One after the other, as far as they count: a text can have millions.
+    let all = words(&meta.subject).map(|w| format!("s:{w}")).chain(from).chain(answers).chain(links).chain(words(&body)).chain(meta.has_attachments.then(|| "attachment".into()));
     let mut seen = HashSet::new();
-    out.into_iter().map(|t| hash(&t)).filter(|h| seen.insert(*h)).take(MAX_TOKENS).collect()
+    all.map(|t| hash(&t)).filter(|h| seen.insert(*h)).take(MAX_TOKENS).collect()
 }
 
 fn words(text: &str) -> impl Iterator<Item = String> + '_ {

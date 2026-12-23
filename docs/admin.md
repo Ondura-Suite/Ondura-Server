@@ -1074,7 +1074,10 @@ direction, result, envelope sender (`<>` for bounces), recipient, subject,
 reason and the address of the connecting server. The reason is the SMTP reply
 and, where a check decided, the details behind it — for a spam rejection the
 score and the tests that hit (`550 5.7.1 Message rejected as spam (spam score
-16.2: DATE_MISSING, …)`), for a transport rule its name. The log can be
+16.2: DATE_MISSING, …)`), for a transport rule its name. `554 5.6.0` stands
+for a message with more than 10,000 parts, more than 5,000 lines of header or
+over 1 MB of it, `554 5.4.6` for one that has passed a hundred servers, usually
+because two mailboxes or rules forward to each other. The log can be
 filtered by result and direction and searched by sender, recipient, subject,
 reason or address; *Load older* pages back. Lines are kept for 365 days by
 default; *Settings → Mail traffic* changes that (0 keeps them forever, at most
@@ -1107,7 +1110,7 @@ or a rule is in the [quarantine](#quarantine) instead.
 | Text | the subject or the message text contains one of the words (case-insensitive) |
 | Sensitive data | the subject and text hold at least the given number of IBANs and/or credit card numbers |
 
-IBANs are recognized by their country's length and the mod-97 check digits, card numbers by a known issuer prefix (Visa, Mastercard, American Express, Discover, Diners, JCB, Maestro, UnionPay), a fitting length and the Luhn check; both may be written with single spaces (cards also with hyphens) between groups. With *Also look in attachments*, text words and sensitive data are also searched in attachments: plain text (txt, csv, md, html and the like), PDF (with `pdftotext` from poppler-utils, at most 20 seconds), Word, Excel and PowerPoint (docx, xlsx, pptx), OpenDocument (odt, ods, odp) and RTF — all pages, sheets and slides — and inside ZIP archives (the names of the files in it and the text of those files, also of a ZIP inside, at most 200 files); files over 25 MB, pictures, other archives and encrypted ZIP entries are skipped. A rule such as "sent, to outside, contains a credit card number → reject" keeps card data from leaving by mail.
+IBANs are recognized by their country's length and the mod-97 check digits, card numbers by a known issuer prefix (Visa, Mastercard, American Express, Discover, Diners, JCB, Maestro, UnionPay), a fitting length and the Luhn check; both may be written with single spaces (cards also with hyphens) between groups. With *Also look in attachments*, text words and sensitive data are also searched in attachments: plain text (txt, csv, md, html and the like), PDF (with `pdftotext` from poppler-utils, at most 20 seconds), Word, Excel and PowerPoint (docx, xlsx, pptx), OpenDocument (odt, ods, odp) and RTF — all pages, sheets and slides — and inside ZIP archives (the names of the files in it and the text of those files, also of a ZIP inside, at most 200 files); files over 25 MB, pictures, other archives and encrypted ZIP entries are skipped. A message that is attached counts with its subject, its text and its own attachments (up to three messages, one in the other). A rule such as "sent, to outside, contains a credit card number → reject" keeps card data from leaving by mail.
 
 Exceptions — sender, recipient or subject words — keep a rule from applying even when its conditions match.
 

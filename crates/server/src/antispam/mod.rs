@@ -177,9 +177,10 @@ pub fn registered_domain(host: &str) -> String {
     labels[n - keep..].join(".")
 }
 
-/// Host names in the links of a text (`http://` and `https://`).
+/// Host names in the links of a text (`http://` and `https://`), each once.
 pub fn link_hosts(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     let lower = text.to_ascii_lowercase();
     let mut rest = lower.as_str();
     while let Some(i) = rest.find("http") {
@@ -189,7 +190,7 @@ pub fn link_hosts(text: &str) -> Vec<String> {
         let host = authority.rsplit('@').next().unwrap_or("");
         let host = host.split(':').next().unwrap_or("").trim_end_matches('.');
         let ok = host.contains('.') && host.len() <= 253 && host.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.') && host.parse::<std::net::Ipv4Addr>().is_err();
-        if ok && !out.iter().any(|h| h == host) {
+        if ok && seen.insert(host.to_string()) {
             out.push(host.to_string());
         }
     }
@@ -206,8 +207,8 @@ pub fn message_domains(raw: &[u8], mail_from: &str) -> Vec<String> {
     hosts.extend(mail_from.rsplit_once('@').map(|(_, d)| d.to_string()));
     let (text, html) = crate::mime::bodies(raw);
     for body in [html, text].into_iter().flatten() {
-        let cut: String = body.chars().take(512 * 1024).collect();
-        hosts.extend(link_hosts(&cut));
+        let end = body.char_indices().nth(512 * 1024).map_or(body.len(), |(i, _)| i);
+        hosts.extend(link_hosts(&body[..end]));
     }
     let mut out: Vec<String> = Vec::new();
     for h in hosts {
@@ -215,8 +216,10 @@ pub fn message_domains(raw: &[u8], mail_from: &str) -> Vec<String> {
         if d.contains('.') && !out.contains(&d) {
             out.push(d);
         }
+        if out.len() == 20 {
+            break;
+        }
     }
-    out.truncate(20);
     out
 }
 

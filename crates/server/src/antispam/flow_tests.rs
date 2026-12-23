@@ -85,6 +85,50 @@ async fn scored_listed_and_learned() {
     assert_eq!(app.store.bayes_counts().unwrap(), (1, 0));
 }
 
+/// Mail from contacts is never junk, and a contact is a complete address: a
+/// From that holds only a piece of one, or a wildcard, is nobody's.
+#[tokio::test]
+async fn a_piece_of_an_address_is_no_contact() {
+    let (app, user) = App::test();
+    let folder = app.store.folders(user.id).unwrap().into_iter().find(|f| f.class == crate::model::FolderClass::Contacts).unwrap();
+    for (name, email) in [("Nele", "nele_b@shop.example"), ("Max", "\"Max\" <max@firm.example>")] {
+        let c = crate::model::Contact { display_name: name.into(), emails: vec![email.into()], notes: "Met in Dresden".into(), ..Default::default() };
+        app.store.insert_pim(user.id, folder.id, crate::model::ItemKind::Contact, &serde_json::to_string(&c).unwrap(), None, "test").unwrap();
+    }
+    let place = async |from: &str, n: usize| {
+        let raw = SPAMMY.replace("alert@phish.example", from).replace("{n}", &n.to_string());
+        let reply = send(&app, "alert@phish.example", &raw).await;
+        assert!(reply.starts_with("250"), "{reply}");
+        folder_of(&app, &format!("URGENT ACCOUNT VERIFICATION NEEDED {n}"))
+    };
+    for (n, from) in ["de", "e", "@", "%", "example", "shop.example", "le_b@shop.example", "nelexb@shop.example", "nele%@shop.example", "Dresden", "met in dresden"].iter().enumerate() {
+        assert_eq!(place(from, 100 + n).await, "junkemail", "{from}");
+    }
+    for (n, from) in ["Nele_B@shop.example", "max@firm.example"].iter().enumerate() {
+        assert_eq!(place(from, 200 + n).await, "inbox", "{from}");
+    }
+}
+
+/// What reading asks too much of, and what goes round in a circle.
+#[tokio::test]
+async fn mail_that_is_not_taken() {
+    let (app, _) = App::test();
+    let head = "From: a@other.example\r\nTo: niklas@example.com\r\nMessage-ID: <1@other.example>\r\nDate: Mon, 7 Dec 2026 10:00:00 +0000\r\n";
+    let hops = |n: usize| "Received: from a.example by b.example; Mon, 7 Dec 2026 10:00:00 +0000\r\n".repeat(n);
+    let parts = format!("{head}Subject: parts\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n{}--b--", "--b\r\n\r\n".repeat(20_000));
+    for (raw, reply) in [
+        (parts, "554 5.6.0"),
+        (format!("{}{head}Subject: circle\r\n\r\nHello", hops(101)), "554 5.4.6"),
+        (format!("{}{head}Subject: far away\r\n\r\nHello", hops(100)), "250"),
+    ] {
+        let got = send(&app, "a@other.example", &raw).await;
+        assert!(got.starts_with(reply), "{got}");
+    }
+    assert_eq!((folder_of(&app, "parts"), folder_of(&app, "circle"), folder_of(&app, "far away")), ("none".into(), "none".into(), "inbox".into()));
+    let log = app.store.mail_log(&crate::maillog::Query { outcome: "rejected".into(), ..Default::default() }).unwrap();
+    assert!(log.len() == 2 && log[0].reason.contains("Too many hops") && log[1].reason.contains("too many parts"), "{log:?}");
+}
+
 #[tokio::test]
 async fn mail_log_records_deliveries_and_refusals() {
     let (app, _) = App::test();

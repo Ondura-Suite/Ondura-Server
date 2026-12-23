@@ -172,12 +172,6 @@ pub fn of_mail(store: &Store, raw: &[u8]) -> Result<Option<Label>> {
     store.label_by_name(&name)
 }
 
-/// Whether a message is S/MIME encrypted (enveloped).
-pub fn encrypted(raw: &[u8]) -> bool {
-    let head = String::from_utf8_lossy(&raw[..crate::mime::find_header_end(raw)]).to_ascii_lowercase();
-    head.contains("application/pkcs7-mime") || head.contains("application/x-pkcs7-mime")
-}
-
 /// Refuse what a message's label doesn't allow.
 pub fn check_mail(store: &Store, raw: &[u8], recipients: &[String]) -> Result<()> {
     let Some(l) = of_mail(store, raw)? else { return Ok(()) };
@@ -187,7 +181,7 @@ pub fn check_mail(store: &Store, raw: &[u8], recipients: &[String]) -> Result<()
             bail!("Mail labelled \u{201c}{}\u{201d} stays inside the organisation; it can't go to {}.", l.name, outside.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
         }
     }
-    if l.encrypt && !encrypted(raw) {
+    if l.encrypt && !crate::smime::is_encrypted(raw) {
         bail!("Mail labelled \u{201c}{}\u{201d} must be sent encrypted (S/MIME).", l.name);
     }
     Ok(())
@@ -212,6 +206,10 @@ mod tests {
         assert!(check_mail(s, &mail("intern", "text/plain"), &outside).unwrap_err().to_string().contains("max@other.org"));
         assert!(check_mail(s, &mail("Streng vertraulich", "text/plain"), &inside).is_err());
         assert!(check_mail(s, &mail("Streng vertraulich", "application/pkcs7-mime; smime-type=enveloped-data"), &inside).is_ok());
+        // Signed isn't encrypted, and neither is a mail that only names it.
+        for readable in ["application/pkcs7-mime; smime-type=signed-data", "text/plain\r\nComments: application/pkcs7-mime"] {
+            assert!(check_mail(s, &mail("Streng vertraulich", readable), &inside).is_err(), "{readable}");
+        }
         assert!(check_mail(s, &mail("Unbekannt", "text/plain"), &outside).is_ok());
         // As other mail programs write it: an encoded word, folded.
         let geheim = s.save_label(&Label { name: "Geschäftlich – nur intern".into(), internal_only: true, ..Default::default() }).unwrap();

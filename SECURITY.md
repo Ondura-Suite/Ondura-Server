@@ -103,9 +103,10 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   Nothing a request or a file nests is followed without end, because a
   stack that runs out ends the whole server and not only the request:
   XML trees (EWS, CalDAV, CardDAV, WebDAV searches, SAML answers, Word,
-  Excel, PowerPoint and OpenDocument files) stop at 200 levels, messages
-  attached inside messages are followed 16 deep, and wildcard patterns
-  (IMAP `LIST`, WebDAV search) are matched without recursion.
+  Excel, PowerPoint and OpenDocument files) stop at 200 levels, a message
+  attached to a message stays a closed file until somebody opens it (transport
+  rules look into three, one in the other), and wildcard patterns (IMAP
+  `LIST`, WebDAV search) are matched without recursion.
   Numbers a file or the browser names (column spans, merged areas,
   digits of a number format, a PDF's object numbers and row lengths, a
   picture's size) never decide how much memory is set aside: running out
@@ -133,6 +134,16 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   for every row; the message itself keeps everything. `hostile_text.rs` tries
   such texts with a limit on the time. Free/busy times and calendars are given
   for at most two years at once.
+- **Taking messages apart.** Messages are read by `mimeparts.rs` only, which
+  uses the pieces of the mail library but not its loop: that one follows
+  whatever a message asks for. A separator that never comes is looked for
+  once, and one with more than 10,000 parts, over 5,000 lines of header or
+  more than 1 MB of it isn't read at all: from other servers and from mail
+  programs it is refused (`554 5.6.0`). After a hundred servers a message is
+  taken to go round in a circle (`554 5.4.6`). Ten DKIM signatures are looked
+  at. What is long to read doesn't hold up the other connections.
+- **Whom the spam filter trusts.** Mail from a contact goes past the filter,
+  so a contact counts only with its complete address.
 - **Text from senders in what the server writes.** A subject, a name or
   an address can decode to anything, line breaks and zero bytes included,
   and a message's bytes need not be text at all. None of it can end the

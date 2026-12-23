@@ -581,6 +581,13 @@ impl Session {
     /// Handle a complete message; returns the SMTP reply.
     async fn accept_message(&mut self, raw: Vec<u8>, tls: bool) -> String {
         let rcpts = std::mem::take(&mut self.rcpts);
+        if let Some(reply) = crate::blocking(|| mime::refusal(&raw)) {
+            info!(from = ?self.mail_from, peer = %self.peer, "refused: {reply}");
+            for r in &rcpts {
+                self.log(Outcome::Rejected, &r.address, reply, "");
+            }
+            return reply.into();
+        }
         let mail_from = self.mail_from.clone().unwrap_or_default();
         if let Some(user) = self.user.clone() {
             let received = self.received_header(tls, None);
@@ -597,7 +604,7 @@ impl Session {
 
         // Inbound from another server.
         let addresses: Vec<String> = rcpts.iter().map(|r| r.address.clone()).collect();
-        let subject = mime::parse_meta(&raw).subject;
+        let subject = crate::blocking(|| mime::parse_meta(&raw).subject);
         self.refusal = None;
         let reply = self.accept_inbound(raw, tls, rcpts, mail_from, &subject).await;
         if !reply.starts_with('2') {
@@ -619,7 +626,7 @@ impl Session {
         // Signatures cover the bytes as they came. Everything else reads the
         // mail the way it is kept and passed on.
         let received = raw;
-        let raw = mime::settle_lines(&received);
+        let raw = crate::blocking(|| mime::settle_lines(&received));
         let single = (rcpts.len() == 1).then(|| rcpts[0].address.as_str());
         let mut headers = vec![self.received_header(tls, single)];
         // `junk`/`held` because of the spam checks: a mailbox's safe senders
@@ -654,14 +661,16 @@ impl Session {
                 antispam::score_client(client, self.helo.as_deref().unwrap_or(""), &self.app, &mut score);
             }
             antispam::score_auth(auth, &mut score);
-            antispam::score_message(&raw, crate::store::now(), &mut score);
             let app = &self.app;
-            antispam::score_addressing(&raw, &rcpts.iter().map(|r| r.address.clone()).collect::<Vec<_>>(), &|d: &str| app.store.is_local_domain(d), &mut score);
+            crate::blocking(|| {
+                antispam::score_message(&raw, crate::store::now(), &mut score);
+                antispam::score_addressing(&raw, &rcpts.iter().map(|r| r.address.clone()).collect::<Vec<_>>(), &|d: &str| app.store.is_local_domain(d), &mut score);
+            });
             if !spam.domain_bl.is_empty() {
-                let hits = antispam::check_domains(&self.app, &antispam::message_domains(&raw, &mail_from)).await;
-                antispam::score_domains(&hits, &mut score);
+                let domains = crate::blocking(|| antispam::message_domains(&raw, &mail_from));
+                antispam::score_domains(&antispam::check_domains(&self.app, &domains).await, &mut score);
             }
-            antispam::score_bayes(self.app.store.bayes_score(&raw).unwrap_or_else(|e| {
+            antispam::score_bayes(crate::blocking(|| self.app.store.bayes_score(&raw)).unwrap_or_else(|e| {
                 warn!("spam filter: {e:#}");
                 None
             }), &mut score);
@@ -722,8 +731,8 @@ impl Session {
         let raw = mime::prepend_headers(&without_our_results(&raw, self.app.mail_hostname()), &headers);
         // Organization-wide transport rules.
         let addresses: Vec<String> = rcpts.iter().map(|r| r.address.to_ascii_lowercase()).collect();
-        let sender = mime::parse_meta(&raw).from.map(|p| p.email).unwrap_or_else(|| mail_from.clone());
-        let ruled = match self.app.store.apply_transport_rules(crate::transport::Direction::Incoming, &sender, &addresses, &raw) {
+        let sender = crate::blocking(|| mime::parse_meta(&raw).from).map(|p| p.email).unwrap_or_else(|| mail_from.clone());
+        let ruled = match crate::blocking(|| self.app.store.apply_transport_rules(crate::transport::Direction::Incoming, &sender, &addresses, &raw)) {
             Ok(o) => o,
             Err(e) => {
                 warn!("transport rules failed: {e:#}");
@@ -868,6 +877,12 @@ pub struct Verdict {
     pub auth: antispam::Auth,
 }
 
+/// DKIM signatures of a message that are looked at; a mailing list and a
+/// forwarding server each add one.
+const MAX_SIGNATURES: usize = 10;
+/// The header fields one of them can cover.
+const MAX_SIGNED_FIELDS: usize = 200;
+
 /// The check results in a header field, if it names this server.
 fn our_results(name: &str, value: &str, hostname: &str) -> Option<String> {
     // `(comment) host 1; spf=pass …`
@@ -908,11 +923,16 @@ pub fn sender_refuted(raw: &[u8], hostname: &str) -> bool {
 pub async fn verify_message(dns: &mail_auth::MessageAuthenticator, received: &[u8], raw: &[u8], ip: IpAddr, helo: &str, mail_from: &str, hostname: &str) -> Verdict {
     use mail_auth::dmarc::Policy;
     use mail_auth::{AuthenticatedMessage, AuthenticationResults, DmarcResult, dmarc::verify::DmarcParameters, spf::verify::SpfParameters};
-    let Some(msg) = AuthenticatedMessage::parse(received) else {
+    let Some(mut msg) = AuthenticatedMessage::parse(received) else {
         let unclear_from = unclear_from(raw, &[]);
         return Verdict { header: format!("{hostname}; none"), reject: false, quarantine: unclear_from, unclear_from, auth: Default::default() };
     };
     let unclear_from = unclear_from(raw, &msg.from);
+    // Each signature asks a name server of the sender's choice for a key and
+    // goes through the header for every field it names.
+    msg.dkim_headers.retain(|s| s.header.h.len() <= MAX_SIGNED_FIELDS);
+    msg.dkim_headers.truncate(MAX_SIGNATURES);
+    msg.errors.truncate(MAX_SIGNATURES);
     let sender = if mail_from.is_empty() { format!("postmaster@{helo}") } else { mail_from.to_string() };
     let spf = dns.verify_spf(SpfParameters::verify_mail_from(ip, helo, hostname, &sender)).await;
     let dkim = dns.verify_dkim(&msg).await;

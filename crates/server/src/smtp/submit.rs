@@ -66,7 +66,7 @@ async fn look_into(app: &Shared, user: &User, from: &str, recipients: &[String],
         crate::antivirus::Verdict::Infected(name) => bail!("The message contains a virus ({name}) and was not sent."),
         crate::antivirus::Verdict::Unavailable => bail!("Mail can't be checked for viruses right now; please try again later."),
     }
-    let ruled = app.store.apply_transport_rules(crate::transport::Direction::Outgoing, from, recipients, raw)?;
+    let ruled = crate::blocking(|| app.store.apply_transport_rules(crate::transport::Direction::Outgoing, from, recipients, raw))?;
     match ruled.reject {
         Some(reason) => bail!("{reason}"),
         None => Ok(ruled),

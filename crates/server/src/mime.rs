@@ -5,7 +5,7 @@ use std::borrow::Cow;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use chrono::Utc;
-use mail_parser::{Address as MpAddress, HeaderValue, Message, MessageParser, MimeHeaders, PartType};
+use mail_parser::{Address as MpAddress, HeaderValue, Message, MimeHeaders, PartType};
 
 use crate::model::{Importance, Person};
 
@@ -119,53 +119,27 @@ fn text_list(v: &HeaderValue<'_>) -> Vec<String> {
     }
 }
 
-/// Messages attached inside messages are followed this deep; one further
-/// down counts as a plain attachment.
-const MAX_NESTED_MESSAGES: usize = 16;
-
-/// Parse a message. Every reader of mail goes through here: the parser
-/// follows `message/rfc822` parts inside each other without end, and a
-/// result nested a hundred thousand deep overflows the stack when it is
-/// let go, which would end the whole server. A mail from anyone could do
-/// that, so the nesting is cut off here.
+/// Parse a message. Every reader of mail goes through here, never to the
+/// library itself: see [`mimeparts`](crate::mimeparts) for what a message
+/// from anyone could ask of it.
 pub(crate) fn parse(raw: &[u8]) -> Option<Message<'_>> {
-    let mut msg = MessageParser::default().parse(raw)?;
-    let mut level: Vec<&mut Message<'_>> = vec![&mut msg];
-    for _ in 0..MAX_NESTED_MESSAGES {
-        let mut next = Vec::new();
-        for m in level {
-            for p in m.parts.iter_mut() {
-                if let PartType::Message(inner) = &mut p.body {
-                    next.push(inner);
-                }
-            }
-        }
-        level = next;
-        if level.is_empty() {
-            return Some(msg);
-        }
+    crate::mimeparts::take_apart(raw).map(|p| p.message)
+}
+
+/// RFC 5321, 6.3: a message that came through this many servers goes round
+/// in a circle.
+const MAX_HOPS: usize = 100;
+
+/// Why a message isn't taken, as an SMTP reply: reading it asks for more
+/// than any real one does, or it is passed on between servers that forward
+/// it to each other, for ever.
+pub fn refusal(raw: &[u8]) -> Option<&'static str> {
+    let parts = crate::mimeparts::take_apart(raw)?;
+    if !parts.whole {
+        return Some("554 5.6.0 Message has too many parts or header lines");
     }
-    // What is still nested here becomes an attachment of its bytes, and
-    // is taken apart level by level instead of by one call inside another.
-    let mut loose: Vec<Message<'_>> = Vec::new();
-    for m in level {
-        for p in m.parts.iter_mut() {
-            if matches!(p.body, PartType::Message(_))
-                && let PartType::Message(mut inner) = std::mem::replace(&mut p.body, PartType::Binary(Default::default()))
-            {
-                p.body = PartType::Binary(std::mem::take(&mut inner.raw_message));
-                loose.push(inner);
-            }
-        }
-    }
-    while let Some(mut m) = loose.pop() {
-        for p in m.parts.drain(..) {
-            if let PartType::Message(inner) = p.body {
-                loose.push(inner);
-            }
-        }
-    }
-    Some(msg)
+    let hops = parts.message.header_values(mail_parser::HeaderName::Received).count();
+    (hops > MAX_HOPS).then_some("554 5.4.6 Too many hops")
 }
 
 pub fn parse_meta(raw: &[u8]) -> MailMeta {
@@ -255,32 +229,42 @@ fn is_inline_image(p: &mail_parser::MessagePart<'_>) -> bool {
 
 
 fn preview_of(msg: &mail_parser::Message<'_>) -> String {
-    let text = msg
-        .body_text(0)
-        .map(|t| t.into_owned())
-        .or_else(|| msg.body_html(0).map(|h| html_to_text(&h)))
-        .unwrap_or_default();
-    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    collapsed.chars().take(255).collect()
+    collapsed(&shown_text(msg), 255)
+}
+
+/// The plain text body, or what the HTML one says.
+fn shown_text<'a>(msg: &'a mail_parser::Message<'_>) -> Cow<'a, str> {
+    msg.body_text(0).or_else(|| msg.body_html(0).map(|h| html_to_text(&h).into())).unwrap_or_default()
+}
+
+/// The first `most` characters of a text with single spaces.
+fn collapsed(text: &str, most: usize) -> String {
+    let mut out = String::new();
+    let mut left = most;
+    for word in text.split_whitespace() {
+        for c in (!out.is_empty()).then_some(' ').into_iter().chain(word.chars()) {
+            if left == 0 {
+                return out;
+            }
+            out.push(c);
+            left -= 1;
+        }
+    }
+    out
 }
 
 /// Full searchable text of a message: the plaintext body (or HTML converted to
 /// text) plus attachment filenames, capped so one huge message can't bloat the
 /// index. Used for server-side search across all protocols.
 fn search_text_of(msg: &mail_parser::Message<'_>) -> String {
-    let mut text = msg
-        .body_text(0)
-        .map(|t| t.into_owned())
-        .or_else(|| msg.body_html(0).map(|h| html_to_text(&h)))
-        .unwrap_or_default();
+    let mut text = shown_text(msg).into_owned();
     for a in msg.attachments() {
         if let Some(name) = a.attachment_name() {
             text.push(' ');
             text.push_str(name);
         }
     }
-    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    collapsed.chars().take(64 * 1024).collect()
+    collapsed(&text, 64 * 1024)
 }
 
 /// The authors a message names: every address of every From line. There
@@ -356,11 +340,7 @@ pub fn each_attachment(raw: &[u8], mut f: impl FnMut(AttachmentInfo, &[u8]) -> b
             content_id: p.content_id().map(|c| c.trim_matches(['<', '>']).to_string()),
             inline: is_inline_image(p),
         };
-        let data = match &p.body {
-            PartType::Message(m) => &m.raw_message,
-            _ => p.contents(),
-        };
-        if !f(info, data) {
+        if !f(info, p.contents()) {
             return;
         }
     }
@@ -1010,10 +990,41 @@ mod tests {
         let meta = parse_meta(raw.as_bytes());
         assert_eq!(meta.subject, "deep");
         let _ = (bodies(raw.as_bytes()), attachments(raw.as_bytes()), attachment_data(raw.as_bytes(), 0), sender(raw.as_bytes()));
-        // An ordinary forwarded message stays a message.
+        // An ordinary forwarded message is a file.
         let fwd = b"Subject: fwd\r\nContent-Type: message/rfc822\r\n\r\nSubject: inner\r\n\r\nhi\r\n";
-        let m = parse(fwd).unwrap();
-        assert!(m.parts.iter().any(|p| matches!(p.body, PartType::Message(_))));
+        assert_eq!(attachment_data(fwd, 0).unwrap().1, b"Subject: inner\r\n\r\nhi\r\n");
+    }
+
+    /// A mail with another one attached, as most programs send it.
+    fn with_attached_mail(inner: &str, eol: &str) -> String {
+        format!(
+            "From: a@example.com\r\nTo: b@example.com\r\nBcc: hidden@example.com\r\nSubject: outer\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=o\r\n\r\n--o\r\n\r\nfor your eyes only\r\n--o\r\nContent-Type: message/rfc822; name=inner.eml\r\nContent-Disposition: attachment; filename=inner.eml\r\n\r\n{inner}\r\n--o\r\nContent-Type: application/pdf; name=a.pdf\r\nContent-Disposition: attachment; filename=a.pdf\r\nContent-Transfer-Encoding: base64\r\n\r\nJVBERg==\r\n--o--\r\n"
+        )
+        .replace("\r\n", eol)
+    }
+
+    #[test]
+    fn an_attached_message_is_only_itself() {
+        let plain = "From: c@example.com\r\nSubject: inner\r\n\r\nHi\r\n";
+        let parts = "From: c@example.com\r\nSubject: inner\r\nContent-Type: multipart/mixed; boundary=i\r\n\r\n--i\r\n\r\nHi\r\n--i\r\nContent-Type: image/png\r\n\r\nx\r\n--i--\r\n";
+        let nested = format!("Subject: middle\r\nContent-Type: message/rfc822\r\n\r\n{plain}");
+        let bare = "Subject: inner\r\n\r\nno line end";
+        for inner in [plain, parts, &nested, bare] {
+            for eol in ["\r\n", "\n"] {
+                let raw = with_attached_mail(inner, eol);
+                let inner = inner.replace("\r\n", eol);
+                let list = attachments(raw.as_bytes());
+                assert_eq!(list.iter().map(|a| (a.name.as_str(), a.size)).collect::<Vec<_>>(), [("inner.eml", inner.len()), ("a.pdf", 4)], "{inner}");
+                let (info, data) = attachment_data(raw.as_bytes(), list[0].index).unwrap();
+                assert_eq!((info.content_type.as_str(), String::from_utf8(data).unwrap()), ("message/rfc822", inner.clone()));
+            }
+            // What goes on to others with it holds nothing of the mail around it.
+            let raw = with_attached_mail(inner, "\r\n");
+            let forward = combine_with_original(b"To: d@example.com\r\nSubject: Fwd\r\n\r\nlook\r\n", raw.as_bytes(), true);
+            let files = files_of(&forward);
+            assert_eq!(files[0].data, inner.as_bytes());
+            assert!(!String::from_utf8_lossy(&files[0].data).contains("hidden@"));
+        }
     }
 
     #[test]

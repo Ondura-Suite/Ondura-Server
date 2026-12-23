@@ -1126,11 +1126,17 @@ pub fn is_smime(raw: &[u8]) -> bool {
     ct.starts_with("application/pkcs7-mime") || ct.starts_with("application/x-pkcs7-mime") || (ct.starts_with("multipart/signed") && ct.contains("pkcs7-signature"))
 }
 
-/// Whether a message is S/MIME encrypted (so previews can say so).
+/// Whether a message is S/MIME encrypted. The type also stands for signed,
+/// compressed and certificate-only messages, which anyone can read.
 pub fn is_encrypted(raw: &[u8]) -> bool {
     let (head, _) = split(raw);
     let ct = header(head, "content-type").unwrap_or_default().to_ascii_lowercase();
-    (ct.starts_with("application/pkcs7-mime") || ct.starts_with("application/x-pkcs7-mime")) && !ct.contains("signed-data")
+    let mut fields = ct.split(';').map(str::trim);
+    if !matches!(fields.next(), Some("application/pkcs7-mime" | "application/x-pkcs7-mime")) {
+        return false;
+    }
+    let kind = fields.find_map(|f| f.split_once('=').filter(|(name, _)| name.trim_end() == "smime-type"));
+    kind.is_none_or(|(_, v)| v.trim().trim_matches('"').ends_with("enveloped-data"))
 }
 
 #[cfg(test)]
