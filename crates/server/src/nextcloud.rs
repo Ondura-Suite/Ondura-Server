@@ -487,7 +487,7 @@ fn form_value(form: &str, key: &str) -> Option<String> {
 }
 
 fn html_page(msg: &str) -> String {
-    format!("<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>Ondura</title><body style=\"font-family:system-ui;background:#0b0d12;color:#e7e9ee;display:flex;align-items:center;justify-content:center;height:100vh;margin:0\"><div style=\"max-width:360px;padding:28px;border:1px solid #232733;border-radius:14px;background:#141824\"><h2 style=\"margin:0 0 8px\">Ondura Cloud</h2><p style=\"color:#9aa3b2\">{}</p></div></body>", escape(msg))
+    crate::cardpage::html("Ondura Cloud", &format!("<p>{}</p>", escape(msg)))
 }
 
 /// The only script of these pages (named in their Content-Security-Policy).
@@ -515,31 +515,32 @@ fn connected_page(app: &Shared, headers: &HeaderMap, login: &str, app_password: 
     let link = format!("nc://login/server:{}&user:{}&password:{}", enc(&base_url(app)), enc(login), enc(app_password));
     let body = if phone {
         format!(
-            "<p style=\"color:#9aa3b2\">{msg}</p><a href=\"{href}\" id=back style=\"display:block;text-align:center;padding:10px;border-radius:8px;background:#4f6ef7;color:#fff;font-weight:600;text-decoration:none\">{btn}</a><script>{BACK_SCRIPT}</script>",
+            "<p>{msg}</p><a href=\"{href}\" id=back class=button>{btn}</a><script>{BACK_SCRIPT}</script>",
             msg = escape(mobile), btn = escape(button), href = escape(&link)
         )
     } else {
-        format!("<p style=\"color:#9aa3b2\">{}</p>", escape(desktop))
+        format!("<p>{}</p>", escape(desktop))
     };
-    format!("<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><meta name=referrer content=no-referrer><title>{t}</title><body style=\"font-family:system-ui;background:#0b0d12;color:#e7e9ee;display:flex;align-items:center;justify-content:center;height:100vh;margin:0\"><div style=\"max-width:360px;padding:28px;border:1px solid #232733;border-radius:14px;background:#141824\"><h2 style=\"margin:0 0 8px\">{t}</h2>{body}</div></body>", t = escape(title))
+    crate::cardpage::html(title, &body)
 }
 
 fn grant_page(token: &str) -> String {
     grant_page_inner(token, "")
 }
 fn grant_page_error(token: &str) -> String {
-    grant_page_inner(token, "<p style=\"color:#ef4444;font-size:13px;margin:0 0 10px\">Wrong e-mail, password or code.</p>")
+    grant_page_inner(token, "<p class=error>Wrong e-mail, password or code.</p>")
 }
 fn grant_page_inner(token: &str, err: &str) -> String {
-    format!(
-        "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>Connect app</title>\
-         <body style=\"font-family:system-ui;background:#0b0d12;color:#e7e9ee;display:flex;align-items:center;justify-content:center;height:100vh;margin:0\">\
-         <form method=post action=\"/index.php/login/v2/flow/{token}\" style=\"max-width:340px;width:100%;padding:28px;border:1px solid #232733;border-radius:14px;background:#141824\">\
-         <h2 style=\"margin:0 0 4px\">Connect app</h2><p style=\"color:#9aa3b2;margin:0 0 16px;font-size:13px\">Sign in to grant the app access to your files.</p>{err}\
-         <input name=user type=email placeholder=\"E-mail\" autocomplete=username style=\"width:100%;box-sizing:border-box;margin:0 0 10px;padding:10px;border-radius:8px;border:1px solid #232733;background:#0b0d12;color:#e7e9ee\">\
-         <input name=password type=password placeholder=\"Password\" autocomplete=current-password style=\"width:100%;box-sizing:border-box;margin:0 0 10px;padding:10px;border-radius:8px;border:1px solid #232733;background:#0b0d12;color:#e7e9ee\">\
-         <input name=code inputmode=numeric autocomplete=one-time-code placeholder=\"Code (with two-step sign-in)\" style=\"width:100%;box-sizing:border-box;margin:0 0 16px;padding:10px;border-radius:8px;border:1px solid #232733;background:#0b0d12;color:#e7e9ee\">\
-         <button type=submit style=\"width:100%;padding:10px;border:0;border-radius:8px;background:#4f6ef7;color:#fff;font-weight:600;cursor:pointer\">Grant access</button></form></body>"
+    crate::cardpage::html(
+        "Connect app",
+        &format!(
+            "<p class=hint>Sign in to grant the app access to your files.</p>{err}\
+             <form method=post action=\"/index.php/login/v2/flow/{token}\">\
+             <input name=user type=email placeholder=\"E-mail\" autocomplete=username>\
+             <input name=password type=password placeholder=\"Password\" autocomplete=current-password>\
+             <input name=code inputmode=numeric autocomplete=one-time-code placeholder=\"Code (with two-step sign-in)\">\
+             <button type=submit>Grant access</button></form>"
+        ),
     )
 }
 

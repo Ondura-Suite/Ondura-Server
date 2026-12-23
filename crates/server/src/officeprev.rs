@@ -628,7 +628,7 @@ pub fn svg(o: &Outline) -> Picture {
             }
         }
         Outline::Slide(title, points) => {
-            s.push_str(&format!(r##"<rect width="{W}" height="5" fill="#4a62d2"/>"##));
+            s.push_str(&format!(r##"<rect width="{W}" height="5" fill="#3167ed"/>"##));
             let mut y = 46.0f32;
             for line in wrap(title, 22).into_iter().take(2) {
                 s.push_str(&format!(r##"<text x="22" y="{y:.1}" {FONT} font-size="22" font-weight="700" fill="#1f2430">{}</text>"##, esc(&line)));

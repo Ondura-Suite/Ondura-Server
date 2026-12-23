@@ -12,6 +12,7 @@ pub mod auth;
 pub mod autodiscover;
 pub mod caldav;
 pub mod calendar;
+pub mod cardpage;
 pub mod channels;
 pub mod clients;
 pub mod chat;

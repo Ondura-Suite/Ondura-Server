@@ -43,7 +43,7 @@ impl Label {
         }
         self.description = self.description.trim().chars().take(500).collect();
         if !(self.color.len() == 7 && self.color.starts_with('#') && self.color[1..].chars().all(|c| c.is_ascii_hexdigit())) {
-            self.color = "#5a75e1".into();
+            self.color = "#3167ed".into();
         }
         Ok(self)
     }

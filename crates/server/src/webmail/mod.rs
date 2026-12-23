@@ -48,6 +48,19 @@ mod tests;
 const INDEX: &str = include_str!("index.html");
 const LOGO: &str = include_str!("../admin/logo.svg");
 const LOGO_DARK: &str = include_str!("../admin/logo-dark.svg");
+macro_rules! symbols {
+    ($($name:literal),*) => {
+        /// The symbols of files, folders and kinds of content: name, light and
+        /// dark drawing. Made by Ondura Core's `scripts/logos.py --server`.
+        const SYMBOLS: &[(&str, &str, &str)] = &[$(
+            ($name, include_str!(concat!("symbols/", $name, ".svg")), include_str!(concat!("symbols/dark/", $name, ".svg"))),
+        )*];
+    };
+}
+symbols!(
+    "board", "calendar", "code", "contacts", "desktop", "diagram", "doc", "documents", "file", "folder", "image", "mail", "music", "pdf", "pictures", "sheets", "sites",
+    "slides", "sound", "text", "video", "videos", "zip"
+);
 pub(crate) const SERVICE_WORKER: &str = include_str!("sw.js");
 /// Meet's sounds (incoming ring, ringback, joining, leaving, hanging up, new message), made by Ondura Core's
 /// scripts/meet-sounds.py.
@@ -288,6 +301,13 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         }
         if rest == "/logo-dark.svg" {
             return crate::branding::logo_response(&app, LOGO_DARK);
+        }
+        if let Some(name) = rest.strip_prefix("/symbols/").and_then(|f| f.strip_suffix(".svg")) {
+            let (name, dark) = name.strip_prefix("dark/").map_or((name, false), |n| (n, true));
+            return match SYMBOLS.iter().find(|(n, ..)| *n == name) {
+                Some((_, light, deep)) => keep_cache(crate::branding::picture_response("image/svg+xml", if dark { *deep } else { *light }, "public, max-age=86400")),
+                None => StatusCode::NOT_FOUND.into_response(),
+            };
         }
         // Release links of quarantine notices: no sign-in, the token is the key.
         if let Some(token) = rest.strip_prefix("/release/")

@@ -40,33 +40,29 @@ fn esc(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
-fn page(body: &str) -> Response {
-    let html = format!(
-        "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>Ondura</title>\
-         <body style=\"font-family:system-ui,sans-serif;background:#f4f6fb;color:#1b1f2b;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0\">\
-         <div style=\"max-width:380px;width:100%;padding:28px;border-radius:16px;background:#fff;box-shadow:0 8px 30px rgba(20,30,70,.12)\">{body}</div></body>"
-    );
-    let mut r = (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response();
+fn page(heading: &str, body: &str) -> Response {
+    let mut r = (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], crate::cardpage::html(heading, body)).into_response();
     r.headers_mut().insert("Content-Security-Policy", header::HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"));
     r.headers_mut().insert("Cache-Control", header::HeaderValue::from_static("no-store"));
     r
 }
 
-const BUTTON: &str = "width:100%;padding:11px;border:0;border-radius:10px;background:linear-gradient(90deg,#5a75e1,#304bb4);color:#fff;font-weight:600;font-size:15px;cursor:pointer";
-const INPUT: &str = "width:100%;box-sizing:border-box;margin:0 0 10px;padding:10px;border-radius:8px;border:1px solid #cfd5e3;font-size:15px";
-
 fn done(de: bool) -> Response {
-    page(if de { "<h2 style=\"margin:0 0 8px\">Angemeldet</h2><p>Ondura ist mit Ihrem Konto verbunden. Sie können dieses Fenster schließen und zur App zurückkehren.</p>" } else { "<h2 style=\"margin:0 0 8px\">Signed in</h2><p>Ondura is connected to your account. You can close this window and return to the app.</p>" })
+    if de {
+        page("Angemeldet", "<p>Ondura ist mit Ihrem Konto verbunden. Sie können dieses Fenster schließen und zur App zurückkehren.</p>")
+    } else {
+        page("Signed in", "<p>Ondura is connected to your account. You can close this window and return to the app.</p>")
+    }
 }
 
 /// The account needs two-step sign-in and the password alone can't give
 /// it here: the way is through the web app.
 fn needs_browser(de: bool) -> Response {
-    page(if de {
-        "<h2 style=\"margin:0 0 8px\">Zweistufige Anmeldung nötig</h2><p>Dieses Konto braucht die zweistufige Anmeldung. Melden Sie sich zuerst <a href=\"/\" target=_blank>im Browser</a> an (mit Ihrem Passkey, oder richten Sie die zweistufige Anmeldung dort ein) und laden Sie diese Seite dann neu.</p>"
+    if de {
+        page("Zweistufige Anmeldung nötig", "<p>Dieses Konto braucht die zweistufige Anmeldung. Melden Sie sich zuerst <a href=\"/\" target=_blank>im Browser</a> an (mit Ihrem Passkey, oder richten Sie die zweistufige Anmeldung dort ein) und laden Sie diese Seite dann neu.</p>")
     } else {
-        "<h2 style=\"margin:0 0 8px\">Two-step sign-in needed</h2><p>This account needs two-step sign-in. First sign in <a href=\"/\" target=_blank>in the browser</a> (with your passkey, or set up two-step sign-in there), then reload this page.</p>"
-    })
+        page("Two-step sign-in needed", "<p>This account needs two-step sign-in. First sign in <a href=\"/\" target=_blank>in the browser</a> (with your passkey, or set up two-step sign-in there), then reload this page.</p>")
+    }
 }
 
 /// `/app-login/<token>`: confirm with the web session, or sign in here.
@@ -158,11 +154,10 @@ pub fn serve(app: &Shared, method: &Method, path: &str, headers: &HeaderMap, bod
 /// Signed in to the web app already: allow the app or not.
 fn confirm_page(email: &str, allow: &str, de: bool) -> Response {
     let t = |a: &'static str, b: &'static str| if de { a } else { b };
-    page(&format!(
-        "<h2 style=\"margin:0 0 6px\">{}</h2><p style=\"color:#555c70\">{}</p><p><b>{}</b></p>\
-         <form method=post><input type=hidden name=confirm value=\"{}\"><button style=\"{BUTTON}\">{}</button></form>\
-         <p style=\"color:#8a90a2;font-size:12px;margin-top:14px\">{}</p>",
-        t("Ondura-App anmelden", "Sign in the Ondura app"),
+    page(t("Ondura-App anmelden", "Sign in the Ondura app"), &format!(
+        "<p class=hint>{}</p><p class=box><b>{}</b></p>\
+         <form method=post><input type=hidden name=confirm value=\"{}\"><button>{}</button></form>\
+         <p class=fine>{}</p>",
         t("Die Ondura-App auf Ihrem Computer möchte sich mit diesem Konto anmelden:", "The Ondura app on your computer wants to sign in with this account:"),
         esc(email),
         esc(allow),
@@ -172,21 +167,20 @@ fn confirm_page(email: &str, allow: &str, de: bool) -> Response {
 }
 
 fn expired(de: bool) -> Response {
-    page(if de { "<h2>Abgelaufen</h2><p>Diese Anmeldung ist nicht mehr gültig. Bitte in der App neu starten.</p>" } else { "<h2>Expired</h2><p>This sign-in request is no longer valid. Please start again in the app.</p>" })
+    if de { page("Abgelaufen", "<p>Diese Anmeldung ist nicht mehr gültig. Bitte in der App neu starten.</p>") } else { page("Expired", "<p>This sign-in request is no longer valid. Please start again in the app.</p>") }
 }
 
 fn form_page(token: &str, de: bool, error: bool) -> Response {
     let t = |a: &'static str, b: &'static str| if de { a } else { b };
-    let err = if error { format!("<p style=\"color:#c50f1f;font-size:13px\">{}</p>", t("E-Mail, Kennwort oder Code ist falsch.", "Wrong e-mail, password or code.")) } else { String::new() };
-    page(&format!(
-        "<h2 style=\"margin:0 0 6px\">{}</h2><p style=\"color:#555c70;font-size:14px\">{}</p>{err}\
+    let err = if error { format!("<p class=error>{}</p>", t("E-Mail, Kennwort oder Code ist falsch.", "Wrong e-mail, password or code.")) } else { String::new() };
+    page(t("Ondura-App anmelden", "Sign in the Ondura app"), &format!(
+        "<p class=hint>{}</p>{err}\
          <form method=post action=\"/app-login/{token}\">\
-         <input name=user type=email placeholder=\"{}\" autocomplete=username style=\"{INPUT}\">\
-         <input name=password type=password placeholder=\"{}\" autocomplete=current-password style=\"{INPUT}\">\
-         <input name=code inputmode=numeric autocomplete=one-time-code placeholder=\"{}\" style=\"{INPUT}\">\
-         <button style=\"{BUTTON}\">{}</button></form>\
-         <p style=\"color:#8a90a2;font-size:12px;margin-top:14px\">{} <a href=\"/\" target=_blank>{}</a></p>",
-        t("Ondura-App anmelden", "Sign in the Ondura app"),
+         <input name=user type=email placeholder=\"{}\" autocomplete=username>\
+         <input name=password type=password placeholder=\"{}\" autocomplete=current-password>\
+         <input name=code inputmode=numeric autocomplete=one-time-code placeholder=\"{}\">\
+         <button>{}</button></form>\
+         <p class=fine>{} <a href=\"/\" target=_blank>{}</a></p>",
         t("Melden Sie sich mit Ihrem Ondura-Konto an.", "Sign in with your Ondura account."),
         t("E-Mail", "E-mail"),
         t("Kennwort", "Password"),

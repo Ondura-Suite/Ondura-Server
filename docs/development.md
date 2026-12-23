@@ -230,6 +230,34 @@ digits (`sheetlook.rs`, `docxfile.rs`, `pptxfile.rs`). Code that draws text of
 others doesn't call itself once per nesting level of that text: a limit
 belongs there (`CHAT_QUOTES`, `chat::MAX_QUOTES`).
 
+## Look of the pages
+
+The pages look like the app logos: frosted panes in front of a ground that
+glows in the accent colour. The web app and the Admin Center define this
+once, as custom properties at the top of their style sheets, for the light
+and the dark theme:
+
+- `--light`, `--accent-solid` and `--deep` are the three tones of the accent
+  colour. `--light` and `--accent-solid` light the ground (`--ground`),
+  `--accent-solid` fills buttons (white text on it has a contrast of at least
+  4.5:1), gradients end in `--deep`. The values are those of the desktop
+  apps (`apps/ondura/src/shell/tones.ts` in Ondura Core); an editor
+  sets the tones of its app for the whole window.
+- `--surface` is a pane, `--surface-solid` one with nothing shining through
+  (menus, dialogs), `--surface-sunk` a field in it. `--shadow` and `--chip`
+  carry the bright rim that makes a pane of them, so panes have no border.
+- Text in a tint of the accent uses `--tint`, not `--accent-solid`, which is
+  too dark on the panes of the dark theme.
+
+Files and folders have symbols in the style of the logos
+(`webmail/symbols`, in the page `fileIcon(item)` or `symbol(name)`). They are
+drawn by Ondura Core: `python3 scripts/logos.py --server <this repository>`
+writes them together with the app logos. A new one also needs its name in
+`symbols!` (`webmail/mod.rs`).
+
+Pages outside the two apps, such as signing in the desktop app or releasing a
+quarantined message, have no script and are built with `cardpage::html`.
+
 ## Documentation
 
 The guides in `docs/` (and the README as the overview) are the documentation

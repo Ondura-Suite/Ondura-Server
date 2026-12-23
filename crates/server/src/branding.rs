@@ -7,8 +7,8 @@
 //! `<meta name="ondura-brand">` tag; the logo is served at the usual
 //! `/mail/logo.svg` and `/admin/logo.svg` (whatever its type).
 
-use axum::http::{HeaderValue, StatusCode, header};
-use axum::response::{IntoResponse, Response};
+use axum::http::{HeaderValue, header};
+use axum::response::Response;
 use base64::Engine;
 
 
@@ -95,12 +95,17 @@ pub fn remove_logo(app: &crate::app::App) -> anyhow::Result<()> {
 /// uploaded SVG can't run scripts, even when opened on its own.
 pub fn logo_response(app: &crate::app::App, default: &'static str) -> Response {
     let (ty, body): (String, Vec<u8>) = logo(app).unwrap_or_else(|| ("image/svg+xml".into(), default.as_bytes().to_vec()));
-    let mut r = (StatusCode::OK, body).into_response();
+    picture_response(&ty, body, "no-cache")
+}
+
+/// A picture of the page's own. Opened on its own, an SVG can't run scripts.
+pub fn picture_response(ty: &str, body: impl Into<axum::body::Body>, cache: &'static str) -> Response {
+    let mut r = Response::new(body.into());
     let h = r.headers_mut();
-    h.insert(header::CONTENT_TYPE, HeaderValue::from_str(&ty).unwrap_or(HeaderValue::from_static("image/svg+xml")));
+    h.insert(header::CONTENT_TYPE, HeaderValue::from_str(ty).unwrap_or(HeaderValue::from_static("image/svg+xml")));
     h.insert("Content-Security-Policy", HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; sandbox"));
     h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    h.insert(header::CACHE_CONTROL, HeaderValue::from_static(cache));
     r
 }
 

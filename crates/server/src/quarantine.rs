@@ -225,7 +225,7 @@ pub fn render(items: &[Listed], total: usize, days: u32, de: bool, base: &str, t
     let open = format!("{base}/mail/#quarantine");
     let mut text = format!("{subject}\n\n{lead}\n\n");
     let mut html = format!(
-        "<div style=\"font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:640px;color:#161a2e\"><h1 style=\"font-size:20px;color:#304bb4\">{}</h1><p style=\"color:#3a3f55\">{}</p><table style=\"border-collapse:collapse;width:100%;font-size:14px\">",
+        "<div style=\"font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:640px;color:#10162e\"><h1 style=\"font-size:20px;color:#2b55db\">{}</h1><p style=\"color:#3a4360\">{}</p><table style=\"border-collapse:collapse;width:100%;font-size:14px\">",
         esc(&subject),
         esc(&lead)
     );
@@ -236,9 +236,9 @@ pub fn render(items: &[Listed], total: usize, days: u32, de: bool, base: &str, t
         let tag = if l.new { format!(" [{h_new}]") } else { String::new() };
         text.push_str(&format!("- {subj}{tag}\n  {h_from}: {} · {} · {}\n  {h_release}: {url}\n", e.sender, when(e.received, de, tz), why(&e.reason, de)));
         html.push_str(&format!(
-            "<tr style=\"border-top:1px solid #e4e6ef\"><td style=\"padding:10px 8px 10px 0;vertical-align:top\"><b style=\"overflow-wrap:anywhere\">{}</b>{}<div style=\"color:#5e6580;font-size:12.5px;overflow-wrap:anywhere\">{} · {} · {}</div></td><td style=\"padding:10px 0;vertical-align:top;text-align:right;white-space:nowrap\"><a href=\"{}\" style=\"display:inline-block;padding:6px 12px;border-radius:8px;background:#304bb4;color:#fff;text-decoration:none;font-weight:600;font-size:13px\">{}</a></td></tr>",
+            "<tr style=\"border-top:1px solid #dfe5f2\"><td style=\"padding:10px 8px 10px 0;vertical-align:top\"><b style=\"overflow-wrap:anywhere\">{}</b>{}<div style=\"color:#4e5872;font-size:12.5px;overflow-wrap:anywhere\">{} · {} · {}</div></td><td style=\"padding:10px 0;vertical-align:top;text-align:right;white-space:nowrap\"><a href=\"{}\" style=\"display:inline-block;padding:6px 12px;border-radius:8px;background:#3167ed;color:#fff;text-decoration:none;font-weight:600;font-size:13px\">{}</a></td></tr>",
             esc(subj),
-            if l.new { format!(" <span style=\"background:#e8ecfb;color:#304bb4;border-radius:6px;padding:1px 6px;font-size:11px\">{h_new}</span>") } else { String::new() },
+            if l.new { format!(" <span style=\"background:#e6eefd;color:#2b55db;border-radius:6px;padding:1px 6px;font-size:11px\">{h_new}</span>") } else { String::new() },
             esc(&e.sender),
             esc(&when(e.received, de, tz)),
             esc(&why(&e.reason, de)),
@@ -249,11 +249,11 @@ pub fn render(items: &[Listed], total: usize, days: u32, de: bool, base: &str, t
     html.push_str("</table>");
     if total > items.len() {
         text.push_str(&format!("\n{h_more}\n"));
-        html.push_str(&format!("<p style=\"color:#5e6580\">{}</p>", esc(h_more)));
+        html.push_str(&format!("<p style=\"color:#4e5872\">{}</p>", esc(h_more)));
     }
     text.push_str(&format!("\n{h_open}: {open}\n"));
     html.push_str(&format!(
-        "<p style=\"margin-top:18px\"><a href=\"{}\" style=\"color:#304bb4;font-weight:600\">{}</a></p>",
+        "<p style=\"margin-top:18px\"><a href=\"{}\" style=\"color:#2b55db;font-weight:600\">{}</a></p>",
         esc(&open),
         h_open
     ));
@@ -263,7 +263,7 @@ pub fn render(items: &[Listed], total: usize, days: u32, de: bool, base: &str, t
         "To stop these mails: Settings in the web app, Mail → Junk Email, “Tell me by e-mail about held messages”."
     };
     text.push_str(&format!("--\n{off}\n"));
-    html.push_str(&format!("<p style=\"color:#8a90a8;font-size:12px;margin-top:26px;border-top:1px solid #e4e6ef;padding-top:10px\">{}</p></div>", esc(off)));
+    html.push_str(&format!("<p style=\"color:#8a90a8;font-size:12px;margin-top:26px;border-top:1px solid #dfe5f2;padding-top:10px\">{}</p></div>", esc(off)));
     (subject, text, html)
 }
 
@@ -329,14 +329,7 @@ pub async fn notify(app: &Shared) {
 fn page(title: &str, body: &str) -> axum::response::Response {
     use axum::http::{HeaderValue, StatusCode, header};
     use axum::response::IntoResponse;
-    let html = format!(
-        "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>{}</title>\
-         <body style=\"font-family:system-ui,-apple-system,Segoe UI,sans-serif;background:#f4f6fb;color:#1b1f2b;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0\">\
-         <div style=\"max-width:440px;width:100%;margin:16px;padding:28px;border-radius:16px;background:#fff;box-shadow:0 8px 30px rgba(20,30,70,.12)\"><h2 style=\"margin:0 0 12px;font-size:20px\">{}</h2>{body}</div></body>",
-        esc(title),
-        esc(title)
-    );
-    let mut r = (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], html).into_response();
+    let mut r = (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], crate::cardpage::html(title, body)).into_response();
     let h = r.headers_mut();
     h.insert("Content-Security-Policy", HeaderValue::from_static("default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'"));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -348,15 +341,12 @@ fn page(title: &str, body: &str) -> axum::response::Response {
     r
 }
 
-const BUTTON: &str = "padding:10px 18px;border:0;border-radius:10px;background:#304bb4;color:#fff;font-weight:600;font-size:15px;cursor:pointer";
-const LINK: &str = "color:#304bb4;font-weight:600;text-decoration:none";
-
 /// `GET|POST /mail/release/<token>`: the release link of a notice. GET asks,
 /// POST releases (mail security scanners open links, but don't send forms).
 pub async fn release_page(app: &Shared, token: &str, post: bool, headers: &axum::http::HeaderMap) -> axum::response::Response {
     let entry = app.store.quarantine_by_token(token).ok().flatten();
     let de_of = |uid: i64| app.store.settings(uid).ok().and_then(|s| s.language).unwrap_or_else(|| "en".into()).starts_with("de");
-    let open = format!("<p style=\"margin:18px 0 0\"><a href=\"/mail/#quarantine\" style=\"{LINK}\">{{}}</a></p>");
+    let open = "<p><a href=\"/mail/#quarantine\">{}</a></p>";
     let Some(e) = entry else {
         let de = headers.get(axum::http::header::ACCEPT_LANGUAGE).and_then(|v| v.to_str().ok()).is_some_and(|l| l.trim_start().starts_with("de"));
         return if de {
@@ -370,7 +360,7 @@ pub async fn release_page(app: &Shared, token: &str, post: bool, headers: &axum:
     let open = open.replace("{}", if de { "Quarantäne öffnen" } else { "Open quarantine" });
     let subj = if e.subject.trim().is_empty() { if de { "(kein Betreff)" } else { "(no subject)" } } else { e.subject.as_str() };
     let card = format!(
-        "<div style=\"border:1px solid #e4e6ef;border-radius:10px;padding:12px;margin:0 0 16px\"><b style=\"overflow-wrap:anywhere\">{}</b><div style=\"color:#5e6580;font-size:13px;overflow-wrap:anywhere;margin-top:4px\">{} · {} · {}</div><div style=\"color:#5e6580;font-size:13px;margin-top:2px\">{} {}</div></div>",
+        "<div class=box><b>{}</b><div>{} · {} · {}</div><div>{} {}</div></div>",
         esc(subj),
         esc(&e.sender),
         esc(&when(e.received, de, tz)),
@@ -384,7 +374,7 @@ pub async fn release_page(app: &Shared, token: &str, post: bool, headers: &axum:
         } else {
             ("Release this message?", "The message is delivered to your inbox. Only release it if you trust the sender.", "Release")
         };
-        return page(title, &format!("{card}<p style=\"color:#3a3f55\">{ask}</p><form method=post><button style=\"{BUTTON}\">{btn}</button></form>{open}"));
+        return page(title, &format!("{card}<p>{ask}</p><form method=post><button>{btn}</button></form>{open}"));
     }
     if !crate::http::origin_ok(headers) {
         return page("Ondura", if de { "<p>Die Anfrage kam nicht von dieser Seite.</p>" } else { "<p>The request didn't come from this page.</p>" });
@@ -397,7 +387,7 @@ pub async fn release_page(app: &Shared, token: &str, post: bool, headers: &axum:
             } else {
                 ("Released", "The message was delivered to your inbox.", "Open inbox")
             };
-            page(title, &format!("{card}<p>{done}</p><p style=\"margin:18px 0 0\"><a href=\"/mail/\" style=\"{LINK}\">{inbox}</a></p>"))
+            page(title, &format!("{card}<p>{done}</p><p><a href=\"/mail/\">{inbox}</a></p>"))
         }
         Err(err) => {
             tracing::warn!("release from the quarantine failed: {err:#}");

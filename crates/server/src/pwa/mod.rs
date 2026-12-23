@@ -60,8 +60,8 @@ macro_rules! icons {
 icons!("hub", "mail", "files", "sites", "tasks", "notes", "meet", "forms", "bookings", "dms", "admin");
 
 /// Page background (the splash screen) and title bar, light theme.
-const BACKGROUND: &str = "#f5f6f8";
-const THEME: &str = "#ffffff";
+const BACKGROUND: &str = "#f2f6fc";
+const THEME: &str = "#f2f6fc";
 
 /// The name of an app in a language; the web app's language packs have
 /// every other language than English and German.

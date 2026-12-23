@@ -3791,6 +3791,35 @@ async fn denoise_files_are_served() {
     assert!(r.headers()["content-security-policy"].to_str().unwrap().contains("'wasm-unsafe-eval'"));
 }
 
+/// Every symbol the web app names is there for both themes, without sign-in.
+#[tokio::test]
+async fn symbols_are_served() {
+    use axum::http::{HeaderMap, Method};
+    let (app, _) = App::test();
+    let get = |path: String| {
+        let app = app.clone();
+        async move { super::handle(app, Method::GET, &path, "", &HeaderMap::new(), Bytes::new(), "127.0.0.1".parse().unwrap()).await }
+    };
+    let list = |name: &str| super::INDEX.split_once(&format!("const {name} = [")).unwrap().1.split_once("];").unwrap().0;
+    let mut names: Vec<&str> = list("FILE_SYMBOLS").split("[\"").skip(1).map(|s| s.split_once('"').unwrap().0).collect();
+    names.extend(list("BACKED_UP").split('"').skip(1).step_by(2));
+    names.extend(["folder", "doc", "file", "image", "video", "sound"]);
+    assert!(names.contains(&"pdf") && names.contains(&"zip") && names.contains(&"desktop"), "{names:?}");
+    for name in names {
+        let mut drawings = Vec::new();
+        for theme in ["", "dark/"] {
+            let r = get(format!("/mail/symbols/{theme}{name}.svg")).await;
+            assert_eq!(r.status(), StatusCode::OK, "{theme}{name}");
+            assert_eq!(r.headers()["content-type"], "image/svg+xml");
+            drawings.push(axum::body::to_bytes(r.into_body(), usize::MAX).await.unwrap());
+        }
+        assert_ne!(drawings[0], drawings[1], "{name}");
+    }
+    for unknown in ["nope", "dark/nope", "dark/dark/file"] {
+        assert_eq!(get(format!("/mail/symbols/{unknown}.svg")).await.status(), StatusCode::NOT_FOUND, "{unknown}");
+    }
+}
+
 #[tokio::test]
 async fn chat_members_picture_notify_and_schedule() {
     use super::chat_api as chat;

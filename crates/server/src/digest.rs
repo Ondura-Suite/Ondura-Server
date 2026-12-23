@@ -80,25 +80,25 @@ pub fn render(sites: &[SiteNews], de: bool, base: &str, tz: chrono_tz::Tz) -> (S
     let (h_news, h_events, h_channels) = if de { ("Neuigkeiten", "Termine dieser Woche", "Ungelesen in Kanälen") } else { ("News", "Events this week", "Unread in channels") };
     let mut text = format!("{subject}\n\n");
     let mut html = format!(
-        "<div style=\"font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:640px;color:#161a2e\"><h1 style=\"font-size:20px;color:#304bb4\">{}</h1>",
+        "<div style=\"font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;max-width:640px;color:#10162e\"><h1 style=\"font-size:20px;color:#2b55db\">{}</h1>",
         esc(&subject)
     );
     for s in sites {
         let site_url = format!("{base}/sites/site/{}", s.id);
         text.push_str(&format!("== {} ==\n{site_url}\n", s.name));
         html.push_str(&format!(
-            "<h2 style=\"font-size:17px;margin:22px 0 6px\"><a href=\"{}\" style=\"color:#161a2e;text-decoration:none\">{}</a></h2>",
+            "<h2 style=\"font-size:17px;margin:22px 0 6px\"><a href=\"{}\" style=\"color:#10162e;text-decoration:none\">{}</a></h2>",
             esc(&site_url),
             esc(&s.name)
         ));
         if !s.news.is_empty() {
             text.push_str(&format!("{h_news}:\n"));
-            html.push_str(&format!("<div style=\"font-weight:600;color:#5e6580;font-size:13px;margin-top:8px\">{h_news}</div>"));
+            html.push_str(&format!("<div style=\"font-weight:600;color:#4e5872;font-size:13px;margin-top:8px\">{h_news}</div>"));
             for (id, title, excerpt, by) in &s.news {
                 let url = format!("{base}/sites/page/{id}");
                 text.push_str(&format!("- {title} ({by})\n  {excerpt}\n  {url}\n"));
                 html.push_str(&format!(
-                    "<div style=\"margin:6px 0 10px\"><a href=\"{}\" style=\"color:#304bb4;font-weight:600\">{}</a> <span style=\"color:#5e6580\">· {}</span><div style=\"color:#3a3f55\">{}</div></div>",
+                    "<div style=\"margin:6px 0 10px\"><a href=\"{}\" style=\"color:#2b55db;font-weight:600\">{}</a> <span style=\"color:#4e5872\">· {}</span><div style=\"color:#3a4360\">{}</div></div>",
                     esc(&url),
                     esc(title),
                     esc(by),
@@ -108,7 +108,7 @@ pub fn render(sites: &[SiteNews], de: bool, base: &str, tz: chrono_tz::Tz) -> (S
         }
         if !s.events.is_empty() {
             text.push_str(&format!("{h_events}:\n"));
-            html.push_str(&format!("<div style=\"font-weight:600;color:#5e6580;font-size:13px;margin-top:8px\">{h_events}</div><ul style=\"margin:4px 0;padding-left:18px\">"));
+            html.push_str(&format!("<div style=\"font-weight:600;color:#4e5872;font-size:13px;margin-top:8px\">{h_events}</div><ul style=\"margin:4px 0;padding-left:18px\">"));
             for (start, title, all_day) in &s.events {
                 text.push_str(&format!("- {}: {title}\n", when(*start, *all_day)));
                 html.push_str(&format!("<li><b>{}</b> {}</li>", esc(&when(*start, *all_day)), esc(title)));
@@ -117,11 +117,11 @@ pub fn render(sites: &[SiteNews], de: bool, base: &str, tz: chrono_tz::Tz) -> (S
         }
         if !s.channels.is_empty() {
             text.push_str(&format!("{h_channels}:\n"));
-            html.push_str(&format!("<div style=\"font-weight:600;color:#5e6580;font-size:13px;margin-top:8px\">{h_channels}</div><ul style=\"margin:4px 0;padding-left:18px\">"));
+            html.push_str(&format!("<div style=\"font-weight:600;color:#4e5872;font-size:13px;margin-top:8px\">{h_channels}</div><ul style=\"margin:4px 0;padding-left:18px\">"));
             for (id, name, n) in &s.channels {
                 let url = format!("{base}/meet/{id}");
                 text.push_str(&format!("- #{name}: {n}  {url}\n"));
-                html.push_str(&format!("<li><a href=\"{}\" style=\"color:#304bb4\">#{}</a> · {n}</li>", esc(&url), esc(name)));
+                html.push_str(&format!("<li><a href=\"{}\" style=\"color:#2b55db\">#{}</a> · {n}</li>", esc(&url), esc(name)));
             }
             html.push_str("</ul>");
         }
@@ -133,7 +133,7 @@ pub fn render(sites: &[SiteNews], de: bool, base: &str, tz: chrono_tz::Tz) -> (S
         "You get this summary every Monday. To stop it: Settings in the web app, “Weekly summary of my sites”."
     };
     text.push_str(&format!("--\n{off}\n"));
-    html.push_str(&format!("<p style=\"color:#8a90a8;font-size:12px;margin-top:26px;border-top:1px solid #e4e6ef;padding-top:10px\">{}</p></div>", esc(off)));
+    html.push_str(&format!("<p style=\"color:#8a90a8;font-size:12px;margin-top:26px;border-top:1px solid #dfe5f2;padding-top:10px\">{}</p></div>", esc(off)));
     (subject, text, html)
 }
 
