@@ -331,10 +331,10 @@ always send one (only when it goes back to the sender) or never. A receipt
 is a standard `multipart/report` (RFC 8098, `displayed`) and works with other
 mail programs both ways; every request is answered at most once (table
 `mdn_answered`). Receipts that come back are recorded on the sent message and
-listed above it with who and when (table `mail_receipts`). Endpoint: `POST
-/mail/api/message/receipt` (`{ "id", "send": true|false }`); `receipt` in
-`GET /mail/api/message/<id>` holds the request (`asked`, `toSender`, `mode`)
-or the `receipts`.
+listed above it with who and when (table `mail_receipts`, at most 5,000 per
+message). Endpoint: `POST /mail/api/message/receipt` (`{ "id", "send":
+true|false }`); `receipt` in `GET /mail/api/message/<id>` holds the request
+(`asked`, `toSender`, `mode`) or the `receipts`.
 
 **S/MIME** — Settings → *S/MIME* imports your certificate with its private
 key, as a PKCS#12 file (`.p12`/`.pfx`, protected with AES/PBKDF2 or the older
@@ -1665,6 +1665,9 @@ webmail = true   # set to false to disable browser webmail
   header, which blocks cross-site requests.
 - Each mailbox only ever sees its own items; every lookup is checked against the
   signed-in user.
+- A contact, task, note or event has at most 16 MB. Lists of contacts, tasks and
+  notes show the newest 20,000 with up to 48 MB together, so a mailbox somebody
+  has filled still opens; mail apps get everything, in portions.
 - Serve webmail over HTTPS only. Behind a TLS-terminating reverse proxy, set
   `behind_proxy = true`.
 

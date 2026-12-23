@@ -1308,7 +1308,8 @@ job reads the text of new and changed files every five minutes (Office and
 OpenDocument files, PDF with `pdftotext`, RTF, HTML, plain text; up to 25 MB
 per file, a minute per run) and keeps it lower-cased in `drive_text`
 (`filetext.rs`); documents are searched in their own text. Results found by
-their content carry a `snippet` with the words around the match.
+their content carry a `snippet` with the words around the match. The first 200
+characters of a search count.
 
 **Favorites**: any file or folder the user can open can be starred; Files lists
 them under **Favorites** (`POST /mail/api/cloud/favorite` with
