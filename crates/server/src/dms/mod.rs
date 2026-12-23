@@ -1024,22 +1024,26 @@ fn assign(store: &Store, doc_id: i64, model: Option<&learn::Model>) -> Result<bo
 
 /// One archive at a time is learned from: that takes a processor for some
 /// seconds, and memory.
-struct Turn(i64, #[allow(dead_code)] MutexGuard<'static, ()>);
+struct Turn(Whose, #[allow(dead_code)] MutexGuard<'static, ()>);
 
-static AT_IT: Mutex<Vec<i64>> = Mutex::new(Vec::new());
+/// The store it is in (each test has its own) and whose it is.
+type Whose = (usize, i64);
+
+static AT_IT: Mutex<Vec<Whose>> = Mutex::new(Vec::new());
 
 impl Turn {
     /// `None`: this archive is being learned from, or will be next.
-    fn of(owner: i64) -> Option<Turn> {
+    fn of(store: &Store, owner: i64) -> Option<Turn> {
         static ONE: Mutex<()> = Mutex::new(());
+        let whose = (std::ptr::from_ref(store) as usize, owner);
         {
             let mut at_it = AT_IT.lock().unwrap_or_else(|e| e.into_inner());
-            if at_it.contains(&owner) {
+            if at_it.contains(&whose) {
                 return None;
             }
-            at_it.push(owner);
+            at_it.push(whose);
         }
-        Some(Turn(owner, ONE.lock().unwrap_or_else(|e| e.into_inner())))
+        Some(Turn(whose, ONE.lock().unwrap_or_else(|e| e.into_inner())))
     }
 }
 
@@ -1060,7 +1064,7 @@ pub fn train(store: &Store, owner: i64, asked: bool) -> Result<()> {
     if !asked && before.as_ref().is_some_and(|m| trained < m.trained + m.learned.took * 20 / 1000) {
         return Ok(());
     }
-    let Some(_turn) = Turn::of(owner) else { return Ok(()) };
+    let Some(_turn) = Turn::of(store, owner) else { return Ok(()) };
     let mut basis = store.dms_basis(owner)?;
     if before.is_some_and(|m| m.hash == basis.hash) {
         // Nothing new: only note that it is up to date.
