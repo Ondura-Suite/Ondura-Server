@@ -1490,6 +1490,12 @@ pub fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
+/// How many rows to ask for next when going through a long table, after `rows`
+/// of them came with `size` bytes: most are short, some hold megabytes.
+pub fn more_rows(rows: i64, size: usize) -> i64 {
+    if size > 1 << 20 { 20 } else { (rows * 4).min(2_000) }
+}
+
 /// Maximum size of an avatar image.
 pub const MAX_AVATAR_BYTES: usize = 1024 * 1024;
 
