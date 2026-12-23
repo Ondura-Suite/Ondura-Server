@@ -158,10 +158,7 @@ pub(crate) fn check_sign_in(app: &Shared, body: &Bytes, headers: &HeaderMap, ip:
     let (id, cd, ad, sig, handle) = decoded.map_err(|e| json_response(Err(internal(e))))?;
     let pk = match webauthn::authenticate(&app.store, &rp, &id, &cd, &ad, &sig, handle.as_deref()) {
         Ok(pk) => pk,
-        Err(e) if crate::db::failed(&e) => {
-            tracing::warn!("sign-in not checked: {e:#}");
-            return Err(super::sign_in_error(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "The sign-in can't be checked right now. Try again later."));
-        }
+        Err(e) if crate::db::failed(&e) => return Err(super::not_checked(&e)),
         Err(e) => {
             crate::audit::failed_sign_in(app, "(passkey)", what, ip, false);
             let why = super::for_people(&e).unwrap_or_else(|| "The passkey couldn't be checked.".into());
@@ -170,9 +167,10 @@ pub(crate) fn check_sign_in(app: &Shared, body: &Bytes, headers: &HeaderMap, ip:
     };
     let user = match app.store.user(pk.user_id) {
         Ok(Some(u)) if u.kind == "user" && u.enabled => u,
-        _ => return Err(super::sign_in_error(StatusCode::FORBIDDEN, "noWebmail", "This account cannot sign in here.")),
+        Ok(_) => return Err(super::sign_in_error(StatusCode::FORBIDDEN, "noWebmail", "This account cannot sign in here.")),
+        Err(e) => return Err(super::not_checked(&e)),
     };
-    if !crate::signin::allowed_from(&app.store, user.id, Some(ip)) {
+    if !crate::signin::allowed_from(&app.store, user.id, Some(ip)).map_err(|e| super::not_checked(&e))? {
         crate::audit::failed_sign_in(app, &user.email, &format!("{what} (network)"), ip, false);
         return Err(super::sign_in_error(StatusCode::FORBIDDEN, "network", "This account can't sign in from this network."));
     }

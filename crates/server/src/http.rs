@@ -84,11 +84,14 @@ pub fn router(app: Shared) -> Router {
 /// server's are refused before anything else looks at them.
 async fn known_host(State(app): State<Shared>, req: Request, next: axum::middleware::Next) -> Response {
     let host = req.headers().get(header::HOST).and_then(|v| v.to_str().ok()).or_else(|| req.uri().authority().map(|a| a.as_str())).unwrap_or("").to_string();
-    if !app.cfg.host_allowed(&host, |d| app.store.is_local_domain(d)) {
-        debug!(%host, "HTTP request for an unknown host name refused");
-        return (StatusCode::MISDIRECTED_REQUEST, "This server does not serve this host name.\n").into_response();
+    match app.cfg.host_allowed(&host, |d| app.store.is_local_domain(d)) {
+        Ok(true) => next.run(req).await,
+        Ok(false) => {
+            debug!(%host, "HTTP request for an unknown host name refused");
+            (StatusCode::MISDIRECTED_REQUEST, "This server does not serve this host name.\n").into_response()
+        }
+        Err(e) => not_checked(&e),
     }
-    next.run(req).await
 }
 
 /// `[http] hsts`: browsers use only HTTPS for the host name for a year.

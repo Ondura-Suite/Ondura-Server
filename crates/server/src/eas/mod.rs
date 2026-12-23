@@ -51,7 +51,7 @@ impl Ctx {
     /// phone or wants it wiped.
     fn may_go_on(&self) -> bool {
         let store = &self.app.store;
-        self.standing.as_ref().is_none_or(|s| s.mailbox_user(store).is_some()) && store.device(self.user.id, &self.device_id).ok().flatten().is_some_and(|d| !d.blocked && d.wipe == 0)
+        self.standing.as_ref().is_none_or(|s| matches!(s.mailbox_user(store), Ok(Some(_)))) && store.device(self.user.id, &self.device_id).ok().flatten().is_some_and(|d| !d.blocked && d.wipe == 0)
     }
 }
 
@@ -249,15 +249,19 @@ pub async fn handle(app: Shared, user: User, method: Method, query: &str, header
         debug!(device = %q.device_id, "device must provision");
         return with_server_headers(if version >= 14.0 { not_provisioned(&q.cmd) } else { status(StatusCode::from_u16(449).expect("valid status")) });
     }
-    let me = app.store.send_as_addresses(user.id).unwrap_or_default();
+    let me = match app.store.send_as_addresses(user.id) {
+        Ok(me) => me,
+        Err(e) => return crate::http::not_checked(&e),
+    };
     // Shared notebooks as notes folders (see `notebook_mirror`).
     crate::calendar_mirror::mirror_soon(&app, &user).await;
-    let standing = || {
-        let (_, password) = headers.get(header::AUTHORIZATION)?.to_str().ok().and_then(crate::auth::parse_basic)?;
-        Some(Standing::of_password(&app.store, &user, &password, Some(ip)))
+    let password = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(crate::auth::parse_basic).map(|(_, p)| p);
+    let standing = match password.filter(|_| matches!(q.cmd.as_str(), "Sync" | "Ping")).map(|p| Standing::of_password(&app.store, &user, &p, Some(ip))).transpose() {
+        Ok(standing) => standing,
+        Err(e) => return crate::http::not_checked(&e),
     };
     let ctx = Ctx {
-        standing: if matches!(q.cmd.as_str(), "Sync" | "Ping") { standing() } else { None },
+        standing,
         writer: format!("eas:{}", q.device_id),
         app: app.clone(),
         user,
@@ -312,7 +316,8 @@ pub async fn handle(app: Shared, user: User, method: Method, query: &str, header
         Ok(r) => r,
         Err(e) => {
             warn!(cmd = %q.cmd, user = %ctx.user.email, "ActiveSync error: {e:#}");
-            status(StatusCode::INTERNAL_SERVER_ERROR)
+            // Told to come back later, the phone keeps what it has.
+            if crate::db::failed(&e) { (StatusCode::SERVICE_UNAVAILABLE, [(header::RETRY_AFTER, "30")]).into_response() } else { status(StatusCode::INTERNAL_SERVER_ERROR) }
         }
     })
 }
@@ -375,9 +380,9 @@ pub fn class_name(c: FolderClass) -> &'static str {
 }
 
 /// Folder of the user by ActiveSync id.
-pub fn folder(ctx: &Ctx, id: &str) -> Option<Folder> {
-    let id: i64 = id.trim().parse().ok()?;
-    ctx.app.store.folder(id).ok().flatten().filter(|f| f.user_id == ctx.user.id)
+pub fn folder(ctx: &Ctx, id: &str) -> anyhow::Result<Option<Folder>> {
+    let Ok(id) = id.trim().parse::<i64>() else { return Ok(None) };
+    Ok(ctx.app.store.folder(id)?.filter(|f| f.user_id == ctx.user.id))
 }
 
 /// Item id from an ActiveSync ServerId (`folder:item`) or LongId.

@@ -27,24 +27,25 @@ fn visible(f: &Folder) -> bool {
     f.class != FolderClass::Root
 }
 
-fn parent_id(ctx: &Ctx, f: &Folder) -> String {
-    match f.parent_id.and_then(|p| ctx.app.store.folder(p).ok().flatten()) {
+fn parent_id(ctx: &Ctx, f: &Folder) -> Result<String> {
+    let Some(parent) = f.parent_id else { return Ok("0".into()) };
+    Ok(match ctx.app.store.folder(parent)? {
         Some(p) if p.class != FolderClass::Root => p.id.to_string(),
         _ => "0".into(),
-    }
+    })
 }
 
-fn folder_element(ctx: &Ctx, tag: &str, f: &Folder) -> Element {
-    Element::new(tag)
+fn folder_element(ctx: &Ctx, tag: &str, f: &Folder) -> Result<Element> {
+    Ok(Element::new(tag)
         .with_text("FolderHierarchy:ServerId", f.id.to_string())
-        .with_text("FolderHierarchy:ParentId", parent_id(ctx, f))
+        .with_text("FolderHierarchy:ParentId", parent_id(ctx, f)?)
         .with_text("FolderHierarchy:DisplayName", f.name.clone())
-        .with_text("FolderHierarchy:Type", folder_type(f).to_string())
+        .with_text("FolderHierarchy:Type", folder_type(f).to_string()))
 }
 
-fn hierarchy_key(ctx: &Ctx, key: &str) -> Option<i64> {
-    let key: i64 = key.trim().parse().ok()?;
-    ctx.app.store.sync_key(ctx.user.id, &ctx.device_id, HIERARCHY, key).ok().flatten().map(|p| p.changed)
+fn hierarchy_key(ctx: &Ctx, key: &str) -> Result<Option<i64>> {
+    let Ok(key) = key.trim().parse::<i64>() else { return Ok(None) };
+    Ok(ctx.app.store.sync_key(ctx.user.id, &ctx.device_id, HIERARCHY, key)?.map(|p| p.changed))
 }
 
 fn next_hierarchy_key(ctx: &Ctx, modseq: i64) -> Result<i64> {
@@ -64,7 +65,7 @@ pub fn folder_sync(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
     let base = if key.trim() == "0" {
         0
     } else {
-        match hierarchy_key(ctx, &key) {
+        match hierarchy_key(ctx, &key)? {
             Some(m) => m,
             None => return Ok(wbxml(&Element::new("FolderHierarchy:FolderSync").with_text("FolderHierarchy:Status", "9"))),
         }
@@ -74,13 +75,13 @@ pub fn folder_sync(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
     let mut count = 0;
     let mut items = Vec::new();
     for f in changes.updated.iter().filter(|f| visible(f)) {
-        items.push(folder_element(ctx, "FolderHierarchy:Update", f));
+        items.push(folder_element(ctx, "FolderHierarchy:Update", f)?);
     }
     for f in changes.deleted.iter().filter(|f| visible(f)) {
         items.push(Element::new("FolderHierarchy:Delete").with_text("FolderHierarchy:ServerId", f.id.to_string()));
     }
     for f in changes.added.iter().filter(|f| visible(f)) {
-        items.push(folder_element(ctx, "FolderHierarchy:Add", f));
+        items.push(folder_element(ctx, "FolderHierarchy:Add", f)?);
     }
     count += items.len();
     list.push_text("FolderHierarchy:Count", count.to_string());
@@ -120,12 +121,12 @@ fn folder_reply(tag: &str, status: &str, key: Option<i64>, server_id: Option<i64
 pub fn folder_create(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
     const TAG: &str = "FolderHierarchy:FolderCreate";
     let Some(d) = doc else { return Ok(folder_reply(TAG, "10", None, None)) };
-    if hierarchy_key(ctx, &d.text_of("FolderHierarchy:SyncKey").unwrap_or_default()).is_none() {
+    if hierarchy_key(ctx, &d.text_of("FolderHierarchy:SyncKey").unwrap_or_default())?.is_none() {
         return Ok(folder_reply(TAG, "9", None, None));
     }
     let name = d.text_of("FolderHierarchy:DisplayName").unwrap_or_default();
     let parent = d.text_of("FolderHierarchy:ParentId").unwrap_or_else(|| "0".into());
-    let parent_folder = if parent.trim() == "0" { None } else { folder(ctx, &parent) };
+    let parent_folder = if parent.trim() == "0" { None } else { folder(ctx, &parent)? };
     if parent.trim() != "0" && parent_folder.is_none() {
         return Ok(folder_reply(TAG, "5", None, None));
     }
@@ -153,15 +154,15 @@ fn refused(e: &anyhow::Error) -> &'static str {
 pub fn folder_update(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
     const TAG: &str = "FolderHierarchy:FolderUpdate";
     let Some(d) = doc else { return Ok(folder_reply(TAG, "10", None, None)) };
-    if hierarchy_key(ctx, &d.text_of("FolderHierarchy:SyncKey").unwrap_or_default()).is_none() {
+    if hierarchy_key(ctx, &d.text_of("FolderHierarchy:SyncKey").unwrap_or_default())?.is_none() {
         return Ok(folder_reply(TAG, "9", None, None));
     }
-    let Some(f) = d.text_of("FolderHierarchy:ServerId").and_then(|id| folder(ctx, &id)) else {
+    let Some(f) = folder(ctx, &d.text_of("FolderHierarchy:ServerId").unwrap_or_default())? else {
         return Ok(folder_reply(TAG, "4", None, None));
     };
     let parent = match d.text_of("FolderHierarchy:ParentId").as_deref().map(str::trim) {
         Some("0") | None => ctx.app.store.folder_by_role(ctx.user.id, "msgfolderroot")?.map(|r| r.id),
-        Some(p) => match folder(ctx, p) {
+        Some(p) => match folder(ctx, p)? {
             Some(pf) => Some(pf.id),
             None => return Ok(folder_reply(TAG, "5", None, None)),
         },
@@ -180,10 +181,10 @@ pub fn folder_update(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
 pub fn folder_delete(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
     const TAG: &str = "FolderHierarchy:FolderDelete";
     let Some(d) = doc else { return Ok(folder_reply(TAG, "10", None, None)) };
-    if hierarchy_key(ctx, &d.text_of("FolderHierarchy:SyncKey").unwrap_or_default()).is_none() {
+    if hierarchy_key(ctx, &d.text_of("FolderHierarchy:SyncKey").unwrap_or_default())?.is_none() {
         return Ok(folder_reply(TAG, "9", None, None));
     }
-    let Some(f) = d.text_of("FolderHierarchy:ServerId").and_then(|id| folder(ctx, &id)) else {
+    let Some(f) = folder(ctx, &d.text_of("FolderHierarchy:ServerId").unwrap_or_default())? else {
         return Ok(folder_reply(TAG, "4", None, None));
     };
     if f.role.is_some() {
@@ -270,11 +271,12 @@ fn passes_filter(item: &Item, filter: u8) -> bool {
 }
 
 /// Render the ApplicationData of an item.
-pub fn render(ctx: &Ctx, item: &Item, prefs: &BodyPrefs, full: bool) -> Element {
-    match item.kind {
+pub fn render(ctx: &Ctx, item: &Item, prefs: &BodyPrefs, full: bool) -> Result<Element> {
+    Ok(match item.kind {
         ItemKind::Mail => {
             if full {
-                let raw = ctx.app.store.mime(item.id).ok().flatten();
+                // An error, not a message without text: the phone would keep that.
+                let raw = ctx.app.store.mime(item.id)?;
                 let meeting = ["IPM.Schedule.Meeting.Request", "IPM.Schedule.Meeting.Canceled"].iter().any(|c| item.message_class.starts_with(c));
                 let meeting = if meeting { ctx.app.store.meeting_text(item) } else { None };
                 convert::email(item, raw.as_deref(), meeting.as_deref(), prefs, ctx.version, &ctx.user.email)
@@ -286,7 +288,7 @@ pub fn render(ctx: &Ctx, item: &Item, prefs: &BodyPrefs, full: bool) -> Element 
         ItemKind::Contact => convert::contact(&item.contact().unwrap_or_default(), prefs, ctx.version),
         ItemKind::Task => convert::task(&item.task().unwrap_or_default(), prefs),
         ItemKind::Note => convert::note(&item.note().unwrap_or_default(), prefs, item.received, &format!("https://{}", ctx.app.cfg.hostname)),
-    }
+    })
 }
 
 /// The most folders one request can name (Exchange has the same limit).
@@ -347,8 +349,12 @@ fn apply_commands(ctx: &Ctx, folder: &Folder, req: &CollectionRequest, room: &Ro
     let Some(cmds) = req.commands else { return Ok(()) };
     let store = &ctx.app.store;
     // Only what is in this folder. A phone that hasn't heard yet that a
-    // message was moved elsewhere must not delete it there.
-    let here = |sid: &str| item_id(sid).and_then(|id| store.item(id).ok().flatten()).filter(|i| i.user_id == ctx.user.id && i.folder_id == folder.id);
+    // message was moved elsewhere must not delete it there. (An error is one:
+    // told that something is gone, the phone drops its copy.)
+    let here = |sid: &str| -> Result<Option<Item>> {
+        let Some(id) = item_id(sid) else { return Ok(None) };
+        Ok(store.item(id)?.filter(|i| i.user_id == ctx.user.id && i.folder_id == folder.id))
+    };
     for cmd in cmds.elements() {
         match cmd.tag {
             "Add" => {
@@ -389,7 +395,7 @@ fn apply_commands(ctx: &Ctx, folder: &Folder, req: &CollectionRequest, room: &Ro
             }
             "Change" => {
                 let sid = cmd.text_of("AirSync:ServerId").unwrap_or_default();
-                let Some(item) = here(&sid) else {
+                let Some(item) = here(&sid)? else {
                     responses.push(Element::new("AirSync:Change").with_text("AirSync:ServerId", sid).with_text("AirSync:Status", "8"));
                     continue;
                 };
@@ -422,7 +428,7 @@ fn apply_commands(ctx: &Ctx, folder: &Folder, req: &CollectionRequest, room: &Ro
             }
             "Delete" => {
                 let sid = cmd.text_of("AirSync:ServerId").unwrap_or_default();
-                let Some(item) = here(&sid) else { continue };
+                let Some(item) = here(&sid)? else { continue };
                 if item.kind == ItemKind::Mail && req.deletes_as_moves && folder.role.as_deref() != Some("deleteditems") {
                     let trash = store.ensure_folder(ctx.user.id, "deleteditems")?;
                     store.move_item(item.id, trash.id, &ctx.writer)?;
@@ -433,8 +439,9 @@ fn apply_commands(ctx: &Ctx, folder: &Folder, req: &CollectionRequest, room: &Ro
             "Fetch" => {
                 let sid = cmd.text_of("AirSync:ServerId").unwrap_or_default();
                 let mut r = Element::new("AirSync:Fetch").with_text("AirSync:ServerId", sid.clone());
-                match here(&sid).map(|item| room.read(item.size, || render(ctx, &item, &req.prefs, true))) {
+                match here(&sid)?.map(|item| room.read(item.size, || render(ctx, &item, &req.prefs, true))) {
                     Some(Some(data)) => {
+                        let data = data?;
                         room.tell(data.weight());
                         r.push_text("AirSync:Status", "1");
                         r.push(data);
@@ -495,6 +502,7 @@ fn collect(ctx: &Ctx, folder: &Folder, req: &CollectionRequest, from: SyncPoint,
                 out.truncate(before.1);
                 return Ok((out, true, before.0));
             };
+            let data = data?;
             room.tell(data.weight());
             out.push(Element::new(tag).with_text("AirSync:ServerId", sid).with(data));
         }
@@ -595,7 +603,7 @@ pub async fn sync(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
     let mut seen = HashSet::new();
     for c in named {
         let mut req = parse_collection(c, default_window);
-        let folder = folder(ctx, &req.id);
+        let folder = folder(ctx, &req.id)?;
         if let Some(f) = &folder {
             // Each folder once, however often it is named.
             if !seen.insert(f.id) {
@@ -725,7 +733,7 @@ pub fn get_item_estimate(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
         let key = c.text_of("AirSync:SyncKey").unwrap_or_else(|| "0".into());
         let filter: u8 = c.child("AirSync:Options").and_then(|o| o.text_of("AirSync:FilterType")).and_then(|f| f.trim().parse().ok()).unwrap_or(0);
         let mut resp = Element::new("GetItemEstimate:Response");
-        let Some(f) = folder(ctx, &id) else {
+        let Some(f) = folder(ctx, &id)? else {
             resp.push_text("GetItemEstimate:Status", "2");
             root.push(resp);
             continue;
@@ -781,7 +789,7 @@ pub async fn ping(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
     let mut wait = Wait::new(ctx, heartbeat);
     let mut watched: HashMap<i64, Option<SyncPoint>> = HashMap::new();
     for id in &folders {
-        let Some(f) = folder(ctx, id) else {
+        let Some(f) = folder(ctx, id)? else {
             return Ok(ping_status("7"));
         };
         watched.insert(f.id, store.latest_sync_key(ctx.user.id, &ctx.device_id, &f.id.to_string())?.map(|(_, p)| p));

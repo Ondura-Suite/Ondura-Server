@@ -285,7 +285,10 @@ chosen time (later today, tomorrow morning, Monday morning, or any time up to a
 year ahead). Waiting messages are listed under **Scheduled** in the folder list;
 editing one stops it and opens it as a draft. The server sends them when due,
 even with the browser closed; a message that can't be sent goes back to Drafts
-with a notice. Endpoints: `POST /mail/api/send` with `"sendAt"`, `GET
+with its files, and a notice says why. If the server stops in the middle of
+sending one, nobody knows whether it went out: it isn't sent again but is put
+into Drafts half an hour later, with the notice to look into *Sent Items*
+first. Endpoints: `POST /mail/api/send` with `"sendAt"`, `GET
 /mail/api/scheduled`, `POST /mail/api/scheduled/cancel`.
 
 **Mail merge** — *Mail merge* in a new message sends every address in *To*

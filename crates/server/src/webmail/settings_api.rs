@@ -1,6 +1,7 @@
 //! Account settings: display name, signature, out-of-office, forwarding,
 //! and self-service password change.
 
+use anyhow::bail;
 use axum::body::Bytes;
 use serde::Deserialize;
 use serde_json::json;
@@ -8,7 +9,7 @@ use serde_json::json;
 use super::{bad, internal, parse, ApiResult};
 use crate::app::Shared;
 use crate::auth;
-use crate::store::User;
+use crate::store::{OofSettings, User, UserSettings};
 
 /// Longest time a sent message can be held for undo.
 pub const MAX_UNDO_SEND: u32 = 30;
@@ -114,77 +115,76 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             app.store.update_user(user.id, Some(name), None, None, None).map_err(internal)?;
         }
     }
-    let mut s = app.store.settings(user.id).map_err(internal)?;
-    if let Some(sig) = b.signature {
-        s.signature = sig;
-    }
-    if let Some(secs) = b.undo_send {
-        if secs > MAX_UNDO_SEND {
-            return Err(bad("The undo time can be at most 30 seconds."));
+    let change = |s: &mut UserSettings| {
+        if let Some(sig) = b.signature {
+            if sig.len() > crate::signatures::MAX_BYTES {
+                bail!("The signature is too long.");
+            }
+            s.signature = sig;
         }
-        s.undo_send = secs;
-    }
-    if let Some(v) = b.signature_new_only {
-        s.signature_new_only = v;
-    }
-    if let Some(v) = b.site_digest {
-        s.no_site_digest = !v;
-    }
-    if let Some(v) = b.quarantine_notice {
-        s.no_quarantine_notice = !v;
-    }
-    if let Some(mut m) = b.meet {
-        // Blocking goes through /chat/block.
-        m.blocked = std::mem::take(&mut s.meet.blocked);
-        s.meet = m;
-    }
-    if let Some(r) = b.read_receipts {
-        if !["", "always", "never"].contains(&r.as_str()) {
-            return Err(bad("unknown read receipt choice"));
+        if let Some(secs) = b.undo_send {
+            if secs > MAX_UNDO_SEND {
+                bail!("The undo time can be at most 30 seconds.");
+            }
+            s.undo_send = secs;
         }
-        s.read_receipts = r;
-    }
-    if let Some(v) = b.theme {
-        if !["", "system", "light", "dark"].contains(&v.as_str()) {
-            return Err(bad("unknown theme"));
+        if let Some(v) = b.signature_new_only {
+            s.signature_new_only = v;
         }
-        s.theme = v;
-    }
-    if let Some(v) = b.accent {
-        if v != "blue" && !crate::i18n::ACCENTS.contains(&v.as_str()) {
-            return Err(bad("unknown accent colour"));
+        if let Some(v) = b.site_digest {
+            s.no_site_digest = !v;
         }
-        s.accent = v;
-    }
-    if let Some(l) = b.language {
-        if !crate::i18n::LANGUAGES.iter().any(|(code, _)| *code == l) {
-            return Err(bad("unknown language"));
+        if let Some(v) = b.quarantine_notice {
+            s.no_quarantine_notice = !v;
         }
-        s.language = Some(l);
-    }
-    if let Some(o) = b.oof {
-        s.oof.state = o.state;
-        s.oof.internal_reply = o.internal_reply;
-        s.oof.external_reply = o.external_reply;
-        s.oof.external_audience = if o.external_audience.is_empty() { "All".into() } else { o.external_audience };
-        s.oof.start = o.start;
-        s.oof.end = o.end;
-        s.oof = s.oof.checked().map_err(|e| bad(e.to_string()))?;
-    }
-    if let Some(f) = b.forward_to {
-        let f = f.trim();
-        s.forward_to = if f.is_empty() { None } else { Some(f.to_string()) };
-    }
-    if let Some(k) = b.keep_forwarded_copy {
-        s.keep_forwarded_copy = k;
-    }
-    if let Some(n) = b.nextcloud {
-        s.nextcloud = n;
-    }
-    if let Some(f) = b.focused_inbox {
-        s.focused_inbox = f;
-    }
-    app.store.set_settings(user.id, &s).map_err(internal)?;
+        if let Some(mut m) = b.meet {
+            // Blocking goes through /chat/block.
+            m.blocked = std::mem::take(&mut s.meet.blocked);
+            s.meet = m;
+        }
+        if let Some(r) = b.read_receipts {
+            if !["", "always", "never"].contains(&r.as_str()) {
+                bail!("unknown read receipt choice");
+            }
+            s.read_receipts = r;
+        }
+        if let Some(v) = b.theme {
+            if !["", "system", "light", "dark"].contains(&v.as_str()) {
+                bail!("unknown theme");
+            }
+            s.theme = v;
+        }
+        if let Some(v) = b.accent {
+            if v != "blue" && !crate::i18n::ACCENTS.contains(&v.as_str()) {
+                bail!("unknown accent colour");
+            }
+            s.accent = v;
+        }
+        if let Some(l) = b.language {
+            if !crate::i18n::LANGUAGES.iter().any(|(code, _)| *code == l) {
+                bail!("unknown language");
+            }
+            s.language = Some(l);
+        }
+        if let Some(o) = b.oof {
+            let external_audience = if o.external_audience.is_empty() { "All".into() } else { o.external_audience };
+            s.set_oof(OofSettings { state: o.state, start: o.start, end: o.end, internal_reply: o.internal_reply, external_reply: o.external_reply, external_audience }.checked()?);
+        }
+        if let Some(f) = b.forward_to {
+            s.forward(&f)?;
+        }
+        if let Some(k) = b.keep_forwarded_copy {
+            s.keep_forwarded_copy = k;
+        }
+        if let Some(n) = b.nextcloud {
+            s.nextcloud = n;
+        }
+        if let Some(f) = b.focused_inbox {
+            s.focused_inbox = f;
+        }
+        Ok(())
+    };
+    app.store.change_settings(user.id, change).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -296,9 +296,9 @@ pub fn two_step_disable(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// app passwords.
 pub fn app_passwords(app: &Shared, user: &User) -> ApiResult {
     let items = app.store.app_passwords(user.id).map_err(internal)?;
-    let two_step = !matches!(app.store.password_step(user.id), crate::signin::PasswordStep::Enough);
-    let by_rule = app.store.app_passwords_by_rule(user.id);
-    let only = app.store.apps_need_app_password(user.id);
+    let two_step = app.store.password_step(user.id).map_err(internal)? != crate::signin::PasswordStep::Enough;
+    let by_rule = app.store.app_passwords_by_rule(user.id).map_err(internal)?;
+    let only = app.store.apps_need_app_password(user.id).map_err(internal)?;
     Ok(json!({
         "items": items.iter().map(|(id, name, created, used)| json!({ "id": id, "name": name, "created": created, "lastUsed": used })).collect::<Vec<_>>(),
         "appPasswordsOnly": only,
@@ -342,9 +342,11 @@ pub fn set_app_passwords_only(app: &Shared, user: &User, body: &Bytes) -> ApiRes
         on: bool,
     }
     let b: B = parse(body)?;
-    let mut s = app.store.settings(user.id).map_err(internal)?;
-    s.app_passwords_only = b.on;
-    app.store.set_settings(user.id, &s).map_err(internal)?;
+    let change = |s: &mut UserSettings| {
+        s.app_passwords_only = b.on;
+        Ok(())
+    };
+    app.store.change_settings(user.id, change).map_err(internal)?;
     crate::auth::forget(user.id);
     Ok(json!({ "ok": true }))
 }

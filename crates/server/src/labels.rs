@@ -162,7 +162,8 @@ pub fn of_mail(store: &Store, raw: &[u8]) -> Result<Option<Label>> {
 pub fn check_mail(store: &Store, raw: &[u8], recipients: &[String]) -> Result<()> {
     let Some(l) = of_mail(store, raw)? else { return Ok(()) };
     if l.internal_only {
-        let outside: Vec<&String> = recipients.iter().filter(|r| !r.rsplit_once('@').is_some_and(|(_, d)| store.is_local_domain(d))).collect();
+        let own = store.local_domains()?;
+        let outside: Vec<&String> = recipients.iter().filter(|r| !own.has_address(r)).collect();
         if !outside.is_empty() {
             bail!("Mail labelled \u{201c}{}\u{201d} stays inside the organisation; it can't go to {}.", l.name, outside.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", "));
         }

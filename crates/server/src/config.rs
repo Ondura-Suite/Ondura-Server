@@ -548,18 +548,19 @@ impl Config {
     /// Whether HTTP(S) requests for `host` (a `Host` header) are answered:
     /// always, unless `only_known_hosts` is on (see there). `local_domain`
     /// tells whether a mail domain is one of the server's.
-    pub fn host_allowed(&self, host: &str, local_domain: impl Fn(&str) -> bool) -> bool {
+    pub fn host_allowed(&self, host: &str, local_domain: impl Fn(&str) -> anyhow::Result<bool>) -> anyhow::Result<bool> {
         if !self.http.only_known_hosts {
-            return true;
+            return Ok(true);
         }
         let host = strip_port(host).trim_end_matches('.').to_ascii_lowercase();
         if host.is_empty() {
-            return false;
+            return Ok(false);
         }
-        if host == "localhost" || host.trim_start_matches('[').trim_end_matches(']').parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()) {
-            return true;
+        let this_machine = host == "localhost" || host.trim_start_matches('[').trim_end_matches(']').parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback());
+        if this_machine || self.is_own_host(&host) || self.http.extra_hosts.contains(&host) {
+            return Ok(true);
         }
-        self.is_own_host(&host) || self.http.extra_hosts.contains(&host) || host.strip_prefix("autodiscover.").is_some_and(local_domain)
+        host.strip_prefix("autodiscover.").map_or(Ok(false), local_domain)
     }
 
     /// Domain of the web app's session cookie when apps have host names of

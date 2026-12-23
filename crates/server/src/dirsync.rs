@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::Shared;
 use crate::db::{OptionalExtension, params};
 use crate::ldap::{Conn, Entry, Target};
-use crate::store::{Store, now};
+use crate::store::{LocalDomains, Store, now};
 
 pub const DEFAULT_USER_FILTER: &str = "(&(objectClass=person)(mail=*))";
 const MAX_ENTRIES: usize = 50_000;
@@ -108,8 +108,7 @@ impl LdapSettings {
 
 /// The settings as stored (sign-in only has the store at hand).
 fn current(store: &Store) -> Result<LdapSettings> {
-    let raw = store.get_meta(crate::app::SETTINGS_KEY)?;
-    Ok(raw.and_then(|raw| serde_json::from_str::<crate::app::SettingsOverrides>(&raw).ok()).and_then(|o| o.ldap).unwrap_or_default())
+    Ok(crate::app::SettingsOverrides::stored(store)?.ldap.unwrap_or_default())
 }
 
 /// What a run did.
@@ -292,14 +291,11 @@ pub fn run_if_due(app: &Shared) {
     }
 }
 
-fn is_local(store: &Store, address: &str) -> bool {
-    address.rsplit_once('@').is_some_and(|(_, d)| store.is_local_domain(d))
-}
-
 /// Keep one person's account in step with their entry `e`.
 #[allow(clippy::too_many_arguments)]
 fn person(
     store: &Store,
+    own: &LocalDomains,
     e: &Entry,
     id: &str,
     started: i64,
@@ -308,7 +304,7 @@ fn person(
     seen: &mut std::collections::HashSet<i64>,
     report: &mut Report,
 ) -> Result<()> {
-    let Some(mail) = e.text("mail").map(|m| m.to_ascii_lowercase()).filter(|m| is_local(store, m)) else {
+    let Some(mail) = e.text("mail").map(|m| m.to_ascii_lowercase()).filter(|m| own.has_address(m)) else {
         report.skipped += 1;
         return Ok(());
     };
@@ -386,7 +382,7 @@ fn person(
     // Further addresses: `smtp:` entries of proxyAddresses (AD).
     for a in e.texts("proxyAddresses") {
         if let Some(addr) = a.strip_prefix("smtp:").map(|x| x.to_ascii_lowercase())
-            && is_local(store, &addr)
+            && own.has_address(&addr)
             && store.resolve_address(&addr)?.is_none_or(|(_, exact)| !exact)
         {
             store.add_alias(&addr, user.id)?;
@@ -402,6 +398,9 @@ fn person(
 fn sync(app: &Shared, s: &LdapSettings, report: &mut Report) -> Result<()> {
     let store = &app.store;
     let started = report.at;
+    // Read once and first: without the domains every entry would look like
+    // somebody from elsewhere, and so like somebody who has left.
+    let own = store.local_domains()?;
     let mut c = open(s)?;
     let entries = c.search(&s.base_dn, s.user_filter(), USER_ATTRS, MAX_ENTRIES)?;
     let groups = if s.group_filter.trim().is_empty() { vec![] } else { c.search(&s.base_dn, &s.group_filter, GROUP_ATTRS, MAX_ENTRIES)? };
@@ -413,7 +412,7 @@ fn sync(app: &Shared, s: &LdapSettings, report: &mut Report) -> Result<()> {
     // DN → address, for managers and group members.
     let mut by_dn: HashMap<String, String> = HashMap::new();
     for e in &entries {
-        if let Some(m) = e.text("mail").map(|m| m.to_ascii_lowercase()).filter(|m| is_local(store, m)) {
+        if let Some(m) = e.text("mail").map(|m| m.to_ascii_lowercase()).filter(|m| own.has_address(m)) {
             by_dn.insert(e.dn.to_ascii_lowercase(), m);
         }
     }
@@ -424,7 +423,7 @@ fn sync(app: &Shared, s: &LdapSettings, report: &mut Report) -> Result<()> {
     let mut failed: std::collections::HashSet<String> = std::collections::HashSet::new();
     for e in &entries {
         let id = guid(e);
-        if let Err(why) = person(store, e, &id, started, &found, &by_dn, &mut seen, report) {
+        if let Err(why) = person(store, &own, e, &id, started, &found, &by_dn, &mut seen, report) {
             tracing::warn!(dn = %e.dn, "directory entry skipped: {why:#}");
             report.skipped += 1;
             failed.insert(id);
@@ -454,7 +453,7 @@ fn sync(app: &Shared, s: &LdapSettings, report: &mut Report) -> Result<()> {
             let id = guid(g);
             let cn = g.text("cn").unwrap_or_default();
             let address = match g.text("mail").map(|m| m.to_ascii_lowercase()) {
-                Some(m) if is_local(store, &m) => m,
+                Some(m) if own.has_address(&m) => m,
                 Some(_) => continue,
                 None => match &domain {
                     Some(d) if !cn.is_empty() => format!("{}@{d}", cn.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '-' }).collect::<String>().trim_matches('-')),

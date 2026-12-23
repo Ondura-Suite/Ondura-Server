@@ -504,3 +504,90 @@ async fn folders_that_hold_each_other_end_the_list() {
     let r = tokio::time::timeout(std::time::Duration::from_secs(10), cmd(&mut c, "a2 LIST \"\" \"*\"")).await.unwrap();
     assert!(r.contains("INBOX") && r.contains("a2 OK") && r.len() < 100_000, "{}", r.len());
 }
+
+/// While the database can't answer, a program is told just that. If it were
+/// told that nothing is there, it would drop its copies; if it were told that
+/// something is done, it would delete what it believes to be copied.
+#[tokio::test]
+async fn nothing_looks_gone_or_done_while_the_database_is_away() {
+    let (mut c, user, app, inbox) = opened().await;
+    let ids = || app.store.mailbox_items(inbox.id).unwrap().iter().map(|i| i.id).collect::<Vec<_>>();
+    let before = ids();
+    cmd(&mut c, "a0 STORE 1 +FLAGS (\\Deleted)").await;
+    let lines = [
+        ("folders", "LIST \"\" \"*\""),
+        ("folders", "STATUS INBOX (MESSAGES)"),
+        ("items", "STATUS INBOX (MESSAGES)"),
+        ("items", "FETCH 1:2 (UID BODY[])"),
+        ("items", "SEARCH BODY Nummer"),
+        ("items", "COPY 1:2 Drafts"),
+        ("folders", "COPY 1:2 Drafts"),
+        ("items", "MOVE 1:2 Drafts"),
+        ("folders", "MOVE 1:2 Drafts"),
+        ("folders", "EXPUNGE"),
+        ("items", "EXPUNGE"),
+        ("items", "STORE 2 +FLAGS (\\Seen)"),
+        ("folders", "CREATE Neu"),
+    ];
+    for (n, (table, line)) in lines.into_iter().enumerate() {
+        let away = app.store.take_away(table);
+        let r = cmd(&mut c, &format!("b{n} {line}")).await;
+        drop(away);
+        assert_eq!(r, format!("b{n} NO [UNAVAILABLE] Try again later\r\n"), "{line}");
+        assert_eq!(ids(), before, "{line}");
+    }
+    // The connection goes on as if nothing had been.
+    let r = cmd(&mut c, "c1 FETCH 1:2 (FLAGS BODY[TEXT])").await;
+    assert!(r.contains("Nummer 0") && r.contains("Nummer 1") && r.contains("c1 OK"), "{r}");
+    for folder in ["drafts", "deleteditems"] {
+        assert!(app.store.mailbox_items(app.store.folder_by_role(user.id, folder).unwrap().unwrap().id).unwrap().is_empty(), "{folder}");
+    }
+    // A folder that can't be opened isn't an empty one.
+    let away = app.store.take_away("items");
+    let r = cmd(&mut c, "c2 SELECT INBOX").await;
+    drop(away);
+    assert!(r.contains("c2 NO [UNAVAILABLE]") && !r.contains("EXISTS"), "{r}");
+    assert!(!cmd(&mut c, "c3 FETCH 1 (FLAGS)").await.contains("c3 OK"));
+    assert!(cmd(&mut c, "c4 SELECT INBOX").await.contains("* 2 EXISTS"));
+    let r = cmd(&mut c, "c5 EXPUNGE").await;
+    assert!(r.contains("* 1 EXPUNGE") && r.contains("c5 OK"), "{r}");
+}
+
+#[tokio::test]
+async fn waiting_for_mail_goes_on_when_the_database_is_back() {
+    let (mut c, user, app, inbox) = opened().await;
+    let new = |n: u32| {
+        let raw = format!("Subject: Neu {n}\r\n\r\nx");
+        app.store.insert_mail(NewMail { user_id: user.id, folder_id: inbox.id, mime: raw.as_bytes(), flags: 0, received: now() + 10, writer: "smtp" }).unwrap()
+    };
+    c.write_all(b"a1 IDLE\r\n").await.unwrap();
+    let mut tmp = [0u8; 256];
+    let n = c.read(&mut tmp).await.unwrap();
+    assert!(tmp[..n].starts_with(b"+ "));
+    // Woken by a mail, it can't look.
+    new(1);
+    let away = app.store.take_away("items");
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    drop(away);
+    new(2);
+    let mut heard = String::new();
+    while !heard.contains("* 4 EXISTS") {
+        let n = tokio::time::timeout(std::time::Duration::from_secs(5), c.read(&mut tmp)).await.expect("no news while idling").unwrap();
+        assert!(n > 0, "it ended: {heard}");
+        heard.push_str(&String::from_utf8_lossy(&tmp[..n]));
+    }
+    c.write_all(b"DONE\r\n").await.unwrap();
+    assert!(read_until_tag(&mut c, "a1").await.contains("a1 OK"));
+}
+
+#[tokio::test]
+async fn a_sign_in_that_cannot_be_checked_is_no_wrong_password() {
+    let (mut c, _, app) = connect().await;
+    read_greeting(&mut c).await;
+    let away = app.store.take_away("users");
+    let r = cmd(&mut c, "a1 LOGIN niklas@example.com secret").await;
+    drop(away);
+    assert!(r.contains("a1 NO [UNAVAILABLE]"), "{r}");
+    assert!(cmd(&mut c, "a2 LOGIN niklas@example.com wrong").await.contains("a2 NO LOGIN failed"));
+    assert!(cmd(&mut c, "a3 LOGIN niklas@example.com secret").await.contains("a3 OK"));
+}

@@ -12,7 +12,7 @@ use super::mail_api::query_param;
 use super::{ApiResult, bad, internal, not_found, parse};
 use crate::app::Shared;
 use crate::filestore::New;
-use crate::store::User;
+use crate::store::{User, UserSettings};
 
 /// The caller's conversation and when they joined it (404 for others).
 fn joined(app: &Shared, user: &User, chat: i64) -> Result<(crate::chat::Chat, i64), (StatusCode, String)> {
@@ -28,7 +28,7 @@ fn joined(app: &Shared, user: &User, chat: i64) -> Result<(crate::chat::Chat, i6
 /// blocked them (one-to-one chats).
 fn writable(app: &Shared, user: &User, chat: i64) -> Result<crate::chat::Chat, (StatusCode, String)> {
     let (c, _) = joined(app, user, chat)?;
-    if blocked_by_other(app, user, &c) {
+    if blocked_by_other(app, user, &c).map_err(internal)? {
         return Err(bad("This person doesn't take messages from you."));
     }
     Ok(c)
@@ -47,11 +47,11 @@ fn seen(app: &Shared, user: &User, m: &crate::chat::ChatMessage) -> Result<(), (
 /// An account people can chat with.
 fn person(app: &Shared, user: &User, email: &str) -> Result<User, (StatusCode, String)> {
     let email = email.trim();
-    let other = (email.contains('@')).then(|| app.store.user_for_login(email).ok().flatten()).flatten().filter(|u| u.kind == "user" && u.enabled);
-    match other {
+    let other = if email.contains('@') { app.store.user_for_login(email).map_err(internal)? } else { None };
+    match other.filter(|u| u.kind == "user" && u.enabled) {
         Some(u) if u.id == user.id => Err(bad("That's you.")),
         Some(u) => Ok(u),
-        None if crate::federation::is_external(app, email) => Err(bad(format!("{email} is in another organisation; people from other organisations can only be in one-to-one conversations."))),
+        None if crate::federation::is_external(app, email).map_err(internal)? => Err(bad(format!("{email} is in another organisation; people from other organisations can only be in one-to-one conversations."))),
         None => Err(bad(format!("There is no account for {email}."))),
     }
 }
@@ -192,7 +192,7 @@ pub async fn open(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     let id = match b.email {
         // Someone on another Ondura server (see `federation`).
-        Some(e) if app.store.user_for_login(e.trim()).ok().flatten().is_none() && crate::federation::is_external(app, &e) => crate::federation::open_chat(app, user, &e).await.map_err(internal)?,
+        Some(e) if app.store.user_for_login(e.trim()).map_err(internal)?.is_none() && crate::federation::is_external(app, &e).map_err(internal)? => crate::federation::open_chat(app, user, &e).await.map_err(internal)?,
         Some(e) => {
             let other = person(app, user, &e)?;
             app.store.direct_chat(user.id, other.id).map_err(internal)?
@@ -268,10 +268,17 @@ fn receipts_on(app: &Shared, user: i64) -> bool {
     app.store.settings(user).map(|s| s.meet.read_receipts).unwrap_or(true)
 }
 
-/// In a one-to-one chat: the other person blocked `user`.
-pub(super) fn blocked_by_other(app: &Shared, user: &User, chat: &crate::chat::Chat) -> bool {
-    chat.kind == "direct"
-        && app.store.chat_members(chat.id).unwrap_or_default().iter().filter(|m| m.user_id != user.id).any(|m| app.store.settings(m.user_id).is_ok_and(|s| s.meet.blocked.contains(&user.id)))
+/// In a one-to-one chat: the other person blocked `user`. (Someone on another
+/// server blocks there; what that means here is in their contact.)
+pub(super) fn blocked_by_other(app: &Shared, user: &User, chat: &crate::chat::Chat) -> anyhow::Result<bool> {
+    if chat.kind == "direct" {
+        for m in app.store.chat_members(chat.id)?.iter().filter(|m| m.user_id != user.id && !m.external) {
+            if app.store.settings(m.user_id)?.meet.blocked.contains(&user.id) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// POST /chat/block { email, block } — block or unblock someone.
@@ -286,12 +293,14 @@ pub fn block(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if other.id == user.id {
         return Err(bad("You can't block yourself."));
     }
-    let mut s = app.store.settings(user.id).map_err(internal)?;
-    s.meet.blocked.retain(|i| *i != other.id);
-    if b.block {
-        s.meet.blocked.push(other.id);
-    }
-    app.store.set_settings(user.id, &s).map_err(internal)?;
+    let change = |s: &mut UserSettings| {
+        s.meet.blocked.retain(|i| *i != other.id);
+        if b.block {
+            s.meet.blocked.push(other.id);
+        }
+        Ok(())
+    };
+    app.store.change_settings(user.id, change).map_err(internal)?;
     Ok(json!({ "ok": true, "blocked": b.block }))
 }
 
@@ -329,7 +338,7 @@ pub fn post(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     // Other servers get plain text.
     let (text, fmt, importance) = if ext.is_some() { (crate::chat::plain(&b.body, b.fmt), false, 0) } else { (b.body.clone(), b.fmt, b.importance) };
-    let o = crate::chat::SendOpts { reply_to: b.reply_to, fmt, importance, forward: None };
+    let o = crate::chat::SendOpts { reply_to: b.reply_to, fmt, importance, ..Default::default() };
     let m = app.store.post_chat(b.chat, user.id, &text, o).map_err(internal)?;
     if let Some(c) = &ext {
         crate::federation::sent(app, user, c, &m).map_err(internal)?;
@@ -759,7 +768,7 @@ pub fn forward(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     for c in targets {
         local_only(app, c)?;
         app.store.unhide_chat(c, user.id).map_err(internal)?;
-        let o = crate::chat::SendOpts { reply_to: None, fmt: b.fmt, importance: 0, forward: Some(fwd.clone()) };
+        let o = crate::chat::SendOpts { fmt: b.fmt, forward: Some(fwd.clone()), ..Default::default() };
         let out = match &m.file {
             Some(f) => {
                 let there = files_dir(app, m.chat_id).join(f.id.to_string());
@@ -1019,31 +1028,47 @@ pub fn reschedule(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 
 /// Sends the scheduled messages whose time has come (scheduler, every 30 s).
 pub fn send_scheduled(app: &Shared) {
-    let due = match app.store.take_due_scheduled(crate::store::now()) {
+    let due = match app.store.due_scheduled(crate::store::now()) {
         Ok(d) => d,
         Err(e) => return tracing::warn!("scheduled chat messages: {e:#}"),
     };
     for s in due {
-        crate::services::held("sending a scheduled chat message", || send_one_scheduled(app, &s));
+        match crate::services::held("sending a scheduled chat message", || send_one_scheduled(app, &s)) {
+            Some(Ok(true)) => {}
+            // Not sent, and it won't be: it leaves the queue.
+            Some(Ok(false)) | None => {
+                let _ = app.store.reschedule_chat(s.id, s.user_id, 0);
+            }
+            // The database can't tell: it stays for the next run.
+            Some(Err(e)) => tracing::warn!("a scheduled chat message waits: {e:#}"),
+        }
     }
 }
 
-fn send_one_scheduled(app: &Shared, s: &crate::chat::Scheduled) {
+/// Posts a message that waited; `false`: it can't be posted any more.
+fn send_one_scheduled(app: &Shared, s: &crate::chat::Scheduled) -> anyhow::Result<bool> {
     // Still in the conversation?
-    if !matches!(app.store.chat_joined(s.chat_id, s.user_id), Ok(Some(_))) {
-        return;
+    if app.store.chat_joined(s.chat_id, s.user_id)?.is_none() {
+        return Ok(false);
     }
-    let Ok(Some(user)) = app.store.user(s.user_id) else { return };
+    let Some(user) = app.store.user(s.user_id)?.filter(|u| u.enabled) else { return Ok(false) };
     // Blocked in the meantime: the message isn't delivered.
-    if !user.enabled || writable(app, &user, s.chat_id).is_err() {
-        return;
+    match writable(app, &user, s.chat_id) {
+        Ok(_) => {}
+        Err((code, why)) if code.is_server_error() => anyhow::bail!("{why}"),
+        Err(_) => return Ok(false),
     }
     let reply_to = (s.reply_to > 0).then_some(s.reply_to);
-    let o = crate::chat::SendOpts { reply_to, fmt: s.fmt, importance: s.importance, forward: None };
+    let o = crate::chat::SendOpts { reply_to, fmt: s.fmt, importance: s.importance, forward: None, waiting: Some(s.id) };
     match app.store.post_chat(s.chat_id, s.user_id, &s.body, o) {
         Ok(m) => note_mentions(app, &user, s.chat_id, &s.body, s.fmt, m.id),
-        Err(e) => tracing::warn!("sending a scheduled chat message failed: {e:#}"),
+        Err(e) if crate::db::failed(&e) => return Err(e),
+        Err(e) => {
+            tracing::warn!("sending a scheduled chat message failed: {e:#}");
+            return Ok(false);
+        }
     }
+    Ok(true)
 }
 
 /// GET /chat/preview?url= — a link's title, text and picture (Open Graph),

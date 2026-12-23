@@ -1327,10 +1327,12 @@ CREATE TABLE IF NOT EXISTS scheduled_mail (
     send_at INTEGER NOT NULL,
     subject TEXT NOT NULL DEFAULT '',
     recipients TEXT NOT NULL DEFAULT '',
-    body TEXT NOT NULL,
-    created INTEGER NOT NULL
+    created INTEGER NOT NULL,
+    started INTEGER NOT NULL DEFAULT 0,
+    body TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS scheduled_mail_due ON scheduled_mail(send_at);
+CREATE INDEX IF NOT EXISTS scheduled_mail_started ON scheduled_mail(started, send_at, user_id);
 CREATE TABLE IF NOT EXISTS snoozed_mail (
     item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -1762,6 +1764,27 @@ pub struct OofSettings {
     pub external_reply: String,
     /// `None`, `Known` or `All`.
     pub external_audience: String,
+}
+
+impl UserSettings {
+    /// Pass mail on to this address (empty: to nobody).
+    pub fn forward(&mut self, address: &str) -> Result<()> {
+        let address = address.trim();
+        if !address.is_empty() && !(address.contains('@') && crate::smtp::outbound::wire_safe(address)) {
+            bail!("invalid forwarding address");
+        }
+        self.forward_to = (!address.is_empty()).then(|| address.to_string());
+        Ok(())
+    }
+
+    /// New out-of-office settings. Switched on or off, everybody gets an
+    /// answer again.
+    pub fn set_oof(&mut self, oof: OofSettings) {
+        if oof.state != self.oof.state {
+            self.oof_sent.clear();
+        }
+        self.oof = oof;
+    }
 }
 
 impl OofSettings {
@@ -2636,13 +2659,16 @@ impl Store {
         Ok(rows)
     }
 
-    pub fn is_local_domain(&self, domain: &str) -> bool {
-        self.db_read()
-            .query_row("SELECT 1 FROM domains WHERE name = ?1", [domain.trim().trim_end_matches('.').to_ascii_lowercase()], |_| Ok(()))
-            .optional()
-            .ok()
-            .flatten()
-            .is_some()
+    /// Whether the server takes the mail for a domain. An error when it can't
+    /// be told: mail for the domain would be refused for good otherwise, as
+    /// mail for somebody else.
+    pub fn is_local_domain(&self, domain: &str) -> Result<bool> {
+        Ok(self.db_read().query_row("SELECT 1 FROM domains WHERE name = ?1", [domain.trim().trim_end_matches('.').to_ascii_lowercase()], |_| Ok(())).optional()?.is_some())
+    }
+
+    /// The server's domains, to look up many addresses in.
+    pub fn local_domains(&self) -> Result<LocalDomains> {
+        Ok(LocalDomains(self.domains()?.into_iter().collect()))
     }
 
     // -------------------------------------------------------------- users
@@ -2651,7 +2677,7 @@ impl Store {
     pub fn create_user(&self, email: &str, name: &str, password: &str, kind: &str) -> Result<User> {
         let email = normalize_address(email)?;
         let domain = email.rsplit_once('@').map(|(_, d)| d.to_string()).unwrap_or_default();
-        if !self.is_local_domain(&domain) {
+        if !self.is_local_domain(&domain)? {
             bail!("domain {domain} is not managed by this server (add it first)");
         }
         if self.resolve_address(&email)?.is_some_and(|(_, exact)| exact) {
@@ -2888,7 +2914,7 @@ impl Store {
 
     pub fn settings(&self, id: i64) -> Result<UserSettings> {
         let s: String = self.db_read().query_row("SELECT settings FROM users WHERE id = ?1", [id], |r| r.get(0))?;
-        Ok(serde_json::from_str(&s).unwrap_or_default())
+        lenient(&s, "settings of an account")
     }
 
     // ------------------------------------------------------- server settings
@@ -3136,9 +3162,31 @@ impl Store {
         Ok(())
     }
 
+    /// Whether the database can't be asked at the moment.
+    pub fn is_away(&self) -> bool {
+        self.db_read().query_row("SELECT 1", params![], |_| Ok(())).is_err()
+    }
+
+    /// Change a person's settings: read, changed and written in one go. A
+    /// change made at the same moment elsewhere (the automatic reply notes
+    /// whom it answered) would otherwise be undone.
+    pub fn change_settings<R>(&self, id: i64, change: impl FnOnce(&mut UserSettings) -> Result<R>) -> Result<R> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let text: String = tx.query_row("SELECT settings FROM users WHERE id = ?1", [id], |r| r.get(0))?;
+        let mut settings = lenient(&text, "settings of an account")?;
+        let out = change(&mut settings)?;
+        tx.execute("UPDATE users SET settings = ?1 WHERE id = ?2", params![serde_json::to_string(&settings)?, id])?;
+        tx.commit()?;
+        Ok(out)
+    }
+
+    #[cfg(test)]
     pub fn set_settings(&self, id: i64, settings: &UserSettings) -> Result<()> {
-        self.db().execute("UPDATE users SET settings = ?1 WHERE id = ?2", params![serde_json::to_string(settings)?, id])?;
-        Ok(())
+        self.change_settings(id, |s| {
+            *s = settings.clone();
+            Ok(())
+        })
     }
 
     /// What counts towards the mailbox quota: not copies for mail apps, not
@@ -3163,7 +3211,7 @@ impl Store {
     pub fn add_alias(&self, address: &str, user_id: i64) -> Result<()> {
         let address = address.trim().to_ascii_lowercase();
         let domain = address.rsplit_once('@').map(|(_, d)| d).ok_or_else(|| anyhow!("invalid address {address}"))?;
-        if !self.is_local_domain(domain) {
+        if !self.is_local_domain(domain)? {
             bail!("domain {domain} is not managed by this server");
         }
         if !address.starts_with('@') {
@@ -3862,8 +3910,8 @@ impl Store {
         let target = self.folder(target_folder)?.ok_or_else(|| anyhow!("target folder not found"))?;
         if item.kind == ItemKind::Mail {
             // IMAP programs move by copying and deleting.
+            let raw = self.mime(id)?.ok_or_else(|| anyhow!("item not found"))?;
             self.learn_moved(id, item.folder_id, &target, writer);
-            let raw = self.mime(id)?.unwrap_or_default();
             self.insert_mail(NewMail { user_id: target.user_id, folder_id: target.id, mime: &raw, flags: item.flags, received: item.received, writer })
         } else {
             let data = item.data.clone().unwrap_or_default();
@@ -4633,6 +4681,64 @@ fn pim_index(kind: ItemKind, data: &str) -> (String, (Option<i64>, Option<i64>))
         ItemKind::Task => (serde_json::from_str::<model::Task>(data).map(|t| t.subject).unwrap_or_default(), (None, None)),
         ItemKind::Note => (serde_json::from_str::<model::Note>(data).map(|t| t.subject).unwrap_or_default(), (None, None)),
         ItemKind::Mail => (String::new(), (None, None)),
+    }
+}
+
+/// Settings kept as a JSON object. A part that can't be read (another version
+/// wrote it) is left out instead of taking all the others with it: among them
+/// are the ones that keep somebody out. An error when none can be read, for
+/// the same reason.
+pub(crate) fn lenient<T: serde::de::DeserializeOwned>(text: &str, what: &str) -> Result<T> {
+    use serde_json::Value;
+    let e = match serde_json::from_str(text) {
+        Ok(v) => return Ok(v),
+        Err(e) => e,
+    };
+    let Ok(Value::Object(parts)) = serde_json::from_str(text) else { return Err(crate::db::Failure(format!("the {what} can't be read: {e}")).into()) };
+    // Said once: some are read with every request.
+    static SAID: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let mut said = SAID.lock().unwrap_or_else(|e| e.into_inner());
+    if said.len() < 1000 && said.insert(format!("{what}: {e}")) {
+        tracing::error!("a part of the {what} can't be read and is left out: {e}");
+    }
+    drop(said);
+    let readable: Value = parts.into_iter().filter(|(k, v)| serde_json::from_value::<T>(Value::from_iter([(k.clone(), v.clone())])).is_ok()).collect();
+    Ok(serde_json::from_value(readable)?)
+}
+
+/// A table that is away (see [`Store::take_away`]); it is back when this goes.
+#[cfg(test)]
+pub(crate) struct Away(Store, &'static str);
+
+#[cfg(test)]
+impl Drop for Away {
+    fn drop(&mut self) {
+        self.0.db().execute_batch(&format!("ALTER TABLE away RENAME TO {}", self.1)).unwrap();
+    }
+}
+
+#[cfg(test)]
+impl Store {
+    /// Take a table away for a moment. Whoever asks for it gets an error, as
+    /// when the database can't be reached.
+    pub(crate) fn take_away(&self, table: &'static str) -> Away {
+        assert!(crate::db::TAKEN_AWAY.contains(&table), "add {table} to db::TAKEN_AWAY");
+        self.db().execute_batch(&format!("ALTER TABLE {table} RENAME TO away")).unwrap();
+        Away(self.clone(), table)
+    }
+}
+
+/// The domains the server takes mail for (see [`Store::local_domains`]).
+pub struct LocalDomains(std::collections::HashSet<String>);
+
+impl LocalDomains {
+    pub fn has(&self, domain: &str) -> bool {
+        self.0.contains(&domain.trim().trim_end_matches('.').to_ascii_lowercase())
+    }
+
+    /// Whether an address belongs to one of them.
+    pub fn has_address(&self, address: &str) -> bool {
+        address.rsplit_once('@').is_some_and(|(_, d)| self.has(d))
     }
 }
 
@@ -5491,6 +5597,64 @@ mod session_tests {
         s.db().execute("UPDATE sessions SET expires = 1 WHERE token = ?1", [super::kept_token(&t)]).unwrap();
         assert!(!s.renew_session(&t, 3600).unwrap());
         assert!(s.session_user(&t).unwrap().is_none());
+    }
+}
+
+#[cfg(test)]
+mod account_settings_tests {
+    use super::{UserSettings, test_store};
+    use crate::db::params;
+
+    /// Several at once, as when a mail is answered automatically while
+    /// somebody changes their settings.
+    #[test]
+    fn changes_at_the_same_moment_are_all_kept() {
+        let (s, u) = test_store();
+        std::thread::scope(|t| {
+            for i in 0..4 {
+                let s = &s;
+                t.spawn(move || {
+                    for n in 0..10 {
+                        s.change_settings(u.id, |x| {
+                            x.oof_sent.insert(format!("{i}-{n}@example.com"), 1);
+                            Ok(())
+                        })
+                        .unwrap();
+                    }
+                });
+            }
+            t.spawn(|| {
+                s.change_settings(u.id, |x| {
+                    x.app_passwords_only = true;
+                    Ok(())
+                })
+                .unwrap()
+            });
+        });
+        let now = s.settings(u.id).unwrap();
+        assert_eq!((now.oof_sent.len(), now.app_passwords_only), (40, true));
+        // A change that isn't accepted changes nothing.
+        let refused: anyhow::Result<()> = s.change_settings(u.id, |x| {
+            x.app_passwords_only = false;
+            anyhow::bail!("no")
+        });
+        assert!(refused.is_err() && s.settings(u.id).unwrap().app_passwords_only);
+    }
+
+    /// One part another version wrote differently doesn't take the others
+    /// with it: "only app passwords" would be off.
+    #[test]
+    fn a_part_that_cannot_be_read_is_left_out() {
+        let (s, u) = test_store();
+        let mut v = serde_json::to_value(UserSettings { app_passwords_only: true, forward_to: Some("anna@example.com".into()), ..Default::default() }).unwrap();
+        v["signature"] = 7.into();
+        s.db().execute("UPDATE users SET settings = ?1 WHERE id = ?2", params![v.to_string(), u.id]).unwrap();
+        let now = s.settings(u.id).unwrap();
+        assert!(now.app_passwords_only && now.forward_to.is_some() && now.signature.is_empty());
+        // Nothing to go by at all.
+        s.db().execute("UPDATE users SET settings = '{' WHERE id = ?1", [u.id]).unwrap();
+        assert!(s.settings(u.id).is_err());
+        assert!(s.change_settings(u.id, |_| Ok(())).is_err());
     }
 }
 

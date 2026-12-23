@@ -125,6 +125,13 @@ pub(crate) fn json_response(r: ApiResult) -> Response {
     }
 }
 
+/// The answer to a sign-in that couldn't be checked: nothing is wrong with
+/// what was entered.
+pub(crate) fn not_checked(e: &anyhow::Error) -> Response {
+    tracing::warn!("sign-in not checked: {e:#}");
+    sign_in_error(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "The sign-in can't be checked right now. Try again later.")
+}
+
 /// A sign-in error: the English text plus a stable `code` the pages use to
 /// show it in the person's language (older pages just show the text).
 pub(crate) fn sign_in_error(status: StatusCode, code: &str, msg: &str) -> Response {
@@ -181,27 +188,33 @@ fn session_tokens(headers: &HeaderMap) -> impl Iterator<Item = String> + '_ {
         .map(|(_, v)| v.to_string())
 }
 
-pub(crate) fn session_user(app: &Shared, headers: &HeaderMap) -> Option<User> {
-    session(app, headers).map(|(user, _)| user)
+pub(crate) fn session_user(app: &Shared, headers: &HeaderMap) -> anyhow::Result<Option<User>> {
+    Ok(session(app, headers)?.map(|(user, _)| user))
 }
 
-/// Who is signed in to the web app, and the token of that session.
-pub(crate) fn session(app: &Shared, headers: &HeaderMap) -> Option<(User, String)> {
-    let found = find_session(app, headers)?;
-    crate::http::signed_in(found.0.id);
-    Some(found)
-}
-
-fn find_session(app: &Shared, headers: &HeaderMap) -> Option<(User, String)> {
-    // Any enabled mailbox may use webmail; room and shared mailboxes are not
-    // meant for interactive sign-in.
-    session_tokens(headers).find_map(|token| app.store.web_session_user(&token).ok().flatten().map(|u| (u, token))).filter(|(u, _)| u.enabled && u.kind == "user")
+/// Who is signed in to the web app, and the token of that session. An error
+/// when that can't be looked up: nobody is signed out because of it.
+pub(crate) fn session(app: &Shared, headers: &HeaderMap) -> anyhow::Result<Option<(User, String)>> {
+    for token in session_tokens(headers) {
+        // Any enabled mailbox may use webmail; room and shared mailboxes are
+        // not meant for interactive sign-in.
+        if let Some(user) = app.store.web_session_user(&token)?.filter(|u| u.enabled && u.kind == "user") {
+            crate::http::signed_in(user.id);
+            return Ok(Some((user, token)));
+        }
+    }
+    Ok(None)
 }
 
 /// The token of the session `user` sent this request with, if there is one
 /// (a client of the API signs in with a password instead).
-fn own_session(app: &Shared, user: &User, headers: &HeaderMap) -> Option<String> {
-    session_tokens(headers).find(|t| app.store.web_session_user(t).ok().flatten().is_some_and(|u| u.id == user.id))
+fn own_session(app: &Shared, user: &User, headers: &HeaderMap) -> Result<Option<String>, (StatusCode, String)> {
+    for token in session_tokens(headers) {
+        if app.store.web_session_user(&token).map_err(internal)?.is_some_and(|u| u.id == user.id) {
+            return Ok(Some(token));
+        }
+    }
+    Ok(None)
 }
 
 /// The webmail single-page app shell (index.html). Served under `/mail` and the
@@ -420,9 +433,15 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     {
         return security_headers(site_api::feed_ics(&app, token));
     }
+    // Everything below may be asked with a session.
+    let session = match session(&app, headers) {
+        Ok(found) => found,
+        Err(e) => return security_headers(json_response(Err(internal(e)))),
+    };
+    let by = session.as_ref().map(|(user, _)| user.clone());
     // Forms answered through their link, signed in or not.
     if let Some(token) = api.strip_prefix("/form/") {
-        let user = session_user(&app, headers);
+        let user = by;
         if user.is_none() && method == Method::POST && crate::netlimit::often("form", ip, 120, std::time::Duration::from_secs(3600)) {
             return security_headers(too_often());
         }
@@ -433,7 +452,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     }
     // Booking pages: anyone with the link picks a free time.
     if let Some(rest) = api.strip_prefix("/book/") {
-        let user = session_user(&app, headers);
+        let user = by;
         // A booking mails the address given: few per hour from one address.
         if user.is_none() && method == Method::POST && !rest.starts_with("c/") && crate::netlimit::often("booking", ip, 10, std::time::Duration::from_secs(3600)) {
             return security_headers(too_often());
@@ -445,7 +464,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         && rest != "webinar"
         && rest != "webinars"
     {
-        let user = session_user(&app, headers);
+        let user = by;
         // Registering for a webinar mails the address given.
         if user.is_none() && method == Method::POST && rest.ends_with("/register") && crate::netlimit::often("register", ip, 10, std::time::Duration::from_secs(3600)) {
             return security_headers(too_often());
@@ -463,7 +482,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         }
         return security_headers(json_response(meet_api::handle(&app, user, &method, rest, query, headers, &body).await));
     }
-    let Some(user) = session_user(&app, headers) else {
+    let Some((user, token)) = session else {
         return json_response(Err((StatusCode::UNAUTHORIZED, "Not signed in".into())));
     };
     if api == "/logout" && method == Method::POST {
@@ -474,18 +493,21 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         return security_headers(json_response(Ok(json!({ "ok": true }))));
     }
     // Two-step sign-in required but not set up: only setting it up works.
-    if !crate::signin::setup_path(api) && app.store.must_set_up_two_step(user.id) {
-        return security_headers((StatusCode::FORBIDDEN, axum::Json(json!({ "error": "Set up two-step sign-in first.", "setup2fa": true }))).into_response());
+    if !crate::signin::setup_path(api) {
+        match app.store.must_set_up_two_step(user.id) {
+            Ok(false) => {}
+            Ok(true) => return security_headers((StatusCode::FORBIDDEN, axum::Json(json!({ "error": "Set up two-step sign-in first.", "setup2fa": true }))).into_response()),
+            Err(e) => return security_headers(json_response(Err(internal(e)))),
+        }
     }
     // The account's own sign-ins and devices (need the session cookie).
     if api.starts_with("/security/session") || api == "/security/device/remove" {
         return security_headers(json_response(own_sessions(&app, &user, &method, api, headers, &body)));
     }
-    let token = session_tokens(headers).find(|t| app.store.web_session_user(t).ok().flatten().is_some());
-    let renewed = token.as_ref().is_some_and(|t| app.store.renew_session(t, SESSION_LIFETIME).unwrap_or(false));
+    let renewed = app.store.renew_session(&token, SESSION_LIFETIME).unwrap_or(false);
     let mut r = signed_in(app.clone(), user, &method, api, query, headers, body).await;
-    if renewed && let Some(t) = token {
-        set_session_cookie(r.headers_mut(), &app, headers, &t);
+    if renewed {
+        set_session_cookie(r.headers_mut(), &app, headers, &token);
     }
     r
 }
@@ -671,16 +693,16 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
     }
     // A new password signs every other browser out (the one asking stays).
     if method == Method::POST && api == "/password" {
-        let keep = own_session(&app, &user, headers).unwrap_or_default();
-        return security_headers(json_response(settings_api::password(&app, &user, &body, &keep)));
+        let changed = own_session(&app, &user, headers).and_then(|keep| settings_api::password(&app, &user, &body, &keep.unwrap_or_default()));
+        return security_headers(json_response(changed));
     }
     // Notifications belong to a browser's sign-in and end with it, so only a
     // browser can ask for them (not a client with an app password).
     if method == Method::POST && api == "/push/subscribe" {
-        return security_headers(json_response(match own_session(&app, &user, headers) {
+        return security_headers(json_response(own_session(&app, &user, headers).and_then(|session| match session {
             Some(session) => settings_api::push_subscribe(&app, &user, &body, &session),
             None => Err((StatusCode::FORBIDDEN, "Notifications are for browsers signed in to the web app.".into())),
-        }));
+        })));
     }
     let result = route(&app, &user, &method, api, query, &body).await;
     security_headers(json_response(result))
@@ -1098,7 +1120,11 @@ struct LoginBody {
 pub(crate) fn second_step(app: &Shared, user: &User, code: Option<&str>, surface: &str, ip: IpAddr) -> Option<Response> {
     let ask = |code: &str, msg: &str| Some((StatusCode::UNAUTHORIZED, axum::Json(json!({ "error": msg, "code": code, "mfa": true }))).into_response());
     use crate::signin::PasswordStep;
-    match app.store.password_step(user.id) {
+    let step = match app.store.password_step(user.id) {
+        Ok(step) => step,
+        Err(e) => return Some(not_checked(&e)),
+    };
+    match step {
         // Not set up yet: the session that follows only reaches the setup.
         PasswordStep::Enough | PasswordStep::SetUp => None,
         PasswordStep::Passkey => Some(sign_in_error(StatusCode::FORBIDDEN, "passkeyNeeded", "This account needs two-step sign-in: sign in with your passkey. For a sign-in with the password, add an authenticator app in the web app.")),
@@ -1137,10 +1163,7 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
             crate::audit::failed_sign_in(app, &email, "webmail (network)", ip, false);
             return sign_in_error(StatusCode::FORBIDDEN, "network", "This account can't sign in from this network.");
         }
-        Ok(Err(LoginError::Internal(e))) => {
-            tracing::warn!("sign-in not checked: {e:#}");
-            return sign_in_error(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "The sign-in can't be checked right now. Try again later.");
-        }
+        Ok(Err(LoginError::Internal(e))) => return not_checked(&e),
         _ => {
             crate::audit::failed_sign_in(app, &email, "webmail", ip, false);
             return sign_in_error(StatusCode::UNAUTHORIZED, "badCredentials", "The e-mail address or password is incorrect.");
@@ -1194,7 +1217,7 @@ fn own_sessions(app: &Shared, user: &User, method: &Method, api: &str, headers: 
             Ok(json!({ "ok": true }))
         }
         (&Method::POST, "/security/sessions/end-others") => {
-            let keep = own_session(app, user, headers).unwrap_or_default();
+            let keep = own_session(app, user, headers)?.unwrap_or_default();
             let n = app.store.end_other_sessions(user.id, &keep).map_err(internal)?;
             app.store.audit(&user.email, "session.end_others", &n.to_string());
             Ok(json!({ "ended": n }))
@@ -1504,16 +1527,25 @@ fn sso_sign_in(app: &Shared, email: &str, headers: &HeaderMap, ip: IpAddr, clear
     // The address itself, never where mail to it would go: with a catch-all
     // alias every address of the domain would otherwise open its owner's
     // account.
+    let later = |e: anyhow::Error| {
+        tracing::warn!("sign-in not checked: {e:#}");
+        fail("failed")
+    };
     let user = match app.store.user_of_address(email) {
         Ok(Some(u)) if u.kind == "user" && u.enabled => u,
-        _ => {
+        Ok(_) => {
             crate::audit::failed_sign_in(app, email, "sso", ip, false);
             return fail("unknown");
         }
+        Err(e) => return later(e),
     };
-    if !crate::signin::allowed_from(&app.store, user.id, Some(ip)) {
-        crate::audit::failed_sign_in(app, email, "sso (network)", ip, false);
-        return fail("network");
+    match crate::signin::allowed_from(&app.store, user.id, Some(ip)) {
+        Ok(true) => {}
+        Ok(false) => {
+            crate::audit::failed_sign_in(app, email, "sso (network)", ip, false);
+            return fail("network");
+        }
+        Err(e) => return later(e),
     }
     let token = match app.store.create_session_from(user.id, SESSION_LIFETIME, &session_origin("web", headers, ip)) {
         Ok(t) => t,

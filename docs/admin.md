@@ -308,6 +308,13 @@ parallel on read-only connections, one per CPU core and at most eight. With
 PostgreSQL the server therefore holds up to nine connections; with SQLite the
 extra connections read the same file alongside the writer (WAL mode).
 
+When PostgreSQL is restarted (for an update, say) the server waits up to ten
+seconds for it and goes on; people notice a pause at most. If it stays away
+longer, everyone hears that it may work later: other mail servers keep their
+messages and deliver them again, mail programs and phones keep what they have,
+and nobody is signed out. The server finds its way back by itself, a restart
+isn't needed.
+
 Both speak the same schema; you pick one in the configuration:
 
 ```toml

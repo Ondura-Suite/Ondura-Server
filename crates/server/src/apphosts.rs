@@ -208,17 +208,19 @@ mod tests {
     #[test]
     fn known_hosts() {
         let mut c = cfg();
-        let local = |d: &str| d == "example.com";
+        let local = |d: &str| Ok(d == "example.com");
         // Off: everything, as before.
-        assert!(c.host_allowed("1.2.3.4", local));
+        assert!(c.host_allowed("1.2.3.4", local).unwrap());
         c.http.only_known_hosts = true;
         c.http.extra_hosts = vec!["old.example.net".into()];
         for ok in ["ondura.example.com", "ONDURA.example.com:443", "files.ondura.example.com", "autodiscover.example.com", "old.example.net", "localhost:8080", "127.0.0.1", "[::1]:443"] {
-            assert!(c.host_allowed(ok, local), "{ok}");
+            assert!(c.host_allowed(ok, local).unwrap(), "{ok}");
         }
         for no in ["1.2.3.4", "1.2.3.4:443", "evil.example.org", "autodiscover.example.org", "", "[2001:db8::1]", "tasks.ondura.example.com"] {
-            assert!(!c.host_allowed(no, local), "{no}");
+            assert!(!c.host_allowed(no, local).unwrap(), "{no}");
         }
+        // Without an answer from the database it is neither.
+        assert!(c.host_allowed("autodiscover.example.com", |_| anyhow::bail!("away")).is_err());
     }
 
     #[test]

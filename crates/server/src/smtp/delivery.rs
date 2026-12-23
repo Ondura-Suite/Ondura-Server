@@ -30,6 +30,12 @@ pub fn deliver<'a>(app: &'a Shared, user_id: i64, raw: &'a [u8], opts: Options) 
 /// Senders an automatic reply went to that are remembered.
 const MAX_ANSWERED: usize = 5_000;
 
+/// After an automatic reply the same sender gets none for so long (seconds).
+const ANSWER_PAUSE: i64 = 4 * 86_400;
+
+/// How many mailboxes pass a message on, one to the next, until one keeps it.
+const MOST_FORWARDS: usize = 20;
+
 async fn deliver_inner(app: &Shared, user_id: i64, raw: &[u8], opts: Options) -> Result<()> {
     let user = app.store.user(user_id)?.ok_or_else(|| anyhow!("mailbox {user_id} not found"))?;
     let settings = app.store.settings(user_id)?;
@@ -37,22 +43,23 @@ async fn deliver_inner(app: &Shared, user_id: i64, raw: &[u8], opts: Options) ->
 
     // Forwarding.
     if let Some(target) = settings.forward_to.clone().filter(|t| t.contains('@')) {
-        let loop_marker = format!("X-Ondura-Forwarded: {}", user.email);
-        if !String::from_utf8_lossy(&raw[..mime::find_header_end(raw)]).contains(&loop_marker) {
+        let head = String::from_utf8_lossy(&raw[..mime::find_header_end(raw)]);
+        if !head.contains(&format!("X-Ondura-Forwarded: {}", user.email)) && head.matches("X-Ondura-Forwarded: ").count() < MOST_FORWARDS {
             let fwd = mime::prepend_headers(raw, &[("X-Ondura-Forwarded".into(), user.email.clone())]);
             let domain = target.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
             let mut forwarded = true;
-            if app.store.is_local_domain(domain) {
+            if app.store.is_local_domain(domain)? {
                 if let Some((uid, _)) = app.store.resolve_address(&target)?
                     && uid != user_id
                 {
-                    let app2 = app.clone();
-                    let opts2 = opts.clone();
-                    tokio::spawn(async move {
-                        if let Err(e) = deliver(&app2, uid, &fwd, opts2).await {
-                            warn!("forwarding failed: {e:#}");
+                    // Waited for: the sending server repeats a message that
+                    // didn't get there.
+                    if let Err(e) = deliver(app, uid, &fwd, opts.clone()).await {
+                        warn!(user = %user.email, "forwarding failed: {e:#}");
+                        if !settings.keep_forwarded_copy {
+                            return Err(e);
                         }
-                    });
+                    }
                 } else {
                     // No mailbox (any more): without its copy here the
                     // message would be lost.
@@ -83,8 +90,9 @@ async fn deliver_inner(app: &Shared, user_id: i64, raw: &[u8], opts: Options) ->
 }
 
 /// Puts a message into the mailbox and does what follows from it: receipts,
-/// inbox rules, the focused inbox, the automatic reply.
-fn file(app: &Shared, user: User, mut settings: UserSettings, raw: &[u8], opts: &Options, meta: &mime::MailMeta) -> Result<()> {
+/// inbox rules, the focused inbox, the automatic reply. An error means that
+/// the message isn't in the mailbox and comes again.
+fn file(app: &Shared, user: User, settings: UserSettings, raw: &[u8], opts: &Options, meta: &mime::MailMeta) -> Result<()> {
     let user_id = user.id;
     let folder = app.store.ensure_folder(user_id, if opts.junk { "junkemail" } else { "inbox" })?;
     let item_id = app.store.insert_mail(NewMail { user_id, folder_id: folder.id, mime: raw, flags: if opts.sender_verified { crate::model::flags::SENDER_VERIFIED } else { 0 }, received: now(), writer: "smtp" })?;
@@ -108,57 +116,80 @@ fn file(app: &Shared, user: User, mut settings: UserSettings, raw: &[u8], opts: 
     if !opts.junk && app.store.item(item_id).ok().flatten().is_some_and(|i| i.folder_id == folder.id) {
         let sender = meta.from.as_ref().map(|p| p.email.to_ascii_lowercase()).unwrap_or_default();
         let domain = sender.rsplit_once('@').map(|(_, d)| d.to_string()).unwrap_or_default();
-        let known = app.store.is_local_domain(&domain) || (!sender.is_empty() && is_known_contact(app, user_id, &sender));
+        let known = app.store.is_local_domain(&domain).unwrap_or(false) || (!sender.is_empty() && is_known_contact(app, user_id, &sender));
         if let Err(e) = app.store.classify_delivered(user_id, item_id, raw, known) {
             warn!(user = %user.email, "focused inbox: {e:#}");
         }
     }
 
     // Out of office.
-    if !opts.junk && settings.oof.active(now()) && should_auto_reply(raw, &opts.envelope_from) {
-        let sender = opts.envelope_from.to_ascii_lowercase();
-        let recently = settings.oof_sent.get(&sender).is_some_and(|t| now() - t < 4 * 86_400);
-        let sender_domain = sender.rsplit_once('@').map(|(_, d)| d.to_string()).unwrap_or_default();
-        let internal = app.store.is_local_domain(&sender_domain);
-        let allowed = internal
-            || match settings.oof.external_audience.as_str() {
-                "None" => false,
-                "Known" => is_known_contact(app, user_id, &sender),
-                _ => true,
-            };
-        let text = if internal { settings.oof.internal_reply.clone() } else { settings.oof.external_reply.clone() };
-        if allowed && !recently && !text.trim().is_empty() {
-            settings.oof_sent.insert(sender.clone(), now());
-            settings.oof_sent.retain(|_, t| now() - *t < 14 * 86_400);
-            // The settings are read all the time, and anyone can write from
-            // thousands of addresses: the oldest answers are forgotten.
-            if settings.oof_sent.len() > MAX_ANSWERED {
-                let mut times: Vec<i64> = settings.oof_sent.values().copied().collect();
-                times.sort_unstable();
-                let since = times[times.len() - MAX_ANSWERED / 2];
-                settings.oof_sent.retain(|a, t| *t > since || *a == sender);
-            }
-            app.store.set_settings(user_id, &settings)?;
-            let is_html = text.contains('<') && text.contains('>');
-            let out = Outgoing {
-                from: user.person(),
-                to: vec![Person::new("", sender.clone())],
-                subject: format!("Automatic reply: {}", meta.subject.chars().take(300).collect::<String>()),
-                text: if is_html { mime::html_to_text(&text) } else { text.clone() },
-                html: Some(if is_html { text } else { mime::text_to_html(&text) }),
-                headers: vec![("Auto-Submitted".into(), "auto-replied".into()), ("X-Auto-Response-Suppress".into(), "All".into())],
-                in_reply_to: meta.message_id.clone().filter(|id| id.len() <= 900),
-                ..Default::default()
-            };
-            let app2 = app.clone();
-            tokio::spawn(async move {
-                if let Err(e) = super::submit::send_generated(&app2, &user, &out, false).await {
-                    warn!("automatic reply failed: {e:#}");
-                }
-            });
-        }
+    if !opts.junk
+        && settings.oof.active(now())
+        && should_auto_reply(raw, &opts.envelope_from)
+        && let Err(e) = auto_reply(app, user, &settings, &opts.envelope_from.to_ascii_lowercase(), meta)
+    {
+        warn!("automatic reply failed: {e:#}");
     }
     Ok(())
+}
+
+/// The automatic reply to a message from `sender`.
+fn auto_reply(app: &Shared, user: User, settings: &UserSettings, sender: &str, meta: &mime::MailMeta) -> Result<()> {
+    let oof = &settings.oof;
+    let answered = |s: &UserSettings| s.oof_sent.get(sender).is_some_and(|t| now() - t < ANSWER_PAUSE);
+    let internal = app.store.is_local_domain(sender.rsplit_once('@').map(|(_, d)| d).unwrap_or_default())?;
+    let allowed = internal
+        || match oof.external_audience.as_str() {
+            "None" => false,
+            "Known" => is_known_contact(app, user.id, sender),
+            _ => true,
+        };
+    let text = if internal { oof.internal_reply.clone() } else { oof.external_reply.clone() };
+    if !allowed || answered(settings) || text.trim().is_empty() {
+        return Ok(());
+    }
+    // Another message of the same sender may be here at the same moment.
+    let first = app.store.change_settings(user.id, |s| {
+        let first = !answered(s);
+        if first {
+            remember_answer(s, sender);
+        }
+        Ok(first)
+    })?;
+    if !first {
+        return Ok(());
+    }
+    let is_html = text.contains('<') && text.contains('>');
+    let out = Outgoing {
+        from: user.person(),
+        to: vec![Person::new("", sender)],
+        subject: format!("Automatic reply: {}", meta.subject.chars().take(300).collect::<String>()),
+        text: if is_html { mime::html_to_text(&text) } else { text.clone() },
+        html: Some(if is_html { text } else { mime::text_to_html(&text) }),
+        headers: vec![("Auto-Submitted".into(), "auto-replied".into()), ("X-Auto-Response-Suppress".into(), "All".into())],
+        in_reply_to: meta.message_id.clone().filter(|id| id.len() <= 900),
+        ..Default::default()
+    };
+    let app = app.clone();
+    tokio::spawn(async move {
+        if let Err(e) = super::submit::send_generated(&app, &user, &out, false).await {
+            warn!("automatic reply failed: {e:#}");
+        }
+    });
+    Ok(())
+}
+
+fn remember_answer(settings: &mut UserSettings, sender: &str) {
+    settings.oof_sent.insert(sender.to_string(), now());
+    settings.oof_sent.retain(|_, t| now() - *t < 14 * 86_400);
+    // The settings are read all the time, and anyone can write from thousands
+    // of addresses: the oldest answers are forgotten.
+    if settings.oof_sent.len() > MAX_ANSWERED {
+        let mut times: Vec<i64> = settings.oof_sent.values().copied().collect();
+        times.sort_unstable();
+        let since = times[times.len() - MAX_ANSWERED / 2];
+        settings.oof_sent.retain(|a, t| *t > since || a == sender);
+    }
 }
 
 /// RFC 3834: no automatic replies to bounces, lists or other automatic mail.
@@ -239,6 +270,49 @@ mod tests {
         }
         tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         assert_eq!(count(anna.id), 1);
+    }
+
+    /// What can't be done at the moment: a mail that is passed on without a
+    /// copy isn't lost, and one that is there isn't sent again over an
+    /// automatic reply.
+    #[tokio::test]
+    async fn a_delivery_that_breaks_off() {
+        let (app, user) = crate::app::App::test();
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        if app.store.db().backend() != crate::db::Backend::Sqlite {
+            return;
+        }
+        let sql = |s: &str| app.store.db().execute_batch(s).unwrap();
+        let count = |id| app.store.items(app.store.folder_by_role(id, "inbox").unwrap().unwrap().id, 0, 10).unwrap().len();
+        let raw = b"From: max@other.org\r\nTo: niklas@example.com\r\nSubject: Hi\r\n\r\nx";
+        let arrives = || deliver(&app, user.id, raw, Options { envelope_from: "max@other.org".into(), ..Default::default() });
+        app.store.set_settings(user.id, &UserSettings { forward_to: Some("anna@example.com".into()), keep_forwarded_copy: false, ..Default::default() }).unwrap();
+        sql(&format!("CREATE TRIGGER away BEFORE INSERT ON items WHEN NEW.user_id = {} BEGIN SELECT RAISE(ABORT, 'away'); END", anna.id));
+        assert!(arrives().await.is_err());
+        sql("DROP TRIGGER away");
+        arrives().await.unwrap();
+        assert_eq!((count(user.id), count(anna.id)), (0, 1));
+        let oof = OofSettings { state: "Enabled".into(), external_reply: "Urlaub".into(), external_audience: "All".into(), ..Default::default() };
+        app.store.set_settings(user.id, &UserSettings { oof, ..Default::default() }).unwrap();
+        sql("CREATE TRIGGER away BEFORE UPDATE OF settings ON users BEGIN SELECT RAISE(ABORT, 'away'); END");
+        arrives().await.unwrap();
+        assert_eq!(count(user.id), 1);
+        sql("DROP TRIGGER away");
+    }
+
+    /// Two mailboxes that pass everything on to each other.
+    #[tokio::test]
+    async fn forwarding_in_a_circle_ends() {
+        let (app, user) = crate::app::App::test();
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        for (id, to) in [(user.id, "anna@example.com"), (anna.id, "niklas@example.com")] {
+            app.store.set_settings(id, &UserSettings { forward_to: Some(to.into()), keep_forwarded_copy: true, ..Default::default() }).unwrap();
+        }
+        let raw = b"From: max@other.org\r\nTo: niklas@example.com\r\nSubject: Hi\r\n\r\nx";
+        deliver(&app, user.id, raw, Options { envelope_from: "max@other.org".into(), ..Default::default() }).await.unwrap();
+        let count = |id| app.store.items(app.store.folder_by_role(id, "inbox").unwrap().unwrap().id, 0, 100).unwrap().len();
+        let (a, b) = (count(user.id), count(anna.id));
+        assert!((1..=MOST_FORWARDS + 1).contains(&a) && (1..=MOST_FORWARDS + 1).contains(&b), "{a} {b}");
     }
 
     #[tokio::test]

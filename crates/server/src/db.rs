@@ -523,11 +523,37 @@ impl Drop for Tx<'_> {
 /// Tables whose rows SQLite numbers itself (see [`Db::keep_ids`]).
 static NUMBERED: OnceLock<HashSet<String>> = OnceLock::new();
 
-/// Tables a test takes away for a moment, to see what clients are told when
-/// the database can't answer. That PostgreSQL misses them is no mistake.
+/// Tables a test takes away for a moment (see `Store::take_away`), to see what
+/// clients are told when the database can't answer. That PostgreSQL misses
+/// them is no mistake.
 #[cfg(test)]
-pub(crate) const TAKEN_AWAY: [&str; 11] =
-    ["app_passwords", "site_events", "dav_names", "calendar_shares", "dms_docs", "dms_labels", "dms_shares", "drive_items", "drive_restricted", "drive_approvals", "nc_notes"];
+pub(crate) const TAKEN_AWAY: &[&str] = &[
+    "aliases",
+    "app_passwords",
+    "calendar_shares",
+    "chat_messages",
+    "collab_docs",
+    "dav_names",
+    "dms_docs",
+    "dms_labels",
+    "dms_shares",
+    "domains",
+    "drive_approvals",
+    "drive_items",
+    "drive_restricted",
+    "folders",
+    "items",
+    "mail_group_members",
+    "mail_groups",
+    "meta",
+    "nc_notes",
+    "passkeys",
+    "sessions",
+    "signin_rules",
+    "site_events",
+    "totp",
+    "users",
+];
 
 impl Db {
     /// Never give the id of a deleted row to another one. PostgreSQL doesn't,
@@ -642,8 +668,10 @@ impl PgHandle {
 mod pg {
     use super::{Row, Val};
     use anyhow::{Result, anyhow};
+    use postgres::error::SqlState;
     use postgres::types::{IsNull, ToSql, Type, to_sql_checked};
     use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+    use std::time::{Duration, Instant};
 
     /// A request to the worker thread. Each carries a reply channel.
     pub enum Cmd {
@@ -666,11 +694,11 @@ mod pg {
                     c
                 }
                 Err(e) => {
-                    let _ = ready_tx.send(Err(e));
+                    let _ = ready_tx.send(Err(e.into()));
                     return;
                 }
             };
-            let mut w = Worker { url, init, client: Some(client), in_tx: false, tx_lost: false, last_try: None };
+            let mut w = Worker { url, init, client: Some(client), in_tx: false, tx_lost: false, tx_failed: false, lost: None, next_try: None };
             for cmd in rx {
                 match cmd {
                     Cmd::Exec { sql, params, resp } => {
@@ -692,16 +720,37 @@ mod pg {
         }
     }
 
-    fn connect(url: &str, init: Option<&str>) -> Result<postgres::Client> {
-        use std::error::Error;
-        let mut c = postgres::Client::connect(url, postgres::NoTls).map_err(|e| {
+    /// Why there is no connection.
+    struct NotConnected {
+        why: String,
+        /// It is only a matter of time: PostgreSQL isn't running, or is on its
+        /// way up or down.
+        soon: bool,
+    }
+
+    impl From<NotConnected> for anyhow::Error {
+        fn from(e: NotConnected) -> Self {
+            failure!("{}", e.why)
+        }
+    }
+
+    fn connect(url: &str, init: Option<&str>) -> std::result::Result<postgres::Client, NotConnected> {
+        let refused = |e: postgres::Error| {
+            use std::error::Error;
             // The useful message (e.g. FATAL: role "ondura" does not exist)
             // is in the error's source, not its terse Display.
             let detail = e.source().map(|s| s.to_string()).unwrap_or_else(|| e.to_string());
-            failure!("connect PostgreSQL ({}): {detail}", place(url))
-        })?;
+            let soon = is_gone(&e) || e.code() == Some(&SqlState::TOO_MANY_CONNECTIONS);
+            NotConnected { why: format!("connect PostgreSQL ({}): {detail}", place(url)), soon }
+        };
+        let mut config: postgres::Config = url.parse().map_err(refused)?;
+        // A machine that doesn't answer at all: minutes, unless told otherwise.
+        if config.get_connect_timeout().is_none() {
+            config.connect_timeout(Duration::from_secs(5));
+        }
+        let mut c = config.connect(postgres::NoTls).map_err(refused)?;
         if let Some(sql) = init {
-            c.batch_execute(sql).map_err(|e| anyhow!(e))?;
+            c.batch_execute(sql).map_err(refused)?;
         }
         Ok(c)
     }
@@ -727,10 +776,16 @@ mod pg {
     /// Whether an error means the connection is gone (rather than the
     /// server refusing a statement).
     fn connection_lost(e: &anyhow::Error) -> bool {
-        e.chain().any(|c| {
-            c.downcast_ref::<postgres::Error>().is_some_and(|p| p.is_closed() || (p.as_db_error().is_none() && p.source_is_io()))
-                || c.downcast_ref::<std::io::Error>().is_some()
-        })
+        e.chain().any(|c| c.downcast_ref::<postgres::Error>().is_some_and(is_gone) || c.downcast_ref::<std::io::Error>().is_some())
+    }
+
+    /// The same for PostgreSQL's own error. When it is stopped, it says so to
+    /// those it works for; what they asked for wasn't done.
+    fn is_gone(e: &postgres::Error) -> bool {
+        match e.code() {
+            Some(code) => [SqlState::ADMIN_SHUTDOWN, SqlState::CRASH_SHUTDOWN, SqlState::CANNOT_CONNECT_NOW].contains(code),
+            None => e.is_closed() || e.source_is_io(),
+        }
     }
 
     trait SourceIsIo {
@@ -759,9 +814,20 @@ mod pg {
         in_tx: bool,
         /// The connection was lost inside the open transaction.
         tx_lost: bool,
-        /// When connecting last failed: tried again at most once a second.
-        last_try: Option<std::time::Instant>,
+        /// PostgreSQL refused a statement of the open transaction, and with it
+        /// all of the transaction.
+        tx_failed: bool,
+        /// Since when there is no connection.
+        lost: Option<Instant>,
+        /// Not tried again before this time.
+        next_try: Option<Instant>,
     }
+
+    /// How long a statement waits when the connection has just been lost.
+    /// PostgreSQL is restarted within seconds, for an update for example, and
+    /// nobody has to notice: neither a mail that comes in at that moment nor
+    /// a phone that asks for its calendar.
+    const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 10 });
 
     impl Worker {
         /// The connection, connecting again if it is gone.
@@ -769,19 +835,24 @@ mod pg {
             if self.client.as_ref().is_some_and(|c| c.is_closed()) {
                 self.client = None;
             }
-            if self.client.is_none() {
-                if self.last_try.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(1)) {
+            while self.client.is_none() {
+                let lost = *self.lost.get_or_insert_with(Instant::now);
+                if self.next_try.is_some_and(|t| Instant::now() < t) {
                     return Err(failure!("PostgreSQL is not reachable"));
                 }
+                let asked = Instant::now();
                 match connect(&self.url, self.init.as_deref()) {
                     Ok(c) => {
                         tracing::info!("PostgreSQL: connected again");
                         self.client = Some(c);
-                        self.last_try = None;
+                        (self.lost, self.next_try) = (None, None);
                     }
+                    Err(e) if e.soon && lost.elapsed() < PATIENCE => std::thread::sleep(Duration::from_millis(200)),
                     Err(e) => {
-                        self.last_try = Some(std::time::Instant::now());
-                        return Err(e);
+                        // From now on it is asked now and then, and the
+                        // statements in between fail at once.
+                        self.next_try = Some(Instant::now() + asked.elapsed().max(Duration::from_secs(1)));
+                        return Err(e.into());
                     }
                 }
             }
@@ -810,7 +881,11 @@ mod pg {
                     tracing::warn!("PostgreSQL: connection lost ({e:#}); connecting again");
                     f(self.client()?)
                 }
-                other => other,
+                Err(e) => {
+                    self.tx_failed |= self.in_tx && e.chain().any(|c| c.downcast_ref::<postgres::Error>().is_some_and(|p| p.as_db_error().is_some()));
+                    Err(e)
+                }
+                done => done,
             }
         }
 
@@ -820,17 +895,22 @@ mod pg {
             let word = sql.trim().to_ascii_uppercase();
             match word.as_str() {
                 "COMMIT" | "ROLLBACK" if self.tx_lost => {
-                    self.in_tx = false;
-                    self.tx_lost = false;
+                    (self.in_tx, self.tx_lost, self.tx_failed) = (false, false, false);
                     if word == "COMMIT" {
                         return Err(failure!("the connection to PostgreSQL was lost during the transaction; nothing was saved"));
                     }
                     Ok(())
                 }
+                // Asked to keep a transaction in which a statement was refused,
+                // PostgreSQL drops it and says yes. Whoever went on after that
+                // would take for saved what isn't.
+                "COMMIT" if self.tx_failed => {
+                    let _ = self.batch("ROLLBACK");
+                    Err(failure!("a statement of the transaction was refused; nothing was saved"))
+                }
                 "COMMIT" | "ROLLBACK" => {
                     let r = self.run(sql, |c| c.batch_execute(sql).map_err(|e| anyhow!(e)));
-                    self.in_tx = false;
-                    self.tx_lost = false;
+                    (self.in_tx, self.tx_lost, self.tx_failed) = (false, false, false);
                     r
                 }
                 "BEGIN" => {
@@ -1220,6 +1300,127 @@ mod tests {
         cut(&reader);
         assert_eq!(reader.query_one("SELECT COUNT(*) FROM reconnect_t", Vec::<Val>::new(), |r| r.get::<_, i64>(0)).unwrap(), 2);
         assert!(reader.execute("INSERT INTO reconnect_t (n) VALUES (5)", Vec::<Val>::new()).is_err());
+        // A transaction in which a statement was refused isn't kept, and
+        // whoever overlooked that hears of it at the end.
+        let tx = db.transaction().unwrap();
+        tx.execute("INSERT INTO reconnect_t (n) VALUES (6)", Vec::<Val>::new()).unwrap();
+        assert!(tx.execute("INSERT INTO reconnect_t (n) VALUES ('x')", Vec::<Val>::new()).is_err());
+        assert!(tx.commit().is_err());
+        let tx = db.transaction().unwrap();
+        tx.execute("INSERT INTO reconnect_t (n) VALUES (7)", Vec::<Val>::new()).unwrap();
+        tx.commit().unwrap();
+        assert_eq!(db.query_one("SELECT COUNT(*) FROM reconnect_t", Vec::<Val>::new(), |r| r.get::<_, i64>(0)).unwrap(), 3);
         db.execute_batch("DROP TABLE reconnect_t").unwrap();
+    }
+
+    /// The way to a PostgreSQL server that can be shut and opened again, as
+    /// if the server were stopped and started.
+    struct Door {
+        config: postgres::Config,
+        at: std::net::SocketAddr,
+        open: std::sync::Arc<std::sync::Mutex<Option<Vec<std::net::TcpStream>>>>,
+    }
+
+    impl Door {
+        fn new(url: &str) -> Door {
+            // Only to find a port nobody uses.
+            let at = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+            let door = Door { config: url.parse().unwrap(), at, open: Default::default() };
+            door.open();
+            door
+        }
+
+        fn url(&self) -> String {
+            let word = |w: Option<&str>| w.unwrap_or("postgres").to_string();
+            let password = String::from_utf8(self.config.get_password().unwrap_or(b"none").to_vec()).unwrap();
+            format!("host=127.0.0.1 port={} user={} dbname={} password={password}", self.at.port(), word(self.config.get_user()), word(self.config.get_dbname()))
+        }
+
+        fn open(&self) {
+            use postgres::config::Host;
+            use std::io::{Read, Write};
+            type Ends = (Box<dyn Read + Send>, Box<dyn Write + Send>);
+            fn server(config: &postgres::Config) -> Ends {
+                let port = config.get_ports().first().copied().unwrap_or(5432);
+                match &config.get_hosts()[0] {
+                    Host::Tcp(name) => {
+                        let s = std::net::TcpStream::connect((name.as_str(), port)).unwrap();
+                        (Box::new(s.try_clone().unwrap()), Box::new(s))
+                    }
+                    Host::Unix(folder) => {
+                        let s = std::os::unix::net::UnixStream::connect(folder.join(format!(".s.PGSQL.{port}"))).unwrap();
+                        (Box::new(s.try_clone().unwrap()), Box::new(s))
+                    }
+                }
+            }
+            let listener = std::net::TcpListener::bind(self.at).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            *self.open.lock().unwrap() = Some(Vec::new());
+            let (open, config) = (self.open.clone(), self.config.clone());
+            std::thread::spawn(move || {
+                // Until it is shut.
+                while open.lock().unwrap().is_some() {
+                    let Ok((guest, _)) = listener.accept() else {
+                        std::thread::sleep(std::time::Duration::from_millis(10));
+                        continue;
+                    };
+                    guest.set_nonblocking(false).unwrap();
+                    let (mut from, mut to) = server(&config);
+                    let (mut asks, mut hears) = (guest.try_clone().unwrap(), guest.try_clone().unwrap());
+                    std::thread::spawn(move || std::io::copy(&mut asks, &mut to));
+                    std::thread::spawn(move || std::io::copy(&mut from, &mut hears));
+                    if let Some(all) = open.lock().unwrap().as_mut() {
+                        all.push(guest);
+                    }
+                }
+            });
+        }
+
+        fn shut(&self) {
+            for guest in self.open.lock().unwrap().take().unwrap_or_default() {
+                let _ = guest.shutdown(std::net::Shutdown::Both);
+            }
+            // The listener is let go of a moment later.
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+
+    /// PostgreSQL is restarted: what is asked for meanwhile waits for it.
+    /// Stays it away, statements fail at once, and work again when it is
+    /// back. Runs with `ONDURA_TEST_PG`.
+    #[test]
+    fn a_restart_of_postgres_is_waited_for() {
+        use super::Db;
+        use std::time::{Duration, Instant};
+        let Ok(url) = std::env::var("ONDURA_TEST_PG") else {
+            eprintln!("skipping: set ONDURA_TEST_PG to a libpq connection string to run");
+            return;
+        };
+        let door = Door::new(&url);
+        let db = Db::connect_postgres(&door.url()).unwrap();
+        let ask = || db.query_one("SELECT 7::BIGINT", crate::db::params![], |r| r.get::<_, i64>(0));
+        assert_eq!(ask().unwrap(), 7);
+        std::thread::scope(|s| {
+            door.shut();
+            s.spawn(|| {
+                std::thread::sleep(Duration::from_secs(1));
+                door.open();
+            });
+            let asked = Instant::now();
+            assert_eq!(ask().unwrap(), 7);
+            assert!(asked.elapsed() > Duration::from_millis(600), "it wasn't away");
+        });
+        door.shut();
+        let asked = Instant::now();
+        let e = ask().unwrap_err();
+        assert!(super::failed(&e), "{e:#}");
+        assert!(asked.elapsed() > Duration::from_secs(2), "it didn't wait: {e:#}");
+        // The next ones don't wait as long again.
+        let asked = Instant::now();
+        assert!((0..50).all(|_| ask().is_err()));
+        assert!(asked.elapsed() < Duration::from_secs(1));
+        door.open();
+        std::thread::sleep(Duration::from_millis(1100));
+        assert_eq!(ask().unwrap(), 7);
     }
 }

@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::{ApiResult, internal, parse};
 use crate::app::Shared;
-use crate::store::User;
+use crate::store::{User, UserSettings};
 
 /// Largest certificate file accepted.
 const MAX_FILE: usize = 64 * 1024;
@@ -94,14 +94,12 @@ pub fn settings(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         encrypt_default: Option<bool>,
     }
     let b: B = parse(body)?;
-    let mut s = app.store.settings(user.id).map_err(internal)?;
-    if let Some(v) = b.sign_default {
-        s.smime_sign = v;
-    }
-    if let Some(v) = b.encrypt_default {
-        s.smime_encrypt = v;
-    }
-    app.store.set_settings(user.id, &s).map_err(internal)?;
+    let change = |s: &mut UserSettings| {
+        s.smime_sign = b.sign_default.unwrap_or(s.smime_sign);
+        s.smime_encrypt = b.encrypt_default.unwrap_or(s.smime_encrypt);
+        Ok(())
+    };
+    app.store.change_settings(user.id, change).map_err(internal)?;
     get(app, user)
 }
 

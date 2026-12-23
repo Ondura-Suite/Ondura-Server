@@ -178,11 +178,13 @@ pub(super) struct Id {
 pub fn delete(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: Id = parse(body)?;
     owner(app, user, b.id)?;
-    remove_files(app, app.store.files_below(None, None, Some(b.id)).unwrap_or_default());
-    for ch in app.store.site_channels(b.id).unwrap_or_default() {
+    let files = app.store.files_below(None, None, Some(b.id)).map_err(internal)?;
+    let channels = app.store.site_channels(b.id).map_err(internal)?;
+    app.store.delete_site(b.id).map_err(internal)?;
+    remove_files(app, files);
+    for ch in channels {
         let _ = std::fs::remove_dir_all(app.cfg.cloud.files_dir(&app.cfg.data_dir).join("chat-files").join(ch.0.to_string()));
     }
-    app.store.delete_site(b.id).map_err(internal)?;
     app.store.audit(&user.email, "site.delete", &b.id.to_string());
     Ok(json!({ "ok": true }))
 }
@@ -310,8 +312,9 @@ pub fn delete_list(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !role.can_admin() {
         return Err(forbidden("Only the site's owners can delete lists."));
     }
-    remove_files(app, app.store.files_below(None, Some(list.id), None).unwrap_or_default());
+    let files = app.store.files_below(None, Some(list.id), None).map_err(internal)?;
     app.store.delete_site_list(list.id).map_err(internal)?;
+    remove_files(app, files);
     app.store.audit(&user.email, "site.list.delete", &list.name);
     Ok(json!({ "ok": true }))
 }
@@ -357,8 +360,9 @@ pub fn delete_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !role.can_write() {
         return Err(forbidden("You can only view this list."));
     }
-    remove_files(app, app.store.files_below(Some(b.id), None, None).unwrap_or_default());
+    let files = app.store.files_below(Some(b.id), None, None).map_err(internal)?;
     app.store.delete_list_item(b.id).map_err(internal)?;
+    remove_files(app, files);
     Ok(json!({ "ok": true }))
 }
 

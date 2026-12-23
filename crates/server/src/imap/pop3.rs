@@ -9,7 +9,7 @@ use std::time::Duration;
 
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 use super::{Conn, MAX_CONNECTIONS_PER_ACCOUNT, Stream, TOO_MANY};
 use crate::app::Shared;
@@ -46,11 +46,16 @@ struct Inbox {
     deleted: HashSet<usize>,
 }
 
+/// The answer when the database can't be asked. Told that the inbox is empty,
+/// a mail program would forget which messages it has, and fetch them all
+/// again the next time.
+const LATER: &[u8] = b"-ERR [SYS/TEMP] Try again later\r\n";
+
 impl Inbox {
-    fn open(app: &Shared, user_id: i64) -> Inbox {
-        let Some(inbox) = app.store.folder_by_role(user_id, "inbox").ok().flatten() else { return Inbox::default() };
-        let items = app.store.mailbox_items(inbox.id).unwrap_or_default();
-        Inbox { folder: inbox.id, list: items.iter().map(|i| (i.id, i.size.max(0))).collect(), deleted: HashSet::new() }
+    fn open(app: &Shared, user_id: i64) -> anyhow::Result<Inbox> {
+        let Some(inbox) = app.store.folder_by_role(user_id, "inbox")? else { return Ok(Inbox::default()) };
+        let items = app.store.mailbox_items(inbox.id)?;
+        Ok(Inbox { folder: inbox.id, list: items.iter().map(|i| (i.id, i.size.max(0))).collect(), deleted: HashSet::new() })
     }
 
     /// The numbers with their messages, but for the deleted ones.
@@ -65,12 +70,16 @@ impl Inbox {
     }
 
     /// Whether the message is still there (others may have moved it since).
-    fn has(&self, app: &Shared, id: i64) -> bool {
-        app.store.item(id).ok().flatten().is_some_and(|i| i.folder_id == self.folder)
+    fn has(&self, app: &Shared, id: i64) -> anyhow::Result<bool> {
+        Ok(app.store.item(id)?.is_some_and(|i| i.folder_id == self.folder))
     }
 
-    fn text(&self, app: &Shared, id: i64) -> Option<Vec<u8>> {
-        self.has(app, id).then(|| app.store.mime(id).ok().flatten())?
+    /// The text of the message with this number.
+    fn text(&self, app: &Shared, n: &str) -> anyhow::Result<Option<Vec<u8>>> {
+        match self.message(n) {
+            Some((_, id, _)) if self.has(app, id)? => app.store.mime(id),
+            _ => Ok(None),
+        }
     }
 }
 
@@ -106,15 +115,21 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
         if let Some((s, checked)) = &mut standing
             && checked.elapsed() >= auth::Standing::RECHECK
         {
-            *checked = std::time::Instant::now();
-            if s.mailbox_user(&app.store).is_none() {
-                conn.write(b"-ERR [AUTH] signed out, please sign in again\r\n").await?;
-                return Ok(());
+            match s.mailbox_user(&app.store) {
+                Ok(Some(_)) => *checked = std::time::Instant::now(),
+                Ok(None) => {
+                    conn.write(b"-ERR [AUTH] signed out, please sign in again\r\n").await?;
+                    return Ok(());
+                }
+                // Asked again with the next command.
+                Err(e) => warn!("POP3: sign-in not looked at again: {e:#}"),
             }
         }
 
         match cmd.as_str() {
-            "CAPA" => conn.write(b"+OK\r\nUSER\r\nUIDL\r\nTOP\r\nSTLS\r\n.\r\n").await?,
+            // The last two: what is in brackets says why, and that a sign-in
+            // that failed for another reason than the password is told so.
+            "CAPA" => conn.write(b"+OK\r\nUSER\r\nUIDL\r\nTOP\r\nSTLS\r\nRESP-CODES\r\nAUTH-RESP-CODE\r\n.\r\n").await?,
             "STLS" => {
                 if conn.is_tls() {
                     conn.write(b"-ERR already using TLS\r\n").await?;
@@ -142,39 +157,41 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
                 };
                 let store = app.store.clone();
                 let (l, p) = (login.clone(), arg.clone());
-                let res = tokio::task::spawn_blocking(move || {
-                    auth::login_app(&store, &l, &p, Some(ip)).map(|u| {
-                        let s = auth::Standing::of_password(&store, &u, &p, Some(ip));
-                        (u, s)
-                    })
-                })
-                .await;
+                let res = tokio::task::spawn_blocking(move || auth::login_connection(&store, &l, &p, Some(ip))).await;
                 if let Ok(Err(e)) = &res {
                     crate::audit::mail_sign_in_failed(&app, "POP3", &login, e, ip);
                 }
                 match res {
                     Ok(Ok((u, _))) if u.mailbox && !hold.signed_in(u.id, MAX_CONNECTIONS_PER_ACCOUNT) => conn.write(format!("-ERR [SYS/TEMP] {TOO_MANY}\r\n").as_bytes()).await?,
                     // A valid account with no mailbox cannot use POP3.
-                    Ok(Ok((u, s))) if u.mailbox => {
-                        inbox = Inbox::open(&app, u.id);
-                        user = Some(u);
-                        standing = Some((s, std::time::Instant::now()));
-                        conn.write(b"+OK mailbox ready\r\n").await?;
-                    }
+                    Ok(Ok((u, s))) if u.mailbox => match Inbox::open(&app, u.id) {
+                        Ok(found) => {
+                            inbox = found;
+                            user = Some(u);
+                            standing = Some((s, std::time::Instant::now()));
+                            conn.write(b"+OK mailbox ready\r\n").await?;
+                        }
+                        Err(e) => {
+                            warn!(user = %u.email, "POP3: inbox not read: {e:#}");
+                            conn.write(LATER).await?;
+                            return Ok(());
+                        }
+                    },
                     // Temporary (RFC 3206), so the app doesn't ask for the password again.
                     Ok(Err(e)) if e.later().is_some() => conn.write(format!("-ERR [SYS/TEMP] {}\r\n", e.later().unwrap_or_default()).as_bytes()).await?,
                     _ => {
                         tokio::time::sleep(Duration::from_millis(500)).await;
-                        conn.write(b"-ERR authentication failed\r\n").await?;
+                        conn.write(b"-ERR [AUTH] authentication failed\r\n").await?;
                     }
                 }
             }
             "QUIT" => {
                 // UPDATE state: apply deletions, then close.
-                if let Some(u) = &user {
-                    apply_deletions(&app, &inbox, u.id);
+                let done = user.as_ref().map_or(Ok(()), |u| apply_deletions(&app, &inbox, u.id));
+                if let Err(e) = &done {
+                    warn!("POP3: messages not deleted: {e:#}");
                 }
-                conn.write(b"+OK Ondura POP3 signing off\r\n").await?;
+                conn.write(if done.is_ok() { b"+OK Ondura POP3 signing off\r\n" } else { b"-ERR [SYS/TEMP] some deleted messages not removed\r\n" }).await?;
                 return Ok(());
             }
             _ if user.is_none() => conn.write(b"-ERR authenticate first\r\n").await?,
@@ -191,22 +208,21 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
                 };
                 conn.write(out.as_bytes()).await?;
             }
-            "RETR" => match inbox.message(&arg).and_then(|(_, id, _)| inbox.text(&app, id)) {
-                Some(raw) => {
-                    conn.write(format!("+OK {} octets\r\n", raw.len()).as_bytes()).await?;
-                    write_message(&mut conn, &raw, None).await?;
-                }
-                None => conn.write(b"-ERR no such message\r\n").await?,
-            },
-            "TOP" => {
+            "RETR" | "TOP" => {
                 let mut parts = arg.split_whitespace();
-                let found = inbox.message(parts.next().unwrap_or_default()).and_then(|(_, id, _)| inbox.text(&app, id));
-                let lines = parts.next().and_then(|v| v.parse::<usize>().ok());
-                if let (Some(raw), Some(lines)) = (found, lines) {
-                    conn.write(b"+OK\r\n").await?;
-                    write_message(&mut conn, &raw, Some(lines)).await?;
-                } else {
-                    conn.write(b"-ERR no such message\r\n").await?;
+                let number = parts.next().unwrap_or_default();
+                let lines = parts.next().and_then(|v| v.parse::<usize>().ok()).filter(|_| cmd == "TOP");
+                match inbox.text(&app, number) {
+                    Ok(Some(raw)) if cmd == "RETR" || lines.is_some() => {
+                        let head = if lines.is_some() { "+OK\r\n".into() } else { format!("+OK {} octets\r\n", raw.len()) };
+                        conn.write(head.as_bytes()).await?;
+                        write_message(&mut conn, &raw, lines).await?;
+                    }
+                    Ok(_) => conn.write(b"-ERR no such message\r\n").await?,
+                    Err(e) => {
+                        warn!("POP3 {cmd}: {e:#}");
+                        conn.write(LATER).await?;
+                    }
                 }
             }
             "DELE" => match inbox.message(&arg) {
@@ -256,15 +272,20 @@ async fn write_message(conn: &mut Conn, raw: &[u8], top_lines: Option<usize>) ->
 }
 
 /// Move deleted messages to Deleted Items (or remove them if already there).
-fn apply_deletions(app: &Shared, inbox: &Inbox, user_id: i64) {
-    let trash = app.store.folder_by_role(user_id, "deleteditems").ok().flatten().filter(|t| t.id != inbox.folder);
-    let gone = inbox.list.iter().enumerate().filter(|(i, _)| inbox.deleted.contains(&(i + 1)));
-    for (_, (id, _)) in gone.filter(|(_, (id, _))| inbox.has(app, *id)) {
-        let _ = match &trash {
-            Some(t) => app.store.move_item(*id, t.id, "pop3").map(|_| ()),
-            None => app.store.delete_item(*id, "pop3").map(|_| ()),
-        };
+fn apply_deletions(app: &Shared, inbox: &Inbox, user_id: i64) -> anyhow::Result<()> {
+    if inbox.deleted.is_empty() {
+        return Ok(());
     }
+    let trash = app.store.folder_by_role(user_id, "deleteditems")?.filter(|t| t.id != inbox.folder);
+    for (_, (id, _)) in inbox.list.iter().enumerate().filter(|(i, _)| inbox.deleted.contains(&(i + 1))) {
+        if inbox.has(app, *id)? {
+            match &trash {
+                Some(t) => app.store.move_item(*id, t.id, "pop3")?,
+                None => app.store.delete_item(*id, "pop3")?,
+            }
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -405,5 +426,46 @@ mod tests {
 
         // The inbox now has one message (the other moved to Deleted Items).
         assert_eq!(app.store.mailbox_items(inbox.id).unwrap().len(), 1);
+    }
+
+    /// While the database can't answer: neither a wrong password nor a
+    /// message without content, and what wasn't deleted isn't told so.
+    #[tokio::test]
+    async fn a_moment_without_the_database() {
+        let (app, user) = App::test();
+        let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
+        app.store.insert_mail(NewMail { user_id: user.id, folder_id: inbox.id, mime: b"Subject: Hi\r\n\r\nText", flags: 0, received: now(), writer: "smtp" }).unwrap();
+        let talks = [
+            // The inbox can't be read: the connection ends.
+            vec![("", "USER niklas@example.com", "+OK"), ("items", "PASS secret", "-ERR [SYS/TEMP]")],
+            vec![
+                ("", "USER niklas@example.com", "+OK"),
+                ("users", "PASS secret", "-ERR [SYS/TEMP]"),
+                ("", "USER niklas@example.com", "+OK"),
+                ("", "PASS wrong", "-ERR [AUTH]"),
+                ("", "USER niklas@example.com", "+OK"),
+                ("", "PASS secret", "+OK"),
+                ("items", "RETR 1", "-ERR [SYS/TEMP]"),
+                ("", "TOP 1 0", "+OK"),
+                ("", "DELE 1", "+OK"),
+                ("items", "QUIT", "-ERR [SYS/TEMP]"),
+            ],
+        ];
+        for talk in talks {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let mut c = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+            let (tcp, _) = listener.accept().await.unwrap();
+            let app2 = app.clone();
+            tokio::spawn(async move { super::session(app2, tcp, false, "127.0.0.1".parse().unwrap(), &netlimit::tests::connection()).await });
+            assert!(line(&mut c).await.starts_with("+OK"));
+            for (table, say, answer) in talk {
+                let away = (!table.is_empty()).then(|| app.store.take_away(table));
+                c.write_all(format!("{say}\r\n").as_bytes()).await.unwrap();
+                let got = if say.starts_with("TOP") { multiline(&mut c).await } else { line(&mut c).await };
+                drop(away);
+                assert!(got.starts_with(answer), "{say}: {got}");
+            }
+            assert_eq!(app.store.mailbox_items(inbox.id).unwrap().len(), 1);
+        }
     }
 }

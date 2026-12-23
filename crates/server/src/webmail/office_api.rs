@@ -200,8 +200,14 @@ pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
     let data = contents(app, &it)?;
     let sig = signature(&data);
     let before = app.store.office_session(it.id).map_err(internal)?;
-    let current = before.clone().filter(|s| s.sig == sig && app.store.doc(s.doc_id).ok().flatten().is_some());
-    let doc = match current {
+    let current = match &before {
+        // Not knowing whether the document is there is no reason for a new
+        // one: with the old one would go what others wrote and isn't in the
+        // file yet.
+        Some(s) if s.sig == sig => app.store.doc(s.doc_id).map_err(internal)?.is_some(),
+        _ => false,
+    };
+    let doc = match before.clone().filter(|_| current) {
         Some(s) => s.doc_id,
         None => {
             let read = officejob::open(&who.key(), format, file_stem(&it.name), &data).map_err(unreadable)?;
@@ -225,8 +231,10 @@ pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
     let write = who.may(app, it.id, doc).ok_or_else(not_found)?;
     // Changes not in the file yet (someone left before they were written):
     // the editor writes them right away.
-    let sess = app.store.office_session(it.id).map_err(internal)?;
-    let unsaved = sess.is_some_and(|s| app.store.doc(doc).ok().flatten().is_some_and(|d| d.revision > s.saved_rev));
+    let unsaved = match app.store.office_session(it.id).map_err(internal)? {
+        Some(s) => app.store.doc(doc).map_err(internal)?.is_some_and(|d| d.revision > s.saved_rev),
+        None => false,
+    };
     Ok(json!({ "doc": doc, "item": it.id, "drive": it.drive_id, "parent": it.parent_id, "name": it.name, "format": format, "canWrite": write, "unsaved": unsaved }))
 }
 

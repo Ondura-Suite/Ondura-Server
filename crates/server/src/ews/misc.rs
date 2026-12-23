@@ -235,7 +235,6 @@ pub fn get_oof(ctx: &Ctx, op: &Node) -> EwsResult<String> {
 pub fn set_oof(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let owner = oof_owner(ctx, op)?;
     let s = op.find("UserOofSettings").ok_or_else(|| EwsError::invalid("UserOofSettings missing"))?;
-    let mut settings = ctx.app.store.settings(owner)?;
     let duration = s.child("Duration");
     let oof = OofSettings {
         state: s.text_of("OofState").unwrap_or("Disabled").to_string(),
@@ -247,11 +246,10 @@ pub fn set_oof(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     }
     .checked()
     .map_err(|e| EwsError::invalid(e.to_string()))?;
-    if oof.state != settings.oof.state {
-        settings.oof_sent.clear();
-    }
-    settings.oof = oof;
-    ctx.app.store.set_settings(owner, &settings)?;
+    ctx.app.store.change_settings(owner, |s| {
+        s.set_oof(oof);
+        Ok(())
+    })?;
     Ok(format!(r#"<m:SetUserOofSettingsResponse xmlns:m="{NS_M}"><m:ResponseMessage ResponseClass="Success"><m:ResponseCode>NoError</m:ResponseCode></m:ResponseMessage></m:SetUserOofSettingsResponse>"#))
 }
 

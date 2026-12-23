@@ -84,6 +84,8 @@ pub struct SendOpts {
     pub fmt: bool,
     pub importance: i64,
     pub forward: Option<serde_json::Value>,
+    /// The message waited to be sent later (its id in the queue).
+    pub waiting: Option<i64>,
 }
 
 /// The start of an answered message.
@@ -690,18 +692,27 @@ impl Store {
         let body = &if o.fmt { flat_quotes(body) } else { body.to_string() };
         let t = now();
         let id: i64 = {
-            let db = self.db();
+            let mut db = self.db();
+            let tx = db.transaction()?;
+            // One that waited leaves the queue in the same step: it is neither
+            // lost nor sent twice, whatever happens in between.
+            if let Some(waiting) = o.waiting
+                && tx.execute("DELETE FROM chat_scheduled WHERE id = ?1", [waiting])? == 0
+            {
+                bail!("The message doesn't wait any more.");
+            }
             let fwd = o.forward.as_ref().map(|f| f.to_string()).unwrap_or_default();
-            let id = db.query_row(
+            let id = tx.query_row(
                 "INSERT INTO chat_messages (chat_id, user_id, body, created, edited, deleted, fmt, importance, fwd) VALUES (?1, ?2, ?3, ?4, 0, 0, ?5, ?6, ?7) RETURNING id",
                 params![chat_id, user_id, body, t, o.fmt as i64, o.importance.clamp(0, 2), &fwd],
                 |r| r.get(0),
             )?;
             // Writing reads everything before.
-            db.execute("UPDATE chat_members SET last_read = ?3 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id, id])?;
+            tx.execute("UPDATE chat_members SET last_read = ?3 WHERE chat_id = ?1 AND user_id = ?2", params![chat_id, user_id, id])?;
             if let Some(r) = reply_to {
-                db.execute("INSERT INTO chat_replies (message_id, chat_id, reply_to) VALUES (?1, ?2, ?3)", params![id, chat_id, r])?;
+                tx.execute("INSERT INTO chat_replies (message_id, chat_id, reply_to) VALUES (?1, ?2, ?3)", params![id, chat_id, r])?;
             }
+            tx.commit()?;
             id
         };
         ring();
@@ -1183,17 +1194,12 @@ impl Store {
         Ok(n > 0)
     }
 
-    /// Messages whose time has come; they leave the queue.
-    pub fn take_due_scheduled(&self, until: i64) -> Result<Vec<Scheduled>> {
-        let db = self.db();
-        let list: Vec<Scheduled> = {
-            let st = db.prepare("SELECT id, chat_id, user_id, body, fmt, importance, reply_to, at FROM chat_scheduled WHERE at <= ?1 ORDER BY at, id LIMIT 200")?;
-            st.query_map([until], scheduled_row)?
-        };
-        for s in &list {
-            db.execute("DELETE FROM chat_scheduled WHERE id = ?1", [s.id])?;
-        }
-        Ok(list)
+    /// Messages whose time has come. They stay in the queue until they are
+    /// posted ([`SendOpts::waiting`]) or given up.
+    pub fn due_scheduled(&self, until: i64) -> Result<Vec<Scheduled>> {
+        let db = self.db_read();
+        let st = db.prepare("SELECT id, chat_id, user_id, body, fmt, importance, reply_to, at FROM chat_scheduled WHERE at <= ?1 ORDER BY at, id LIMIT 200")?;
+        st.query_map([until], scheduled_row)
     }
 
     /// A link's preview, if fetched within `max_age` seconds.

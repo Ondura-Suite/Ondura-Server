@@ -9,9 +9,10 @@ pub mod outbound;
 pub mod spam;
 pub mod submit;
 
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use base64::Engine;
@@ -23,8 +24,9 @@ use tracing::{debug, info, warn};
 use crate::antispam;
 use crate::app::Shared;
 use crate::auth;
+use crate::groups::Group;
 use crate::mime;
-use crate::store::User;
+use crate::store::{Store, User};
 use crate::maillog::{self, Direction, Event, Outcome};
 use crate::netlimit::{self, Hold, Pool, Tally};
 use conn::{Conn, DataError, Stream};
@@ -71,10 +73,79 @@ pub async fn serve(app: Shared, addr: SocketAddr, mode: Mode) -> Result<()> {
     }
 }
 
+/// Nothing is wrong with the message or the address, only the server can't
+/// tell at the moment (a database that starts again): the other side keeps
+/// the message and comes back. Anything with a 5 in front would send it back
+/// to its sender for good.
+const LATER: &str = "451 4.3.0 Try again later";
+
 struct Rcpt {
     address: String,
     /// Local mailbox, if any.
     user_id: Option<i64>,
+}
+
+/// What an address stands for here.
+enum Behind {
+    Mailbox(User),
+    List(Group),
+    Nobody,
+    /// The domain isn't one of this server's.
+    Elsewhere,
+}
+
+impl Behind {
+    fn of(store: &Store, address: &str) -> Result<Behind> {
+        if !store.is_local_domain(address.rsplit_once('@').map(|(_, d)| d).unwrap_or_default())? {
+            return Ok(Behind::Elsewhere);
+        }
+        if let Some((id, _)) = store.resolve_address(address)? {
+            return Ok(store.user(id)?.map_or(Behind::Nobody, Behind::Mailbox));
+        }
+        Ok(store.group_by_address(address)?.filter(|g| g.kind == "list").map_or(Behind::Nobody, Behind::List))
+    }
+}
+
+/// Messages that reached some of their recipients before the rest failed for
+/// now, and who has them. The sending server only hears one answer for all
+/// and repeats the message for everyone.
+#[derive(Default)]
+struct HalfDone(HashMap<[u8; 32], (Instant, HashSet<i64>)>);
+
+impl HalfDone {
+    const MOST: usize = 1000;
+    /// Longer than servers keep trying.
+    const KEPT: Duration = Duration::from_secs(6 * 86_400);
+
+    fn all() -> std::sync::MutexGuard<'static, HalfDone> {
+        static ALL: std::sync::LazyLock<Mutex<HalfDone>> = std::sync::LazyLock::new(Default::default);
+        ALL.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn key(sender: &str, raw: &[u8]) -> [u8; 32] {
+        let mut c = ring::digest::Context::new(&ring::digest::SHA256);
+        c.update(sender.as_bytes());
+        c.update(b"\0");
+        c.update(raw);
+        c.finish().as_ref().try_into().expect("32 bytes")
+    }
+
+    fn take(&mut self, key: &[u8; 32]) -> HashSet<i64> {
+        self.0.remove(key).map(|(_, who)| who).unwrap_or_default()
+    }
+
+    fn keep(&mut self, key: [u8; 32], who: HashSet<i64>) {
+        if who.is_empty() {
+            return;
+        }
+        self.0.retain(|_, (at, _)| at.elapsed() < HalfDone::KEPT);
+        if self.0.len() >= HalfDone::MOST
+            && let Some(oldest) = self.0.iter().min_by_key(|(_, (at, _))| *at).map(|(k, _)| *k)
+        {
+            self.0.remove(&oldest);
+        }
+        self.0.insert(key, (Instant::now(), who));
+    }
 }
 
 struct Session {
@@ -240,10 +311,15 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                 // over a connection from before.
                 if let Some(standing) = &s.standing {
                     match standing.mailbox_user(&s.app.store) {
-                        Some(u) => s.user = Some(u),
-                        None => {
+                        Ok(Some(u)) => s.user = Some(u),
+                        Ok(None) => {
                             conn.reply("421 4.7.0 Signed out, please sign in again").await?;
                             return Ok(());
+                        }
+                        Err(e) => {
+                            warn!("sign-in not looked at again: {e:#}");
+                            conn.reply(LATER).await?;
+                            continue;
                         }
                     }
                 }
@@ -258,10 +334,16 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                     continue;
                 }
                 if let Some(u) = &s.user {
-                    let mut allowed = s.app.store.send_as_addresses(u.id).unwrap_or_default();
-                    allowed.extend(s.app.store.on_behalf_addresses(u.id).unwrap_or_default());
-                    if !addr.is_empty() && !allowed.iter().any(|a| a.eq_ignore_ascii_case(&addr)) && !s.app.store.delivers_to(u.id, &addr).unwrap_or(false) {
-                        conn.reply("553 5.7.1 Sender address not owned by user").await?;
+                    let refused = match may_send_from(&s.app.store, u.id, &addr) {
+                        Ok(true) => None,
+                        Ok(false) => Some("553 5.7.1 Sender address not owned by user"),
+                        Err(e) => {
+                            warn!(user = %u.email, "sender address not looked up: {e:#}");
+                            Some(LATER)
+                        }
+                    };
+                    if let Some(reply) = refused {
+                        conn.reply(reply).await?;
                         continue;
                     }
                 }
@@ -298,53 +380,13 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                     conn.reply("452 4.5.3 Too many recipients").await?;
                     continue;
                 }
-                let domain = addr.rsplit_once('@').map(|(_, d)| d.to_string()).unwrap_or_default();
-                let local = s.app.store.is_local_domain(&domain);
-                let user_id = if local { s.app.store.resolve_address(&addr).ok().flatten().map(|(id, _)| id) } else { None };
-                // A distribution list: whoever may send to it.
-                let list = if local && user_id.is_none() { s.app.store.group_by_address(&addr).ok().flatten().filter(|g| g.kind == "list") } else { None };
-                if let Some(g) = &list {
-                    let sender = s.mail_from.clone().unwrap_or_default();
-                    let mut may = s.app.store.may_send_to_group(g, &sender, s.mode != Mode::Inbound).unwrap_or(false);
-                    // Any server can name a member's address: the member's
-                    // domain has to vouch for it.
-                    if may && g.who == "members" && s.mode == Mode::Inbound && s.app.cfg.smtp.verify_incoming && s.app.dns.is_some() {
-                        may = s.spf_pass().await;
-                    }
-                    if !may {
-                        s.refuse(&mut conn, &addr, "550 5.7.1 You may not send to this group").await?;
+                let user_id = match s.recipient(&addr).await {
+                    Ok(id) => id,
+                    Err(reply) => {
+                        s.refuse(&mut conn, &addr, reply).await?;
                         continue;
                     }
-                    s.rcpts.push(Rcpt { address: addr, user_id: None });
-                    conn.reply("250 2.1.5 OK").await?;
-                    continue;
-                }
-                match (s.mode, local, user_id) {
-                    (_, true, None) => {
-                        s.refuse(&mut conn, &addr, "550 5.1.1 Mailbox unavailable").await?;
-                        continue;
-                    }
-                    (Mode::Inbound, false, _) => {
-                        s.refuse(&mut conn, &addr, "554 5.7.1 Relay access denied").await?;
-                        continue;
-                    }
-                    _ => {}
-                }
-                if let Some(id) = user_id {
-                    match s.app.store.user(id).ok().flatten() {
-                        Some(u) if !u.enabled => {
-                            s.refuse(&mut conn, &addr, "550 5.2.1 Mailbox disabled").await?;
-                            continue;
-                        }
-                        // The account exists but has no mailbox, so there is
-                        // nowhere to deliver.
-                        Some(u) if !u.mailbox => {
-                            s.refuse(&mut conn, &addr, "550 5.1.1 Mailbox unavailable").await?;
-                            continue;
-                        }
-                        _ => {}
-                    }
-                }
+                };
                 // Greylisting of mail from other servers (see antispam::greylist).
                 if s.mode == Mode::Inbound && user_id.is_some() && s.greylisted(&addr).await {
                     s.refuse(&mut conn, &addr, "451 4.7.1 Greylisted, please try again in a few minutes").await?;
@@ -404,6 +446,13 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
             }
         }
     }
+}
+
+/// Whether an account may send mail from this address (empty: reports that
+/// nobody is to answer).
+fn may_send_from(store: &Store, user: i64, address: &str) -> Result<bool> {
+    let own = |list: Vec<String>| list.iter().any(|a| a.eq_ignore_ascii_case(address));
+    Ok(address.is_empty() || own(store.send_as_addresses(user)?) || own(store.on_behalf_addresses(user)?) || store.delivers_to(user, address)?)
 }
 
 /// `FROM:<a@b> SIZE=123` → ("a@b", ["SIZE=123"])
@@ -467,6 +516,36 @@ impl Session {
         };
         self.spf = Some((sender, pass));
         pass
+    }
+
+    /// The mailbox of a recipient (`None`: a distribution list, or an
+    /// address elsewhere), or why there is nothing for it here.
+    async fn recipient(&mut self, address: &str) -> std::result::Result<Option<i64>, &'static str> {
+        let later = |e: anyhow::Error| {
+            warn!(rcpt = %address, "recipient not looked up: {e:#}");
+            LATER
+        };
+        match Behind::of(&self.app.store, address).map_err(later)? {
+            Behind::Elsewhere if self.mode == Mode::Inbound => Err("554 5.7.1 Relay access denied"),
+            Behind::Elsewhere => Ok(None),
+            Behind::Nobody => Err("550 5.1.1 Mailbox unavailable"),
+            Behind::Mailbox(u) if !u.enabled => Err("550 5.2.1 Mailbox disabled"),
+            // The account exists but has no mailbox, so there is nowhere to
+            // deliver.
+            Behind::Mailbox(u) if !u.mailbox => Err("550 5.1.1 Mailbox unavailable"),
+            Behind::Mailbox(u) => Ok(Some(u.id)),
+            // A distribution list: whoever may send to it.
+            Behind::List(g) => {
+                let sender = self.mail_from.clone().unwrap_or_default();
+                let mut may = self.app.store.may_send_to_group(&g, &sender, self.mode != Mode::Inbound).map_err(later)?;
+                // Any server can name a member's address: the member's domain
+                // has to vouch for it.
+                if may && g.who == "members" && self.mode == Mode::Inbound && self.app.cfg.smtp.verify_incoming && self.app.dns.is_some() {
+                    may = self.spf_pass().await;
+                }
+                if may { Ok(None) } else { Err("550 5.7.1 You may not send to this group") }
+            }
+        }
     }
 
     /// Refuse a recipient: log it, then answer with `reply`.
@@ -582,10 +661,7 @@ impl Session {
         let ip = self.ip();
         let name = login.clone();
         let res = tokio::task::spawn_blocking(move || {
-            auth::login_app(&store, &login, &password, Some(ip)).map(|u| {
-                let standing = auth::Standing::of_password(&store, &u, &password, Some(ip));
-                (u, standing)
-            })
+            auth::login_connection(&store, &login, &password, Some(ip))
         })
         .await;
         if let Ok(Err(e)) = &res {
@@ -652,7 +728,12 @@ impl Session {
         let addresses: Vec<String> = rcpts.iter().map(|r| r.address.clone()).collect();
         let subject = crate::blocking(|| mime::parse_meta(&raw).subject);
         self.refusal = None;
-        let reply = self.accept_inbound(raw, tls, rcpts, mail_from, &subject).await;
+        let key = HalfDone::key(&mail_from, &raw);
+        let mut have_it = HalfDone::all().take(&key);
+        let reply = self.accept_inbound(raw, tls, rcpts, mail_from, &subject, &mut have_it).await;
+        if reply.starts_with('4') {
+            HalfDone::all().keep(key, have_it);
+        }
         if !reply.starts_with('2') {
             let outcome = if reply.starts_with('4') { Outcome::Deferred } else { Outcome::Rejected };
             let reason = match self.refusal.take() {
@@ -668,7 +749,15 @@ impl Session {
 
     /// Mail from another server: checks, transport rules and delivery.
     /// Successful deliveries are logged here, refusals by the caller.
-    async fn accept_inbound(&mut self, raw: Vec<u8>, tls: bool, rcpts: Vec<Rcpt>, mail_from: String, subject: &str) -> String {
+    /// `have_it`: the mailboxes it is in, some of them since an earlier try.
+    async fn accept_inbound(&mut self, raw: Vec<u8>, tls: bool, rcpts: Vec<Rcpt>, mail_from: String, subject: &str, have_it: &mut HashSet<i64>) -> String {
+        let own = match self.app.store.local_domains() {
+            Ok(own) => own,
+            Err(e) => {
+                warn!("domains not looked up: {e:#}");
+                return LATER.into();
+            }
+        };
         // Signatures cover the bytes as they came. Everything else reads the
         // mail the way it is kept and passed on.
         let received = raw;
@@ -707,10 +796,9 @@ impl Session {
                 antispam::score_client(client, self.helo.as_deref().unwrap_or(""), &self.app, &mut score);
             }
             antispam::score_auth(auth, &mut score);
-            let app = &self.app;
             crate::blocking(|| {
                 antispam::score_message(&raw, crate::store::now(), &mut score);
-                antispam::score_addressing(&raw, &rcpts.iter().map(|r| r.address.clone()).collect::<Vec<_>>(), &|d: &str| app.store.is_local_domain(d), &mut score);
+                antispam::score_addressing(&raw, &rcpts.iter().map(|r| r.address.clone()).collect::<Vec<_>>(), &|d: &str| own.has(d), &mut score);
             });
             if !spam.domain_bl.is_empty() {
                 let domains = crate::blocking(|| antispam::message_domains(&raw, &mail_from));
@@ -782,7 +870,7 @@ impl Session {
             Ok(o) => o,
             Err(e) => {
                 warn!("transport rules failed: {e:#}");
-                return "451 4.3.0 Try again later".into();
+                return LATER.into();
             }
         };
         if let Some(reason) = &ruled.reject {
@@ -803,37 +891,36 @@ impl Session {
                     Ok(r) => r.map(|(id, _)| id),
                     Err(e) => {
                         warn!("transport rules: {e:#}");
-                        return "451 4.3.0 Try again later".into();
+                        return LATER.into();
                     }
                 };
                 targets.push((a.clone(), uid));
             }
         }
         let mut remote = Vec::new();
-        let mut delivered = std::collections::HashSet::new();
         // Distribution lists stand for their members.
         let mut expanded: Vec<(String, Option<i64>)> = Vec::new();
         for (address, uid) in &targets {
-            let domain = address.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
-            match (uid, self.app.store.is_local_domain(domain)) {
-                (None, true) => {
-                    for m in self.app.store.expand_group(address).ok().flatten().unwrap_or_default() {
-                        let uid = self.app.store.resolve_address(&m).ok().flatten().map(|(id, _)| id);
-                        expanded.push((m, uid));
-                    }
+            if uid.is_some() || !own.has_address(address) {
+                expanded.push((address.clone(), *uid));
+                continue;
+            }
+            match list_members(&self.app.store, address) {
+                Ok(members) => expanded.extend(members),
+                Err(e) => {
+                    warn!(rcpt = %address, "members of the list not looked up: {e:#}");
+                    return LATER.into();
                 }
-                _ => expanded.push((address.clone(), *uid)),
             }
         }
         for (address, uid) in &expanded {
             let Some(uid) = uid else {
-                let domain = address.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
-                if !self.app.store.is_local_domain(domain) && !remote.contains(address) {
+                if !own.has_address(address) && !remote.contains(address) {
                     remote.push(address.clone());
                 }
                 continue;
             };
-            if !delivered.insert(*uid) {
+            if have_it.contains(uid) {
                 continue;
             }
             // The mailbox's safe and blocked senders (and contacts) decide
@@ -844,8 +931,9 @@ impl Session {
             if let Some(reason) = held {
                 if let Err(e) = self.app.store.quarantine_add(*uid, &raw, reason) {
                     warn!(rcpt = %address, "quarantine failed: {e:#}");
-                    return "451 4.3.0 Try again later".into();
+                    return LATER.into();
                 }
+                have_it.insert(*uid);
                 self.log(Outcome::Quarantined, address, reason, subject);
                 continue;
             }
@@ -853,6 +941,7 @@ impl Session {
                 warn!(rcpt = %address, "local delivery failed: {e:#}");
                 return "451 4.3.0 Local delivery failed, try again later".into();
             }
+            have_it.insert(*uid);
             let mut why: Vec<String> = Vec::new();
             if !note.is_empty() {
                 why.push(note.clone());
@@ -881,13 +970,23 @@ impl Session {
         if !remote.is_empty() && held.is_none() {
             if let Err(e) = self.app.store.enqueue(&mail_from, &remote, &raw) {
                 warn!("transport rules: queueing failed: {e:#}");
-                return "451 4.3.0 Try again later".into();
+                return LATER.into();
             }
             self.app.queue_wake.notify_one();
         }
         info!(from = %mail_from, rcpts = rcpts.len(), junk, held = held.is_some(), "message received");
         "250 2.0.0 OK".into()
     }
+}
+
+/// Whom a distribution list reaches, with their mailboxes here.
+fn list_members(store: &Store, address: &str) -> Result<Vec<(String, Option<i64>)>> {
+    let mut out = Vec::new();
+    for m in store.expand_group(address)?.unwrap_or_default() {
+        let uid = store.resolve_address(&m)?.map(|(id, _)| id);
+        out.push((m, uid));
+    }
+    Ok(out)
 }
 
 /// SMTP replies are ASCII: spell out umlauts and drop other characters.
@@ -1065,36 +1164,138 @@ mod tests {
         assert_eq!(c.read(&mut [0u8; 16]).await.unwrap(), 0);
     }
 
-    /// Sends lines to a new session and gives its answers.
-    async fn talk(app: &Shared, mode: Mode, lines: Vec<String>) -> Vec<String> {
-        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let mut c = tokio::net::TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
-        let (tcp, peer) = listener.accept().await.unwrap();
-        let app = app.clone();
-        tokio::spawn(async move { session(app, tcp, peer, mode, &netlimit::tests::connection()).await });
-        let (r, mut w) = c.split();
-        let mut r = tokio::io::BufReader::new(r);
-        let mut answers = Vec::new();
-        for line in std::iter::once(None).chain(lines.iter().map(Some)) {
-            if let Some(l) = line {
-                let _ = w.write_all(format!("{l}\r\n").as_bytes()).await;
-            }
+    /// A new session, talked to line by line.
+    struct Talk(tokio::io::BufReader<tokio::net::TcpStream>);
+
+    impl Talk {
+        async fn new(app: &Shared, mode: Mode) -> Talk {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let c = tokio::net::TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+            let (tcp, peer) = listener.accept().await.unwrap();
+            let app = app.clone();
+            tokio::spawn(async move { session(app, tcp, peer, mode, &netlimit::tests::connection()).await });
+            Talk(tokio::io::BufReader::new(c))
+        }
+
+        /// The next answer; `None` when the session has ended.
+        async fn answer(&mut self) -> Option<String> {
+            use tokio::io::AsyncBufReadExt;
             let mut answer = String::new();
             loop {
-                let mut part = String::new();
-                if !matches!(r.read_line(&mut part).await, Ok(n) if n > 0) {
-                    return answers;
+                let from = answer.len();
+                if !matches!(self.0.read_line(&mut answer).await, Ok(n) if n > 0) {
+                    return None;
                 }
-                let more = part.as_bytes().get(3) == Some(&b'-');
-                answer.push_str(&part);
-                if !more {
-                    break;
+                if answer.as_bytes().get(from + 3) != Some(&b'-') {
+                    return Some(answer);
                 }
             }
+        }
+
+        async fn say(&mut self, line: &str) -> Option<String> {
+            use tokio::io::AsyncWriteExt;
+            let _ = self.0.write_all(format!("{line}\r\n").as_bytes()).await;
+            self.answer().await
+        }
+
+        /// Says it and expects this answer.
+        async fn expect(&mut self, line: &str, code: &str) {
+            let answer = self.say(line).await.unwrap_or_default();
+            assert!(answer.starts_with(code), "{line}: {answer}");
+        }
+
+        /// Sends a message from outside; the code it is answered with.
+        async fn mail(&mut self, to: &[&str], text: &str) -> String {
+            self.expect("MAIL FROM:<max@other.org>", "250").await;
+            for to in to {
+                self.expect(&format!("RCPT TO:<{to}@example.com>"), "250").await;
+            }
+            self.expect("DATA", "354").await;
+            self.say(&format!("From: max@other.org\r\nSubject: Hi\r\n\r\n{text}\r\n.")).await.unwrap()[..3].into()
+        }
+    }
+
+    /// Sends lines to a new session and gives its answers.
+    async fn talk(app: &Shared, mode: Mode, lines: Vec<String>) -> Vec<String> {
+        let mut c = Talk::new(app, mode).await;
+        let mut answers = Vec::from_iter(c.answer().await);
+        for line in lines {
+            let Some(answer) = c.say(&line).await else { break };
             answers.push(answer);
         }
         answers
+    }
+
+    /// How many messages are in somebody's inbox.
+    fn got(app: &Shared, user: i64) -> usize {
+        app.store.items(app.store.folder_by_role(user, "inbox").unwrap().unwrap().id, 0, 50).unwrap().len()
+    }
+
+    /// While the database can't answer nothing is refused for good, and no
+    /// member of a list is left out quietly: the other server comes back.
+    #[tokio::test]
+    async fn mail_waits_for_the_database() {
+        let (app, niklas) = crate::app::App::test();
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        let team = app.store.add_group("team@example.com", "Team", "list", "anyone", 0, 0).unwrap();
+        app.store.set_group_members(team.id, &["anna@example.com".into(), "niklas@example.com".into()]).unwrap();
+        let mut c = Talk::new(&app, Mode::Inbound).await;
+        c.answer().await;
+        c.expect("EHLO x", "250").await;
+        c.expect("MAIL FROM:<max@other.org>", "250").await;
+        for (table, to) in [("domains", "anna"), ("users", "anna"), ("aliases", "nobody"), ("mail_groups", "team")] {
+            let away = app.store.take_away(table);
+            c.expect(&format!("RCPT TO:<{to}@example.com>"), "451").await;
+            drop(away);
+        }
+        c.expect("RCPT TO:<nobody@example.com>", "550").await;
+        c.expect("RCPT TO:<team@example.com>", "250").await;
+        c.expect("DATA", "354").await;
+        let away = app.store.take_away("mail_group_members");
+        c.expect("Subject: An alle\r\n\r\nHallo\r\n.", "451").await;
+        drop(away);
+        assert_eq!((got(&app, anna.id), got(&app, niklas.id)), (0, 0));
+        assert_eq!(c.mail(&["team"], "Hallo").await, "250");
+        assert_eq!((got(&app, anna.id), got(&app, niklas.id)), (1, 1));
+        // The same for someone here who sends.
+        let mut c = Talk::new(&app, Mode::Submission).await;
+        c.answer().await;
+        c.expect("EHLO x", "250").await;
+        let auth = format!("AUTH PLAIN {}", B64.encode("\0niklas@example.com\0secret"));
+        for (table, line, code) in [("users", auth.as_str(), "454"), ("", &auth, "235"), ("aliases", "MAIL FROM:<niklas@example.com>", "451"), ("", "MAIL FROM:<niklas@example.com>", "250"), ("domains", "RCPT TO:<anna@example.com>", "451"), ("", "RCPT TO:<anna@example.com>", "250")] {
+            let away = (!table.is_empty()).then(|| app.store.take_away(table));
+            c.expect(line, code).await;
+            drop(away);
+        }
+    }
+
+    /// A message for two that reached one of them before the database went
+    /// away is sent again for both, and is there once.
+    #[tokio::test]
+    async fn a_message_sent_again_is_there_once() {
+        let (app, niklas) = crate::app::App::test();
+        let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+        // A trigger as SQLite has them.
+        if app.store.db().backend() != crate::db::Backend::Sqlite {
+            return;
+        }
+        let mut c = Talk::new(&app, Mode::Inbound).await;
+        c.answer().await;
+        c.expect("EHLO x", "250").await;
+        let to = ["anna", "niklas"];
+        app.store.db().execute_batch(&format!("CREATE TRIGGER away BEFORE INSERT ON items WHEN NEW.user_id = {} BEGIN SELECT RAISE(ABORT, 'away'); END", niklas.id)).unwrap();
+        assert_eq!(c.mail(&to, "Eins").await, "451");
+        assert_eq!(c.mail(&to, "Eins").await, "451");
+        assert_eq!((got(&app, anna.id), got(&app, niklas.id)), (1, 0));
+        app.store.db().execute_batch("DROP TRIGGER away").unwrap();
+        // Another message has nothing to do with it.
+        assert_eq!(c.mail(&to, "Zwei").await, "250");
+        assert_eq!((got(&app, anna.id), got(&app, niklas.id)), (2, 1));
+        assert_eq!(c.mail(&to, "Eins").await, "250");
+        assert_eq!((got(&app, anna.id), got(&app, niklas.id)), (2, 2));
+        // The same text sent once more is a new message.
+        assert_eq!(c.mail(&to, "Eins").await, "250");
+        assert_eq!((got(&app, anna.id), got(&app, niklas.id)), (3, 3));
     }
 
     #[tokio::test]

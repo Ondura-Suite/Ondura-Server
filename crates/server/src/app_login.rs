@@ -81,7 +81,18 @@ pub fn serve(app: &Shared, method: &Method, path: &str, headers: &HeaderMap, bod
     if login_flows::waiting(token).is_none() {
         return expired(de);
     }
-    let session = crate::webmail::session(app, headers);
+    let session = match crate::webmail::session(app, headers) {
+        Ok(found) => found,
+        Err(e) => return crate::http::not_checked(&e),
+    };
+    // One that may only set up two-step sign-in so far allows nothing yet.
+    if let Some((u, _)) = &session {
+        match app.store.must_set_up_two_step(u.id) {
+            Ok(false) => {}
+            Ok(true) => return needs_browser(de),
+            Err(e) => return crate::http::not_checked(&e),
+        }
+    }
     let grant = |user: &crate::store::User| -> Response {
         let name = if de { "Ondura (Anmeldung im Browser)" } else { "Ondura (browser sign-in)" };
         if !login_flows::answer(token, Some((user.id, Grant::NewShort(name.into())))) {
@@ -99,9 +110,7 @@ pub fn serve(app: &Shared, method: &Method, path: &str, headers: &HeaderMap, bod
     if *method == Method::POST {
         let form = String::from_utf8_lossy(body);
         if let Some(given) = form_value(&form, "confirm") {
-            // Not with a session that may only set up two-step sign-in yet.
             return match &session {
-                Some((u, _)) if app.store.must_set_up_two_step(u.id) => needs_browser(de),
                 Some((u, s)) if crate::smime::ct_eq(given.as_bytes(), allow(s).as_bytes()) => grant(u),
                 Some((u, s)) => confirm_page(&u.email, &allow(s), de),
                 None => form_page(token, de, false),
@@ -114,15 +123,25 @@ pub fn serve(app: &Shared, method: &Method, path: &str, headers: &HeaderMap, bod
         if let Err(e) = &signed_in {
             crate::audit::app_sign_in_failed(app, "app sign-in page", &email, e, ip);
         }
+        if let Err(crate::auth::LoginError::Internal(e)) = &signed_in {
+            return crate::http::not_checked(e);
+        }
         if let Ok(u) = signed_in
             && u.kind == "user"
             && u.enabled
         {
             use crate::signin::PasswordStep;
-            match app.store.password_step(u.id) {
+            let step = match app.store.password_step(u.id) {
+                Ok(step) => step,
+                Err(e) => return crate::http::not_checked(&e),
+            };
+            match step {
                 PasswordStep::Enough => return grant(&u),
-                PasswordStep::Code if crate::audit::check_code(app, &u, &code, "app sign-in page", ip).ok() == Some(crate::totp::CodeCheck::Ok) => return grant(&u),
-                PasswordStep::Code => {}
+                PasswordStep::Code => match crate::audit::check_code(app, &u, &code, "app sign-in page", ip) {
+                    Ok(crate::totp::CodeCheck::Ok) => return grant(&u),
+                    Ok(_) => {}
+                    Err(e) => return crate::http::not_checked(&e),
+                },
                 // Two-step sign-in is required and the password can't show
                 // it here: through the web app (passkey, or setting it up).
                 PasswordStep::Passkey | PasswordStep::SetUp => return needs_browser(de),
@@ -131,7 +150,6 @@ pub fn serve(app: &Shared, method: &Method, path: &str, headers: &HeaderMap, bod
         return form_page(token, de, true);
     }
     match session {
-        Some((u, _)) if app.store.must_set_up_two_step(u.id) => needs_browser(de),
         Some((u, s)) => confirm_page(&u.email, &allow(&s), de),
         None => form_page(token, de, false),
     }

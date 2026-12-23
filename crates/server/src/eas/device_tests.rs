@@ -561,6 +561,62 @@ async fn search_in_ranges() {
 }
 
 /// The server says what it thinks of a certificate, not that all are good.
+/// While the database can't answer, a phone hears that it should come back,
+/// not that something is gone or empty.
+#[tokio::test]
+async fn a_phone_comes_back_when_the_database_is_away() {
+    let (app, _user) = App::test();
+    let dev = Device::new(&app, "away1").await;
+    let inbox = role(&app, "inbox");
+    let id = mail(&app, inbox, "Da", 100, now());
+    let folder = inbox.to_string();
+    let key = dev.first_key(&folder).await;
+    let item = |id: i64| Element::new("ItemOperations:Fetch").with_text("ItemOperations:Store", "Mailbox").with_text("AirSync:CollectionId", &folder).with_text("AirSync:ServerId", format!("{inbox}:{id}"));
+    let requests = || {
+        [
+            ("Sync", sync_req(&key, &folder, None)),
+            ("FolderSync", Element::new("FolderHierarchy:FolderSync").with_text("FolderHierarchy:SyncKey", "0")),
+            ("GetItemEstimate", Element::new("GetItemEstimate:GetItemEstimate").with(Element::new("GetItemEstimate:Collections").with(Element::new("GetItemEstimate:Collection").with_text("AirSync:SyncKey", &key).with_text("GetItemEstimate:CollectionId", &folder)))),
+            ("ItemOperations", Element::new("ItemOperations:ItemOperations").with(item(id))),
+        ]
+    };
+    for (table, commands) in [("folders", vec!["Sync", "FolderSync", "GetItemEstimate", "ItemOperations"]), ("items", vec!["Sync", "ItemOperations"])] {
+        for (cmd, body) in requests().into_iter().filter(|(c, _)| commands.contains(c)) {
+            let away = app.store.take_away(table);
+            let (status, answer) = dev.call(cmd, Some(body)).await;
+            drop(away);
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{table} {cmd}: {answer:?}");
+        }
+    }
+    let c = dev.collection(sync_req(&key, &folder, None)).await;
+    assert_eq!(told(&c), [("Add", id)]);
+}
+
+/// A message that is gone can't be forwarded: going out without it, it would
+/// say nothing.
+#[tokio::test]
+async fn what_is_gone_is_not_forwarded() {
+    let (app, _user) = App::test();
+    let dev = Device::new(&app, "forward1").await;
+    let inbox = role(&app, "inbox");
+    let id = mail(&app, inbox, "Weiter", 100, now());
+    let forward = |id: i64| {
+        let text = "From: niklas@example.com\r\nTo: max@other.org\r\nSubject: Fwd: Weiter\r\nMessage-ID: <f@x>\r\n\r\nzur Info";
+        Element::new("ComposeMail:SmartForward")
+            .with_text("ComposeMail:ClientId", "c1")
+            .with(Element::new("ComposeMail:SaveInSentItems"))
+            .with(Element::new("ComposeMail:Source").with_text("ComposeMail:FolderId", inbox.to_string()).with_text("ComposeMail:ItemId", format!("{inbox}:{id}")))
+            .with(Element::new("ComposeMail:MIME").opaque(text.as_bytes().to_vec()))
+    };
+    let sent = role(&app, "sentitems");
+    let (status, answer) = dev.call("SmartForward", Some(forward(id + 1000))).await;
+    assert_eq!((status, answer.unwrap().text_of("Status").as_deref()), (StatusCode::OK, Some("150")));
+    assert!(app.store.items(sent, 0, 10).unwrap().is_empty());
+    let (status, answer) = dev.call("SmartForward", Some(forward(id))).await;
+    assert_eq!((status, answer.is_none()), (StatusCode::OK, true));
+    assert_eq!(app.store.items(sent, 0, 10).unwrap().len(), 1);
+}
+
 #[tokio::test]
 async fn certificates_are_checked() {
     use crate::smime::{Cert, Trust, crl::Crl, testdata};

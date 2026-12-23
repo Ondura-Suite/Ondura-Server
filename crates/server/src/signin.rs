@@ -118,7 +118,8 @@ impl Store {
     /// The rule set for an account itself (0: the one for all).
     pub fn signin_rule(&self, user_id: i64) -> Result<Option<Rule>> {
         let raw: Option<String> = self.db_read().query_row("SELECT spec FROM signin_rules WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?;
-        Ok(raw.and_then(|r| serde_json::from_str(&r).ok()))
+        // One that can't be read is not the same as none.
+        Ok(raw.map(|r| serde_json::from_str(&r)).transpose()?)
     }
 
     pub fn set_signin_rule(&self, user_id: i64, rule: Option<&Rule>) -> Result<()> {
@@ -157,8 +158,8 @@ impl Store {
     }
 
     /// Whether the account has a second step (authenticator app or passkey).
-    pub fn has_two_step(&self, user_id: i64) -> bool {
-        self.totp_enabled(user_id).unwrap_or(false) || self.passkeys_of(user_id).map(|p| !p.is_empty()).unwrap_or(false)
+    pub fn has_two_step(&self, user_id: i64) -> Result<bool> {
+        Ok(self.totp_enabled(user_id)? || !self.passkeys_of(user_id)?.is_empty())
     }
 
     /// Whether mail and sync apps may sign in to the account with an app
@@ -167,42 +168,37 @@ impl Store {
     /// asks for two-step sign-in): an app cannot be asked for the second
     /// step, so the password would otherwise still open the mailbox. And
     /// for everyone whose rule asks for it or who chose it in the settings.
-    pub fn apps_need_app_password(&self, user_id: i64) -> bool {
-        !matches!(self.password_step(user_id), PasswordStep::Enough) || self.app_passwords_by_rule(user_id) || self.settings(user_id).map(|s| s.app_passwords_only).unwrap_or(true)
+    pub fn apps_need_app_password(&self, user_id: i64) -> Result<bool> {
+        Ok(self.password_step(user_id)? != PasswordStep::Enough || self.app_passwords_by_rule(user_id)? || self.settings(user_id)?.app_passwords_only)
     }
 
     /// Whether the account's sign-in rule asks for app passwords in apps.
-    pub fn app_passwords_by_rule(&self, user_id: i64) -> bool {
-        self.effective_signin_rule(user_id).map_or(true, |r| r.app_passwords)
+    pub fn app_passwords_by_rule(&self, user_id: i64) -> Result<bool> {
+        Ok(self.effective_signin_rule(user_id)?.app_passwords)
     }
 
-    /// Whether the account's sign-in rule asks for two-step sign-in. A rule
-    /// that can't be read counts as one that does.
-    fn two_step_by_rule(&self, user_id: i64) -> bool {
-        self.effective_signin_rule(user_id).map_or(true, |r| r.two_step)
-    }
-
-    /// What a sign-in with the account password still needs.
-    pub fn password_step(&self, user_id: i64) -> PasswordStep {
-        if self.totp_enabled(user_id).unwrap_or(true) {
-            return PasswordStep::Code;
+    /// What a sign-in with the account password still needs. An error when
+    /// that can't be told: a passkey that isn't found because of it would
+    /// make the password alone enough.
+    pub fn password_step(&self, user_id: i64) -> Result<PasswordStep> {
+        if self.totp_enabled(user_id)? {
+            return Ok(PasswordStep::Code);
         }
-        if !self.two_step_by_rule(user_id) {
-            return PasswordStep::Enough;
+        if !self.effective_signin_rule(user_id)?.two_step {
+            return Ok(PasswordStep::Enough);
         }
-        if self.passkeys_of(user_id).map(|p| !p.is_empty()).unwrap_or(false) { PasswordStep::Passkey } else { PasswordStep::SetUp }
+        Ok(if self.passkeys_of(user_id)?.is_empty() { PasswordStep::SetUp } else { PasswordStep::Passkey })
     }
 
     /// Whether the account must set up two-step sign-in before anything else.
-    pub fn must_set_up_two_step(&self, user_id: i64) -> bool {
-        self.two_step_by_rule(user_id) && !self.has_two_step(user_id)
+    pub fn must_set_up_two_step(&self, user_id: i64) -> Result<bool> {
+        Ok(self.effective_signin_rule(user_id)?.two_step && !self.has_two_step(user_id)?)
     }
 }
 
-/// Whether the account may sign in from `ip` (not while its rule can't be
-/// read).
-pub fn allowed_from(store: &Store, user_id: i64, ip: Option<IpAddr>) -> bool {
-    store.effective_signin_rule(user_id).is_ok_and(|r| r.allows(ip))
+/// Whether the account may sign in from `ip`.
+pub fn allowed_from(store: &Store, user_id: i64, ip: Option<IpAddr>) -> Result<bool> {
+    Ok(store.effective_signin_rule(user_id)?.allows(ip))
 }
 
 /// Web app calls an account that must set up two-step sign-in may still make.
@@ -226,19 +222,59 @@ mod tests {
         assert!(in_net(ip("8.8.8.8"), "0.0.0.0/0"));
         assert!(Rule { networks: vec!["10.0.0.0/33".into()], ..Rule::default() }.clean().is_err());
         let (s, u) = crate::store::test_store();
-        assert!(allowed_from(&s, u.id, Some(ip("1.2.3.4"))));
+        assert!(allowed_from(&s, u.id, Some(ip("1.2.3.4"))).unwrap());
         s.set_signin_rule(0, Some(&Rule { networks: vec!["10.0.0.0/8".into()], two_step: true, ..Rule::default() })).unwrap();
-        assert!(!allowed_from(&s, u.id, Some(ip("1.2.3.4"))));
-        assert!(allowed_from(&s, u.id, Some(ip("10.9.9.9"))));
-        assert!(allowed_from(&s, u.id, None));
-        assert!(s.must_set_up_two_step(u.id));
-        assert_eq!(s.password_step(u.id), PasswordStep::SetUp);
+        assert!(!allowed_from(&s, u.id, Some(ip("1.2.3.4"))).unwrap());
+        assert!(allowed_from(&s, u.id, Some(ip("10.9.9.9"))).unwrap());
+        assert!(allowed_from(&s, u.id, None).unwrap());
+        assert!(s.must_set_up_two_step(u.id).unwrap());
+        assert_eq!(s.password_step(u.id).unwrap(), PasswordStep::SetUp);
         // The account's own rule replaces the general one.
         s.set_signin_rule(u.id, Some(&Rule::default())).unwrap();
-        assert!(allowed_from(&s, u.id, Some(ip("1.2.3.4"))));
-        assert!(!s.must_set_up_two_step(u.id));
-        assert_eq!(s.password_step(u.id), PasswordStep::Enough);
+        assert!(allowed_from(&s, u.id, Some(ip("1.2.3.4"))).unwrap());
+        assert!(!s.must_set_up_two_step(u.id).unwrap());
+        assert_eq!(s.password_step(u.id).unwrap(), PasswordStep::Enough);
         assert!(setup_path("/security/2fa/begin") && setup_path("/passkeys/register") && !setup_path("/messages"));
+    }
+
+    /// While the database can't answer, a sign-in is neither let through nor
+    /// refused: a passkey that isn't found because of it would make the
+    /// password alone enough.
+    #[test]
+    fn what_cannot_be_looked_up_is_no_yes_and_no_no() {
+        use crate::auth::{LoginError, login_app, login_connection};
+        let (s, u) = crate::store::test_store();
+        let inside = Some("10.1.1.1".parse().unwrap());
+        let app = s.create_mail_app_password(u.id, "Outlook").unwrap();
+        let (_, by_password) = login_connection(&s, &u.email, "secret", inside).unwrap();
+        let (_, by_app) = login_connection(&s, &u.email, &app, inside).unwrap();
+        for table in ["users", "totp", "signin_rules", "app_passwords"] {
+            let away = s.take_away(table);
+            for standing in [&by_password, &by_app] {
+                let still = standing.user(&s);
+                // An app password doesn't ask for a second step.
+                assert!(still.is_err() || matches!(still, Ok(Some(_))), "{table}");
+            }
+            drop(away);
+        }
+        assert!(by_password.user(&s).unwrap().is_some() && by_app.user(&s).unwrap().is_some());
+        s.set_signin_rule(u.id, Some(&Rule { two_step: true, networks: vec!["10.0.0.0/8".into()], ..Rule::default() })).unwrap();
+        s.db().execute("INSERT INTO passkeys (user_id, cred_id, rp_id, cose, sign_count, name, created, last_used) VALUES (?1, 'a', 'example.com', '', 0, 'Key', 0, 0)", [u.id]).unwrap();
+        assert_eq!(s.password_step(u.id).unwrap(), PasswordStep::Passkey);
+        // Often enough to lock the account, if these counted as wrong guesses.
+        for table in ["passkeys", "signin_rules", "totp", "users", "passkeys", "signin_rules", "totp", "users"] {
+            let away = s.take_away(table);
+            assert!(s.password_step(u.id).is_err() || table == "users", "{table}");
+            let refused = login_app(&s, &u.email, "secret", inside);
+            assert!(matches!(&refused, Err(LoginError::Internal(_))) && refused.unwrap_err().later().is_some(), "{table}");
+            drop(away);
+        }
+        assert!(matches!(login_app(&s, &u.email, "secret", inside), Err(LoginError::AppPasswordNeeded)));
+        assert!(login_app(&s, &u.email, &app, inside).is_ok());
+        // Nor is a rule that can't be read the same as none.
+        s.db().execute("UPDATE signin_rules SET spec = '{' WHERE user_id = ?1", [u.id]).unwrap();
+        assert!(allowed_from(&s, u.id, Some("192.0.2.1".parse().unwrap())).is_err());
+        assert!(matches!(login_app(&s, &u.email, &app, inside), Err(LoginError::Internal(_))));
     }
 
     #[test]
@@ -247,23 +283,23 @@ mod tests {
         let (s, u) = crate::store::test_store();
         let app = s.create_mail_app_password(u.id, "Outlook").unwrap();
         // Without a rule the account password signs in to mail apps.
-        assert!(!s.apps_need_app_password(u.id));
+        assert!(!s.apps_need_app_password(u.id).unwrap());
         assert!(login_app(&s, &u.email, "secret", None).is_ok());
         // Rules stored before the option existed read as "not asked".
         s.db().execute("INSERT INTO signin_rules (user_id, spec) VALUES (?1, ?2)", params![0i64, r#"{"networks":[],"twoStep":false}"#]).unwrap();
-        assert!(!s.apps_need_app_password(u.id));
+        assert!(!s.apps_need_app_password(u.id).unwrap());
         // Asked for all: apps take app passwords only, the web app keeps
         // the account password, and no second step is forced.
         s.set_signin_rule(0, Some(&Rule { app_passwords: true, ..Rule::default() })).unwrap();
-        assert!(s.apps_need_app_password(u.id) && s.app_passwords_by_rule(u.id));
+        assert!(s.apps_need_app_password(u.id).unwrap() && s.app_passwords_by_rule(u.id).unwrap());
         assert!(matches!(login_app(&s, &u.email, "secret", None), Err(LoginError::AppPasswordNeeded)));
         assert!(matches!(login_app(&s, &u.email, "wrong", None), Err(LoginError::Invalid)));
         assert!(login_app(&s, &u.email, &app, None).is_ok());
         assert!(login(&s, &u.email, "secret", None).is_ok());
-        assert_eq!(s.password_step(u.id), PasswordStep::Enough);
+        assert_eq!(s.password_step(u.id).unwrap(), PasswordStep::Enough);
         // The account's own rule replaces the general one, both ways.
         s.set_signin_rule(u.id, Some(&Rule::default())).unwrap();
-        assert!(!s.apps_need_app_password(u.id));
+        assert!(!s.apps_need_app_password(u.id).unwrap());
         assert!(login_app(&s, &u.email, "secret", None).is_ok());
         s.set_signin_rule(0, None).unwrap();
         s.set_signin_rule(u.id, Some(&Rule { app_passwords: true, ..Rule::default() })).unwrap();

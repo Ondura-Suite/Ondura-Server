@@ -391,7 +391,8 @@ impl Store {
         }
         let meta = mime::parse_meta(raw);
         let subject_lc = meta.subject.to_lowercase();
-        let outside = |a: &str| !self.is_local_domain(a.rsplit_once('@').map(|(_, d)| d).unwrap_or_default());
+        let own = self.local_domains()?;
+        let outside = |a: &str| !own.has_address(a);
         let mut attachment: Option<bool> = None;
         let searched = Searched { raw, subject: &meta.subject, body: OnceCell::new(), with_files: OnceCell::new() };
         let mut subject = meta.subject.clone();

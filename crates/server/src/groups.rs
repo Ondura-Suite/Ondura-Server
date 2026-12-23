@@ -55,7 +55,7 @@ impl Store {
     pub fn add_group(&self, address: &str, name: &str, kind: &str, who: &str, mailbox: i64, library: i64) -> Result<Group> {
         let Some(address) = clean_address(address) else { bail!("“{address}” isn't an email address.") };
         let domain = address.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
-        if !self.is_local_domain(domain) {
+        if !self.is_local_domain(domain)? {
             bail!("A group needs an address of one of this server's domains.");
         }
         if kind == "list" && self.resolve_address(&address)?.is_some_and(|(_, exact)| exact) {

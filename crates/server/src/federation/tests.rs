@@ -22,7 +22,7 @@ fn servers() -> Vec<Shared> {
 }
 
 fn by_domain(domain: &str) -> Option<Shared> {
-    servers().into_iter().find(|a| a.store.is_local_domain(domain))
+    servers().into_iter().find(|a| a.store.is_local_domain(domain).unwrap())
 }
 
 pub(super) fn fake_discover(domain: &str) -> Option<Remote> {

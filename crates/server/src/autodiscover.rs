@@ -38,7 +38,10 @@ pub async fn xml(app: &Shared, headers: &HeaderMap, body: &Bytes, ip: IpAddr) ->
     let req = Node::parse(&text).unwrap_or_default();
     let email = req.find("EMailAddress").map(|e| e.text.trim().to_ascii_lowercase()).unwrap_or_else(|| user.email.clone());
     let schema = req.find("AcceptableResponseSchema").map(|e| e.text.trim().to_string()).unwrap_or_default();
-    let allowed = app.store.send_as_addresses(user.id).unwrap_or_default();
+    let allowed = match app.store.send_as_addresses(user.id) {
+        Ok(a) => a,
+        Err(e) => return crate::http::not_checked(&e),
+    };
     if !allowed.iter().any(|a| a.eq_ignore_ascii_case(&email)) {
         return error_response("600", "Invalid Request");
     }

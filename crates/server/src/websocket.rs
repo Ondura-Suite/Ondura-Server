@@ -234,6 +234,18 @@ pub mod tests {
         assert_eq!(c.next("changed").await.unwrap()["folder"], inbox.id);
         // It counts as long as it is open, and no longer.
         assert_eq!(pool.used(), 1);
+        // A database that is away for a moment signs nobody out, and who asks
+        // meanwhile hears that it may work later.
+        let away = app.store.take_away("users");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(Client::open(&app, &pool, "/api/v1/ws", "X-Ondura-Client: test\r\nAuthorization: Basic bmlrbGFzQGV4YW1wbGUuY29tOnNlY3JldDI=\r\n").await.err().as_deref(), Some("503"));
+        drop(away);
+        c.send(9, b"there?").await;
+        while let (kind, data) = c.frame().await
+            && data != b"there?"
+        {
+            assert_ne!(kind, 8, "it was closed");
+        }
         app.store.set_password(user.id, "another").unwrap();
         assert!(c.next("never").await.is_none());
         while pool.used() > 0 {

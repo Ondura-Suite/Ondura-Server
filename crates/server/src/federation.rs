@@ -194,11 +194,11 @@ pub fn access(s: &FederationSettings, domain: &str) -> Access {
 
 /// The policy for a domain on this server; local domains are never
 /// federated.
-pub fn access_for(app: &App, domain: &str) -> Access {
-    if app.store.is_local_domain(domain) {
-        return Access::Blocked;
+pub fn access_for(app: &App, domain: &str) -> Result<Access> {
+    if app.store.is_local_domain(domain)? {
+        return Ok(Access::Blocked);
     }
-    access(&app.federation(), domain)
+    Ok(access(&app.federation(), domain))
 }
 
 /// A server's plain name: a host or an address (IPv6 in brackets), with or
@@ -218,8 +218,9 @@ fn domain_of(address: &str) -> String {
 
 /// Whether an address belongs to another organisation that may be reached:
 /// a well-formed address of a domain this server doesn't serve.
-pub fn is_external(app: &App, address: &str) -> bool {
-    crate::store::normalize_address(address).is_ok_and(|a| !app.store.is_local_domain(&domain_of(&a)))
+pub fn is_external(app: &App, address: &str) -> Result<bool> {
+    let Ok(a) = crate::store::normalize_address(address) else { return Ok(false) };
+    Ok(!app.store.is_local_domain(&domain_of(&a))?)
 }
 
 // ------------------------------------------------------------- server key
@@ -814,7 +815,7 @@ async fn send_to(app: &App, domain: &str, contacts: &[i64]) -> Result<()> {
                 continue;
             };
             let body: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
-            let result = if access_for(app, domain).allowed() { call(app, domain, &op, &body).await } else { Err(anyhow!("federation with {domain} isn't allowed")) };
+            let result = if access_for(app, domain)?.allowed() { call(app, domain, &op, &body).await } else { Err(anyhow!("federation with {domain} isn't allowed")) };
             let (err, unreachable) = match result {
                 Ok(a) if a.ok() => {
                     app.store.drop_fed(id)?;
@@ -864,10 +865,10 @@ fn reachable(u: &User) -> bool {
 pub async fn lookup(app: &App, user: &User, address: &str) -> Result<Value> {
     let address = crate::store::normalize_address(address).map_err(|_| anyhow!("That isn't an address."))?;
     let domain = domain_of(&address);
-    if app.store.is_local_domain(&domain) {
+    if app.store.is_local_domain(&domain)? {
         bail!("{address} is in this organisation.");
     }
-    let acc = access_for(app, &domain);
+    let acc = access_for(app, &domain)?;
     if !acc.allowed() {
         return Ok(json!({ "found": false, "allowed": false, "address": address }));
     }
@@ -893,7 +894,7 @@ pub async fn open_chat(app: &App, user: &User, address: &str) -> Result<i64> {
     if !crate::features::on(app, "meet") {
         bail!("Meet is off.");
     }
-    if !access_for(app, &domain).allowed() {
+    if !access_for(app, &domain)?.allowed() {
         bail!("Chatting with people at {domain} isn't allowed on this server.");
     }
     if let Some(c) = app.store.fed_contact_of(user.id, &address)? {
@@ -928,7 +929,7 @@ pub fn contact_action(app: &App, user: &User, address: &str, action: &str) -> Re
     let notify = |what: &str| app.store.queue_fed(c.id, "contact", &json!({ "from": user.email, "fromName": user.name, "to": c.address, "action": what }));
     match action {
         "accept" => {
-            if !access_for(app, &domain_of(&address)).allowed() {
+            if !access_for(app, &domain_of(&address))?.allowed() {
                 bail!("Chatting with people at {} isn't allowed on this server.", domain_of(&address));
             }
             app.store.set_fed_contact_state(c.id, "accepted")?;
@@ -960,7 +961,7 @@ impl Store {
 /// Checks before writing in a conversation with someone from another
 /// server; accepting by writing back.
 pub fn before_post(app: &App, user: &User, c: &Contact) -> Result<()> {
-    if !access_for(app, &domain_of(&c.address)).allowed() {
+    if !access_for(app, &domain_of(&c.address))?.allowed() {
         bail!("Chatting with people at {} isn't allowed on this server.", domain_of(&c.address));
     }
     match c.state.as_str() {
@@ -999,7 +1000,7 @@ pub async fn remote_free_busy(app: &App, user: &User, emails: &[String], from: i
     for e in emails {
         let Ok(a) = crate::store::normalize_address(e) else { continue };
         let d = domain_of(&a);
-        if access_for(app, &d).allowed() {
+        if access_for(app, &d).is_ok_and(Access::allowed) {
             by_domain.entry(d).or_default().push(a);
         }
     }
@@ -1082,7 +1083,13 @@ pub async fn handle(app: &Shared, method: &axum::http::Method, path: &str, heade
     let Ok(v) = serde_json::from_slice::<Value>(body) else { return refuse(400, "invalid JSON") };
     let Some(from) = v["from"].as_str().and_then(|f| crate::store::normalize_address(f).ok()) else { return refuse(400, "from missing") };
     let domain = domain_of(&from);
-    let acc = access_for(app, &domain);
+    let acc = match access_for(app, &domain) {
+        Ok(acc) => acc,
+        Err(e) => {
+            let (status, why) = ierr(e);
+            return refuse(status, &why);
+        }
+    };
     if !acc.allowed() {
         return refuse(403, "federation with your domain isn't allowed");
     }
@@ -1141,20 +1148,23 @@ fn not_kept(e: anyhow::Error) -> (u16, String) {
 /// takes the mail for addresses nobody has.)
 fn target(app: &App, address: Option<&str>) -> std::result::Result<User, (u16, String)> {
     let a = address.and_then(|a| crate::store::normalize_address(a).ok()).ok_or((400, "to missing".to_string()))?;
-    if !app.store.is_local_domain(&domain_of(&a)) {
+    // (Only what is known for certain is a 404: the other server drops what
+    // it had for somebody who isn't there.)
+    if !app.store.is_local_domain(&domain_of(&a)).map_err(ierr)? {
         return Err((404, "no such person".into()));
     }
-    app.store.user_of_address(&a).ok().flatten().filter(reachable).ok_or((404, "no such person".into()))
+    app.store.user_of_address(&a).map_err(ierr)?.filter(reachable).ok_or((404, "no such person".into()))
 }
 
 fn in_lookup(app: &App, domain: &str, v: &Value) -> In {
     if !lookup_allowed(domain) {
         return Err((429, "too many lookups".into()));
     }
-    Ok(match target(app, v["address"].as_str()) {
-        Ok(u) => json!({ "found": true, "name": u.name, "email": u.email }),
-        Err(_) => json!({ "found": false }),
-    })
+    match target(app, v["address"].as_str()) {
+        Ok(u) => Ok(json!({ "found": true, "name": u.name, "email": u.email })),
+        Err((status, _)) if status < 500 => Ok(json!({ "found": false })),
+        Err(e) => Err(e),
+    }
 }
 
 fn in_contact(app: &App, acc: Access, from: &str, v: &Value) -> In {
@@ -1232,7 +1242,10 @@ fn in_message(app: &App, acc: Access, from: &str, v: &Value) -> In {
     // The message answered, as this server knows it.
     let reply_to = match (v["reply"]["uid"].as_str(), v["reply"]["mine"].as_bool()) {
         (Some(r), Some(true)) => app.store.fed_message_for_uid(c.id, r).map_err(ierr)?,
-        (Some(r), Some(false)) => r.parse::<i64>().ok().filter(|id| app.store.chat_message(*id).ok().flatten().is_some_and(|m| m.chat_id == chat && m.user_id == u.id)),
+        (Some(r), Some(false)) => match r.parse::<i64>() {
+            Ok(id) => app.store.chat_message(id).map_err(ierr)?.filter(|m| m.chat_id == chat && m.user_id == u.id).map(|m| m.id),
+            Err(_) => None,
+        },
         _ => None,
     };
     let m = app.store.post_chat_reply(chat, -c.id, body, reply_to).map_err(not_kept)?;
@@ -1266,8 +1279,14 @@ fn in_free_busy(app: &Shared, acc: Access, from: &str, v: &Value) -> In {
     }
     let mut people = Vec::new();
     for e in v["emails"].as_array().into_iter().flatten().filter_map(|e| e.as_str()).take(50) {
-        let shared = target(app, Some(e)).ok().filter(|u| u.mailbox).filter(|u| acc == Access::Trusted || app.store.fed_contact_of(u.id, from).ok().flatten().is_some_and(|c| c.state == "accepted"));
-        let Some(u) = shared else {
+        let person = match target(app, Some(e)) {
+            Ok(u) if !u.mailbox => None,
+            Ok(u) if acc == Access::Trusted => Some(u),
+            Ok(u) => app.store.fed_contact_of(u.id, from).map_err(ierr)?.filter(|c| c.state == "accepted").map(|_| u),
+            Err((status, _)) if status < 500 => None,
+            Err(e) => return Err(e),
+        };
+        let Some(u) = person else {
             people.push(json!({ "email": e, "known": false }));
             continue;
         };

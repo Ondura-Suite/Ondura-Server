@@ -416,7 +416,10 @@ async fn login_flow(app: &Shared, method: &Method, rest: &str, query: &str, head
             // An app password of the account in place of its password (for
             // accounts whose password alone doesn't sign in, see below).
             let app_pw = crate::auth::normalize_app_password(&password);
-            let by_app_password = app_pw.len() >= 16 && app.store.app_password_user(&app_pw).ok().flatten().is_some();
+            let by_app_password = match app.store.app_password_user(&app_pw) {
+                Ok(owner) => app_pw.len() >= 16 && owner.is_some(),
+                Err(e) => return crate::http::not_checked(&e),
+            };
             let signed_in = if by_app_password { crate::blocking(|| crate::auth::login_app(&app.store, &email, &password, Some(ip))) } else { crate::blocking(|| crate::auth::login(&app.store, &email, &password, Some(ip))) };
             match signed_in {
                 Ok(u) if u.kind == "user" && u.enabled && !nextcloud_on(app, u.id).unwrap_or(false) => {
@@ -429,11 +432,18 @@ async fn login_flow(app: &Shared, method: &Method, rest: &str, query: &str, head
                     // password made in the web app instead.
                     use crate::signin::PasswordStep;
                     let code = form_value(&form, "code").unwrap_or_default();
-                    match app.store.password_step(u.id) {
+                    let step = match app.store.password_step(u.id) {
+                        Ok(step) => step,
+                        Err(e) => return crate::http::not_checked(&e),
+                    };
+                    match step {
                         _ if by_app_password => {}
                         PasswordStep::Enough => {}
-                        PasswordStep::Code if crate::audit::check_code(app, &u, &code, "Nextcloud sign-in page", ip).ok() == Some(crate::totp::CodeCheck::Ok) => {}
-                        PasswordStep::Code => return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], grant_page_error(login_token)).into_response(),
+                        PasswordStep::Code => match crate::audit::check_code(app, &u, &code, "Nextcloud sign-in page", ip) {
+                            Ok(crate::totp::CodeCheck::Ok) => {}
+                            Ok(_) => return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], grant_page_error(login_token)).into_response(),
+                            Err(e) => return crate::http::not_checked(&e),
+                        },
                         PasswordStep::Passkey | PasswordStep::SetUp => {
                             return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], html_page("This account needs two-step sign-in, so the password alone doesn't connect an app. Sign in to the Ondura web app, make an app password under Settings, Security, and enter it here in place of your password.")).into_response();
                         }
@@ -459,6 +469,7 @@ async fn login_flow(app: &Shared, method: &Method, rest: &str, query: &str, head
                     }
                     return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], connected_page(app, headers, &u.email, &link_password)).into_response();
                 }
+                Err(crate::auth::LoginError::Internal(e)) => return crate::http::not_checked(&e),
                 r => {
                     if let Err(e) = &r {
                         crate::audit::app_sign_in_failed(app, "app sign-in page", &email, e, ip);

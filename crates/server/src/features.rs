@@ -259,7 +259,7 @@ mod tests {
         // The choice survives a restart.
         set(&app, &BTreeMap::from([("meet".to_string(), false)])).unwrap();
         *app.settings.write().unwrap() = Default::default();
-        app.load_settings();
+        app.load_settings().unwrap();
         assert!(!on(&app, "meet"));
         let v = status_json(&app);
         assert_eq!(v["features"].as_array().unwrap().len(), FEATURES.len());

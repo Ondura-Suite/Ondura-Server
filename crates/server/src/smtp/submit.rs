@@ -139,7 +139,7 @@ async fn send_checked(app: &Shared, user: &User, raw: Vec<u8>, opts: Options, su
     let mut seen = std::collections::HashSet::new();
     for r in &recipients {
         let domain = r.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
-        if app.store.is_local_domain(domain)
+        if app.store.is_local_domain(domain)?
             && app.store.resolve_address(r)?.is_none()
             && let Some(g) = app.store.group_by_address(r)?.filter(|g| g.kind == "list")
         {
@@ -158,7 +158,7 @@ async fn send_checked(app: &Shared, user: &User, raw: Vec<u8>, opts: Options, su
     crate::labels::check_mail(&app.store, &raw, &recipients)?;
     for r in &recipients {
         let domain = r.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
-        if app.store.is_local_domain(domain) {
+        if app.store.is_local_domain(domain)? {
             match app.store.resolve_address(r)? {
                 Some((uid, _)) => {
                     if local_done.insert(uid) {

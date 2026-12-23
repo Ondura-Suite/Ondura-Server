@@ -22,7 +22,7 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::Instant;
 use tokio_rustls::TlsAcceptor;
-use tracing::{debug, info};
+use tracing::{debug, info, warn};
 
 use crate::app::Shared;
 use crate::auth;
@@ -402,16 +402,17 @@ impl Folders {
 }
 
 /// The answer when a folder was to be made or renamed (codes of RFC 5530).
-fn folder_answer(tag: &str, command: &str, done: anyhow::Result<Folder>) -> String {
-    let Err(e) = done else { return format!("{tag} OK {command} completed\r\n") };
+fn folder_answer(tag: &str, command: &str, done: anyhow::Result<Folder>) -> anyhow::Result<String> {
+    let Err(e) = done else { return Ok(format!("{tag} OK {command} completed\r\n")) };
     let why = match e.downcast_ref::<FolderRefused>() {
         Some(FolderRefused::Taken(_)) => "[ALREADYEXISTS] Mailbox already exists",
         Some(FolderRefused::TooDeep | FolderRefused::TooMany) => "[LIMIT] Too many mailboxes, or too many inside each other",
         Some(FolderRefused::NoName | FolderRefused::LongName) => "[CANNOT] A mailbox can't have this name",
         Some(FolderRefused::IntoItself) => "[CANNOT] A mailbox can't be moved into itself",
-        Some(FolderRefused::NoParent) | None => "The mailbox can't be changed right now",
+        Some(FolderRefused::NoParent) => "The mailbox can't be changed right now",
+        None => return Err(e),
     };
-    format!("{tag} NO {why}\r\n")
+    Ok(format!("{tag} NO {why}\r\n"))
 }
 
 impl Mailbox {
@@ -429,6 +430,31 @@ fn refusal(later: Option<&str>, command: &str) -> String {
 
 /// The sign-in no longer stands: the connection ends.
 const SIGNED_OUT_REPLY: &[u8] = b"* BYE Signed out, please sign in again\r\n";
+
+/// Why a command isn't carried out.
+enum Stop {
+    /// The connection is gone.
+    Gone(io::Error),
+    /// Something the server needs for it failed (the database starts again).
+    /// That is said: a mail program that hears of an empty folder instead
+    /// removes its copies, and one that hears of a copy made removes the
+    /// message.
+    Failed(anyhow::Error),
+}
+
+impl From<io::Error> for Stop {
+    fn from(e: io::Error) -> Stop {
+        Stop::Gone(e)
+    }
+}
+
+impl From<anyhow::Error> for Stop {
+    fn from(e: anyhow::Error) -> Stop {
+        Stop::Failed(e)
+    }
+}
+
+type Done = std::result::Result<(), Stop>;
 
 struct Session {
     app: Shared,
@@ -475,66 +501,25 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
             conn.write(SIGNED_OUT_REPLY).await?;
             return Ok(());
         }
-        match cmd.as_str() {
-            "LOGOUT" => {
-                conn.write(b"* BYE Ondura logging out\r\n").await?;
-                conn.write(format!("{tag} OK LOGOUT completed\r\n").as_bytes()).await?;
-                return Ok(());
-            }
-            "CAPABILITY" => {
-                conn.write(format!("* CAPABILITY {}\r\n{tag} OK CAPABILITY completed\r\n", s.capability(&conn)).as_bytes()).await?;
-            }
-            "NOOP" | "CHECK" => {
-                s.announce(&mut conn).await?;
-                conn.write(format!("{tag} OK {cmd} completed\r\n").as_bytes()).await?;
-            }
-            "STARTTLS" => {
-                if conn.is_tls() {
-                    conn.write(format!("{tag} NO already using TLS\r\n").as_bytes()).await?;
-                } else if let Some(tls) = s.app.imap_tls() {
-                    conn.write(format!("{tag} OK begin TLS negotiation\r\n").as_bytes()).await?;
-                    conn.start_tls(TlsAcceptor::from(tls)).await?;
-                } else {
-                    conn.write(format!("{tag} NO TLS not available\r\n").as_bytes()).await?;
-                }
-            }
-            // One sign-in per connection (RFC 3501): the open folder is the first one's.
-            "LOGIN" | "AUTHENTICATE" if s.user.is_some() => {
-                conn.write(format!("{tag} BAD Already signed in\r\n").as_bytes()).await?;
-            }
-            "LOGIN" => s.cmd_login(&mut conn, &tag, rest).await?,
-            "AUTHENTICATE" => s.cmd_authenticate(&mut conn, &tag, rest).await?,
-            _ if s.user.is_none() => {
-                conn.write(format!("{tag} NO Please authenticate first\r\n").as_bytes()).await?;
-            }
-            "LIST" | "LSUB" => s.cmd_list(&mut conn, &tag, &cmd, rest).await?,
-            "NAMESPACE" => {
-                conn.write(format!("* NAMESPACE ((\"\" \"/\")) NIL NIL\r\n{tag} OK NAMESPACE completed\r\n").as_bytes()).await?;
-            }
-            "SELECT" | "EXAMINE" => s.cmd_select(&mut conn, &tag, &cmd, rest).await?,
-            "STATUS" => s.cmd_status(&mut conn, &tag, rest).await?,
-            "CREATE" => s.cmd_create(&mut conn, &tag, rest).await?,
-            "DELETE" => s.cmd_delete(&mut conn, &tag, rest).await?,
-            "RENAME" => s.cmd_rename(&mut conn, &tag, rest).await?,
-            "SUBSCRIBE" | "UNSUBSCRIBE" => {
-                conn.write(format!("{tag} OK {cmd} completed\r\n").as_bytes()).await?;
-            }
-            "APPEND" => s.cmd_append(&mut conn, &tag, rest).await?,
-            "FETCH" => s.cmd_fetch(&mut conn, &tag, rest, false).await?,
-            "STORE" => s.cmd_store(&mut conn, &tag, rest, false).await?,
-            "SEARCH" => s.cmd_search(&mut conn, &tag, rest, false).await?,
-            "COPY" => s.cmd_copy(&mut conn, &tag, rest, false).await?,
-            "MOVE" => s.cmd_move(&mut conn, &tag, rest, false).await?,
-            "EXPUNGE" => s.cmd_expunge(&mut conn, &tag).await?,
-            "CLOSE" => {
-                s.expunge();
-                s.mailbox = None;
-                conn.write(format!("{tag} OK CLOSE completed\r\n").as_bytes()).await?;
-            }
-            "UID" => s.cmd_uid(&mut conn, &tag, rest).await?,
-            "IDLE" => s.cmd_idle(&mut conn, &tag).await?,
-            _ => {
-                conn.write(format!("{tag} BAD Command not recognized\r\n").as_bytes()).await?;
+        if cmd == "LOGOUT" {
+            conn.write(b"* BYE Ondura logging out\r\n").await?;
+            conn.write(format!("{tag} OK LOGOUT completed\r\n").as_bytes()).await?;
+            return Ok(());
+        }
+        match s.command(&mut conn, &tag, &cmd, rest).await {
+            Ok(()) => {}
+            Err(Stop::Gone(e)) => return Err(e),
+            Err(Stop::Failed(e)) => {
+                // The reasons that are meant for people; the others are for
+                // the log (RFC 5530: UNAVAILABLE is temporary).
+                let why = match crate::webmail::for_people(&e) {
+                    Some(reason) => format!("[CANNOT] {}", reason.replace(['\r', '\n'], " ")),
+                    None => {
+                        warn!(user = %s.user.as_ref().map(|u| u.email.as_str()).unwrap_or_default(), "IMAP {cmd}: {e:#}");
+                        "[UNAVAILABLE] Try again later".into()
+                    }
+                };
+                conn.write(format!("{tag} NO {why}\r\n").as_bytes()).await?;
             }
         }
     }
@@ -554,6 +539,67 @@ impl Session {
         caps.join(" ")
     }
 
+    async fn command(&mut self, conn: &mut Conn, tag: &str, cmd: &str, rest: &[Tok]) -> Done {
+        match cmd {
+            "CAPABILITY" => {
+                conn.write(format!("* CAPABILITY {}\r\n{tag} OK CAPABILITY completed\r\n", self.capability(conn)).as_bytes()).await?;
+            }
+            "NOOP" | "CHECK" => {
+                self.announce(conn).await?;
+                conn.write(format!("{tag} OK {cmd} completed\r\n").as_bytes()).await?;
+            }
+            "STARTTLS" => {
+                if conn.is_tls() {
+                    conn.write(format!("{tag} NO already using TLS\r\n").as_bytes()).await?;
+                } else if let Some(tls) = self.app.imap_tls() {
+                    conn.write(format!("{tag} OK begin TLS negotiation\r\n").as_bytes()).await?;
+                    conn.start_tls(TlsAcceptor::from(tls)).await?;
+                } else {
+                    conn.write(format!("{tag} NO TLS not available\r\n").as_bytes()).await?;
+                }
+            }
+            // One sign-in per connection (RFC 3501): the open folder is the first one's.
+            "LOGIN" | "AUTHENTICATE" if self.user.is_some() => {
+                conn.write(format!("{tag} BAD Already signed in\r\n").as_bytes()).await?;
+            }
+            "LOGIN" => self.cmd_login(conn, tag, rest).await?,
+            "AUTHENTICATE" => self.cmd_authenticate(conn, tag, rest).await?,
+            _ if self.user.is_none() => {
+                conn.write(format!("{tag} NO Please authenticate first\r\n").as_bytes()).await?;
+            }
+            "LIST" | "LSUB" => self.cmd_list(conn, tag, cmd, rest).await?,
+            "NAMESPACE" => {
+                conn.write(format!("* NAMESPACE ((\"\" \"/\")) NIL NIL\r\n{tag} OK NAMESPACE completed\r\n").as_bytes()).await?;
+            }
+            "SELECT" | "EXAMINE" => self.cmd_select(conn, tag, cmd, rest).await?,
+            "STATUS" => self.cmd_status(conn, tag, rest).await?,
+            "CREATE" => self.cmd_create(conn, tag, rest).await?,
+            "DELETE" => self.cmd_delete(conn, tag, rest).await?,
+            "RENAME" => self.cmd_rename(conn, tag, rest).await?,
+            "SUBSCRIBE" | "UNSUBSCRIBE" => {
+                conn.write(format!("{tag} OK {cmd} completed\r\n").as_bytes()).await?;
+            }
+            "APPEND" => self.cmd_append(conn, tag, rest).await?,
+            "FETCH" => self.cmd_fetch(conn, tag, rest, false).await?,
+            "STORE" => self.cmd_store(conn, tag, rest, false).await?,
+            "SEARCH" => self.cmd_search(conn, tag, rest, false).await?,
+            "COPY" => self.cmd_copy(conn, tag, rest, false).await?,
+            "MOVE" => self.cmd_move(conn, tag, rest, false).await?,
+            "EXPUNGE" => self.cmd_expunge(conn, tag).await?,
+            "CLOSE" => {
+                self.expunge()?;
+                self.mailbox = None;
+                conn.write(format!("{tag} OK CLOSE completed\r\n").as_bytes()).await?;
+            }
+            "UID" => self.cmd_uid(conn, tag, rest).await?,
+            "IDLE" => self.cmd_idle(conn, tag).await?,
+            _ => {
+                conn.write(format!("{tag} BAD Command not recognized\r\n").as_bytes()).await?;
+            }
+        }
+        Ok(())
+    }
+
     fn uid(&self) -> i64 {
         self.user.as_ref().map(|u| u.id).unwrap_or(0)
     }
@@ -566,20 +612,16 @@ impl Session {
         if checked.elapsed() < auth::Standing::RECHECK {
             return false;
         }
+        // What can't be told now is asked again with the next command.
+        let Ok(user) = standing.mailbox_user(&self.app.store) else { return false };
         *checked = std::time::Instant::now();
-        standing.mailbox_user(&self.app.store).is_none()
+        user.is_none()
     }
 
     async fn authed(&mut self, conn: &mut Conn, login: &str, password: &str) -> io::Result<bool> {
         let store = self.app.store.clone();
         let (l, p, ip) = (login.to_string(), password.to_string(), self.ip);
-        let res = tokio::task::spawn_blocking(move || {
-            auth::login_app(&store, &l, &p, Some(ip)).map(|u| {
-                let standing = auth::Standing::of_password(&store, &u, &p, Some(ip));
-                (u, standing)
-            })
-        })
-        .await;
+        let res = tokio::task::spawn_blocking(move || auth::login_connection(&store, &l, &p, Some(ip))).await;
         if let Ok(Err(e)) = &res {
             crate::audit::mail_sign_in_failed(&self.app, "IMAP", login, e, ip);
         }
@@ -659,8 +701,8 @@ impl Session {
 
     // --------------------------------------------------------- folder mapping
 
-    fn folders(&self) -> Folders {
-        Folders::new(self.app.store.folders(self.uid()).unwrap_or_default())
+    fn folders(&self) -> anyhow::Result<Folders> {
+        Ok(Folders::new(self.app.store.folders(self.uid())?))
     }
 
     /// The folder that `parents` (`["A", "B"]` for `A/B`) lead to, made where
@@ -690,8 +732,8 @@ impl Session {
         }
     }
 
-    async fn cmd_list(&mut self, conn: &mut Conn, tag: &str, cmd: &str, args: &[Tok]) -> io::Result<()> {
-        let folders = self.folders();
+    async fn cmd_list(&mut self, conn: &mut Conn, tag: &str, cmd: &str, args: &[Tok]) -> Done {
+        let folders = self.folders()?;
         let pattern = args.get(1).map(|t| t.text()).unwrap_or_default();
         let parents: HashSet<i64> = folders.0.iter().filter_map(|(_, f)| f.parent_id).collect();
         let mut out = String::new();
@@ -705,13 +747,10 @@ impl Session {
         Ok(())
     }
 
-    fn load_mailbox(&self, folder: Folder, read_only: bool) -> Mailbox {
-        let msgs = self.app.store.mailbox_uids(folder.id).unwrap_or_default();
-        Mailbox { folder, msgs, read_only }
-    }
-
-    async fn cmd_select(&mut self, conn: &mut Conn, tag: &str, cmd: &str, args: &[Tok]) -> io::Result<()> {
-        let folders = self.folders();
+    async fn cmd_select(&mut self, conn: &mut Conn, tag: &str, cmd: &str, args: &[Tok]) -> Done {
+        // The folder open so far is closed, also when this one can't be opened.
+        self.mailbox = None;
+        let folders = self.folders()?;
         let Some(name) = args.first().map(|t| t.text()) else {
             conn.write(format!("{tag} BAD {cmd} needs a mailbox\r\n").as_bytes()).await?;
             return Ok(());
@@ -721,12 +760,12 @@ impl Session {
             return Ok(());
         };
         let read_only = cmd == "EXAMINE";
-        let mb = self.load_mailbox(folder.clone(), read_only);
-        let exists = mb.msgs.len();
-        let unseen = mb.msgs.iter().position(|(_, _, fl)| fl & flags::READ == 0).map(|p| p + 1);
-        let uidnext = self.app.store.imap_uidnext(self.uid()).unwrap_or(1);
+        let msgs = self.app.store.mailbox_uids(folder.id)?;
+        let exists = msgs.len();
+        let unseen = msgs.iter().position(|(_, _, fl)| fl & flags::READ == 0).map(|p| p + 1);
+        let uidnext = self.app.store.imap_uidnext(self.uid())?;
         let uidvalidity = folder.id as u32;
-        self.mailbox = Some(mb);
+        self.mailbox = Some(Mailbox { folder, msgs, read_only });
         conn.write(b"* FLAGS (\\Answered \\Flagged \\Deleted \\Seen \\Draft)\r\n").await?;
         conn.write(format!("* {exists} EXISTS\r\n").as_bytes()).await?;
         conn.write(b"* 0 RECENT\r\n").await?;
@@ -742,8 +781,8 @@ impl Session {
         Ok(())
     }
 
-    async fn cmd_status(&mut self, conn: &mut Conn, tag: &str, args: &[Tok]) -> io::Result<()> {
-        let folders = self.folders();
+    async fn cmd_status(&mut self, conn: &mut Conn, tag: &str, args: &[Tok]) -> Done {
+        let folders = self.folders()?;
         let Some(name) = args.first().map(|t| t.text()) else {
             conn.write(format!("{tag} BAD STATUS needs a mailbox\r\n").as_bytes()).await?;
             return Ok(());
@@ -752,10 +791,10 @@ impl Session {
             conn.write(format!("{tag} NO Mailbox does not exist\r\n").as_bytes()).await?;
             return Ok(());
         };
-        let msgs = self.app.store.mailbox_uids(folder.id).unwrap_or_default();
+        let msgs = self.app.store.mailbox_uids(folder.id)?;
         let messages = msgs.len();
         let unseen = msgs.iter().filter(|(_, _, fl)| fl & flags::READ == 0).count();
-        let uidnext = self.app.store.imap_uidnext(self.uid()).unwrap_or(1);
+        let uidnext = self.app.store.imap_uidnext(self.uid())?;
         let uidvalidity = folder.id as u32;
         let wants: Vec<String> = args.iter().skip(1).map(|t| t.text().to_ascii_uppercase()).collect();
         let mut parts = Vec::new();
@@ -773,7 +812,7 @@ impl Session {
         Ok(())
     }
 
-    async fn cmd_create(&mut self, conn: &mut Conn, tag: &str, args: &[Tok]) -> io::Result<()> {
+    async fn cmd_create(&mut self, conn: &mut Conn, tag: &str, args: &[Tok]) -> Done {
         let Some(name) = args.first().map(|t| t.text()) else {
             conn.write(format!("{tag} BAD CREATE needs a name\r\n").as_bytes()).await?;
             return Ok(());
@@ -784,17 +823,18 @@ impl Session {
             conn.write(format!("{tag} BAD CREATE needs a name\r\n").as_bytes()).await?;
             return Ok(());
         };
-        let folders = self.folders();
+        let folders = self.folders()?;
         if folders.find(&parts.join("/")).is_some() {
             conn.write(format!("{tag} NO [ALREADYEXISTS] Mailbox already exists\r\n").as_bytes()).await?;
             return Ok(());
         }
         let made = self.folder_above(&folders, parents).and_then(|above| self.app.store.create_folder(self.uid(), above, leaf, FolderClass::Mail, "imap"));
-        conn.write(folder_answer(tag, "CREATE", made).as_bytes()).await
+        conn.write(folder_answer(tag, "CREATE", made)?.as_bytes()).await?;
+        Ok(())
     }
 
-    async fn cmd_delete(&mut self, conn: &mut Conn, tag: &str, args: &[Tok]) -> io::Result<()> {
-        let folders = self.folders();
+    async fn cmd_delete(&mut self, conn: &mut Conn, tag: &str, args: &[Tok]) -> Done {
+        let folders = self.folders()?;
         let Some(folder) = args.first().and_then(|t| folders.find(&t.text())) else {
             conn.write(format!("{tag} NO Mailbox does not exist\r\n").as_bytes()).await?;
             return Ok(());
@@ -803,15 +843,13 @@ impl Session {
             conn.write(format!("{tag} NO Cannot delete a system mailbox\r\n").as_bytes()).await?;
             return Ok(());
         }
-        match self.app.store.delete_folder(folder.id, "imap") {
-            Ok(_) => conn.write(format!("{tag} OK DELETE completed\r\n").as_bytes()).await?,
-            Err(_) => conn.write(format!("{tag} NO DELETE failed\r\n").as_bytes()).await?,
-        }
+        self.app.store.delete_folder(folder.id, "imap")?;
+        conn.write(format!("{tag} OK DELETE completed\r\n").as_bytes()).await?;
         Ok(())
     }
 
-    async fn cmd_rename(&mut self, conn: &mut Conn, tag: &str, args: &[Tok]) -> io::Result<()> {
-        let folders = self.folders();
+    async fn cmd_rename(&mut self, conn: &mut Conn, tag: &str, args: &[Tok]) -> Done {
+        let folders = self.folders()?;
         let (Some(from), Some(to)) = (args.first().map(|t| t.text()), args.get(1).map(|t| t.text())) else {
             conn.write(format!("{tag} BAD RENAME needs two names\r\n").as_bytes()).await?;
             return Ok(());
@@ -840,17 +878,19 @@ impl Session {
             None
         };
         if let Some(e) = refused {
-            return conn.write(folder_answer(tag, "RENAME", Err(e.into())).as_bytes()).await;
+            conn.write(folder_answer(tag, "RENAME", Err(e.into()))?.as_bytes()).await?;
+            return Ok(());
         }
         let moved = self.folder_above(&folders, parents).and_then(|above| {
             let above = above.map_or_else(|| self.app.store.folder_by_role(self.uid(), "root").map(|f| f.map(|f| f.id)), |id| Ok(Some(id)))?;
             self.app.store.update_folder(folder.id, Some(leaf), above)
         });
-        conn.write(folder_answer(tag, "RENAME", moved).as_bytes()).await
+        conn.write(folder_answer(tag, "RENAME", moved)?.as_bytes()).await?;
+        Ok(())
     }
 
-    async fn cmd_append(&mut self, conn: &mut Conn, tag: &str, args: &[Tok]) -> io::Result<()> {
-        let folders = self.folders();
+    async fn cmd_append(&mut self, conn: &mut Conn, tag: &str, args: &[Tok]) -> Done {
+        let folders = self.folders()?;
         let Some(name) = args.first().map(|t| t.text()) else {
             conn.write(format!("{tag} BAD APPEND needs a mailbox\r\n").as_bytes()).await?;
             return Ok(());
@@ -887,13 +927,11 @@ impl Session {
             _ => None,
         });
         let received = received.filter(|t| *t > 0).map(|t| t.min(now() + 86_400)).unwrap_or_else(now);
-        match self.app.store.insert_mail(NewMail { user_id: self.uid(), folder_id: folder.id, mime: raw, flags: set, received, writer: "imap" }) {
-            Ok(id) => {
-                let uid = self.app.store.item(id).ok().flatten().and_then(|i| i.imap_uid).unwrap_or(0);
-                conn.write(format!("{tag} OK [APPENDUID {} {uid}] APPEND completed\r\n", folder.id as u32).as_bytes()).await?;
-            }
-            Err(_) => conn.write(format!("{tag} NO APPEND failed\r\n").as_bytes()).await?,
-        }
+        let id = self.app.store.insert_mail(NewMail { user_id: self.uid(), folder_id: folder.id, mime: raw, flags: set, received, writer: "imap" })?;
+        // The message is there; only its number may not be known.
+        let uid = self.app.store.item(id).ok().flatten().and_then(|i| i.imap_uid);
+        let code = uid.map(|uid| format!("[APPENDUID {} {uid}] ", folder.id as u32)).unwrap_or_default();
+        conn.write(format!("{tag} OK {code}APPEND completed\r\n").as_bytes()).await?;
         Ok(())
     }
 
@@ -905,15 +943,15 @@ impl Session {
 
     /// A message of the open folder. Since that was opened, others may have
     /// deleted it or moved it somewhere else: there it is left alone.
-    fn here(&self, id: i64) -> Option<Item> {
-        let folder = self.mailbox.as_ref()?.folder.id;
-        self.app.store.item(id).ok().flatten().filter(|i| i.folder_id == folder)
+    fn here(&self, id: i64) -> anyhow::Result<Option<Item>> {
+        let Some(mb) = &self.mailbox else { return Ok(None) };
+        Ok(self.app.store.item(id)?.filter(|i| i.folder_id == mb.folder.id))
     }
 
     /// Tells the mail program what has come and gone in the open folder.
-    async fn announce(&mut self, conn: &mut Conn) -> io::Result<()> {
+    async fn announce(&mut self, conn: &mut Conn) -> Done {
         let Some(mb) = &mut self.mailbox else { return Ok(()) };
-        let fresh = self.app.store.mailbox_uids(mb.folder.id).unwrap_or_default();
+        let fresh = self.app.store.mailbox_uids(mb.folder.id)?;
         let still: HashSet<(i64, i64)> = fresh.iter().map(|(uid, id, _)| (*uid, *id)).collect();
         let mut out = String::new();
         // From the end, so the numbers of those before stay as they are.
@@ -925,7 +963,10 @@ impl Session {
             out.push_str(&format!("* {} EXISTS\r\n", fresh.len()));
         }
         mb.msgs = fresh;
-        if out.is_empty() { Ok(()) } else { conn.write(out.as_bytes()).await }
+        if !out.is_empty() {
+            conn.write(out.as_bytes()).await?;
+        }
+        Ok(())
     }
 
     /// Resolve a sequence/UID set against the current mailbox to a list of
@@ -940,7 +981,7 @@ impl Session {
         mb.msgs.iter().enumerate().filter(|(idx, (uid, _, _))| in_set(&set, if by_uid { *uid } else { (idx + 1) as i64 })).map(|(idx, (uid, id, _))| (idx + 1, *uid, *id)).collect()
     }
 
-    async fn cmd_fetch(&mut self, conn: &mut Conn, tag: &str, args: &[Tok], by_uid: bool) -> io::Result<()> {
+    async fn cmd_fetch(&mut self, conn: &mut Conn, tag: &str, args: &[Tok], by_uid: bool) -> Done {
         if self.require_mailbox().is_none() {
             conn.write(format!("{tag} NO No mailbox selected\r\n").as_bytes()).await?;
             return Ok(());
@@ -965,9 +1006,15 @@ impl Session {
     /// The answer about one message. Its parts go out one after the other,
     /// straight from the one copy of the message, so asking for many of them
     /// doesn't multiply it.
-    async fn fetch_one(&self, conn: &mut Conn, seq: usize, uid: i64, id: i64, want: &FetchWant, by_uid: bool) -> io::Result<()> {
-        let Some(item) = self.here(id) else { return Ok(()) };
-        let raw = if want.needs_body { self.app.store.mime(id).ok().flatten().unwrap_or_default() } else { Vec::new() };
+    async fn fetch_one(&self, conn: &mut Conn, seq: usize, uid: i64, id: i64, want: &FetchWant, by_uid: bool) -> Done {
+        let Some(item) = self.here(id)? else { return Ok(()) };
+        let raw = if want.needs_body {
+            // Gone since; an empty one would be kept as what it says.
+            let Some(raw) = self.app.store.mime(id)? else { return Ok(()) };
+            raw
+        } else {
+            Vec::new()
+        };
         let mut parts: Vec<String> = Vec::new();
         // UID is always returned for UID FETCH.
         if want.uid || by_uid {
@@ -1045,7 +1092,7 @@ impl Session {
         out.join(" ")
     }
 
-    async fn cmd_store(&mut self, conn: &mut Conn, tag: &str, args: &[Tok], by_uid: bool) -> io::Result<()> {
+    async fn cmd_store(&mut self, conn: &mut Conn, tag: &str, args: &[Tok], by_uid: bool) -> Done {
         if self.mailbox.as_ref().map(|m| m.read_only).unwrap_or(true) {
             conn.write(format!("{tag} NO Mailbox is read-only\r\n").as_bytes()).await?;
             return Ok(());
@@ -1077,14 +1124,14 @@ impl Session {
         }
         let targets = self.resolve_set(&set, by_uid);
         for (seq, uid, id) in targets {
-            let Some(item) = self.here(id) else { continue };
+            let Some(item) = self.here(id)? else { continue };
             let (set_b, clear_b) = match mode {
                 1 => (new_bits, 0),
                 -1 => (0, new_bits),
                 _ => (new_bits, !new_bits & (flags::READ | flags::FLAGGED | flags::ANSWERED | flags::DRAFT)),
             };
             if set_b != 0 || clear_b != 0 {
-                let _ = self.app.store.update_flags(id, set_b, clear_b, None, "imap");
+                self.app.store.update_flags(id, set_b, clear_b, None, "imap")?;
             }
             match mode {
                 1 if set_deleted => {
@@ -1109,23 +1156,24 @@ impl Session {
             }
         }
         // Refresh the cached flags snapshot.
-        self.reload_flags();
+        self.reload_flags()?;
         conn.write(format!("{tag} OK STORE completed\r\n").as_bytes()).await?;
         Ok(())
     }
 
-    fn reload_flags(&mut self) {
+    fn reload_flags(&mut self) -> anyhow::Result<()> {
         if let Some(mb) = &mut self.mailbox {
-            let now: HashMap<i64, i64> = self.app.store.mailbox_uids(mb.folder.id).unwrap_or_default().into_iter().map(|(_, id, fl)| (id, fl)).collect();
+            let now: HashMap<i64, i64> = self.app.store.mailbox_uids(mb.folder.id)?.into_iter().map(|(_, id, fl)| (id, fl)).collect();
             for m in &mut mb.msgs {
                 if let Some(fl) = now.get(&m.1) {
                     m.2 = *fl;
                 }
             }
         }
+        Ok(())
     }
 
-    async fn cmd_search(&mut self, conn: &mut Conn, tag: &str, args: &[Tok], by_uid: bool) -> io::Result<()> {
+    async fn cmd_search(&mut self, conn: &mut Conn, tag: &str, args: &[Tok], by_uid: bool) -> Done {
         let Some(mb) = self.require_mailbox() else {
             conn.write(format!("{tag} NO No mailbox selected\r\n").as_bytes()).await?;
             return Ok(());
@@ -1135,23 +1183,28 @@ impl Session {
             return Ok(());
         };
         // Reads message after message when it looks for text.
-        let results: Vec<String> = crate::blocking(|| {
-            mb.msgs
-                .iter()
-                .enumerate()
-                .filter(|(idx, (uid, id, fl))| {
-                    let m = Candidate { store: &self.app.store, seq: (idx + 1) as i64, uid: *uid, id: *id, bits: *fl, deleted: self.deleted.contains(id), item: Default::default(), raw: Default::default(), text: Default::default() };
-                    m.matches(&key)
-                })
-                .map(|(idx, (uid, _, _))| if by_uid { uid.to_string() } else { (idx + 1).to_string() })
-                .collect()
+        let results: anyhow::Result<Vec<String>> = crate::blocking(|| {
+            let mut found = Vec::new();
+            for (idx, (uid, id, fl)) in mb.msgs.iter().enumerate() {
+                let m = Candidate { store: &self.app.store, seq: (idx + 1) as i64, uid: *uid, id: *id, bits: *fl, deleted: self.deleted.contains(id), item: Default::default(), raw: Default::default(), text: Default::default(), failed: Default::default() };
+                let matches = m.matches(&key);
+                // Not looked at isn't the same as not found.
+                if let Some(e) = m.failed.into_inner() {
+                    return Err(e);
+                }
+                if matches {
+                    found.push(if by_uid { uid.to_string() } else { (idx + 1).to_string() });
+                }
+            }
+            Ok(found)
         });
+        let results = results?;
         conn.write(format!("* SEARCH {}\r\n{tag} OK SEARCH completed\r\n", results.join(" ")).as_bytes()).await?;
         Ok(())
     }
 
-    async fn cmd_copy(&mut self, conn: &mut Conn, tag: &str, args: &[Tok], by_uid: bool) -> io::Result<()> {
-        let folders = self.folders();
+    async fn cmd_copy(&mut self, conn: &mut Conn, tag: &str, args: &[Tok], by_uid: bool) -> Done {
+        let folders = self.folders()?;
         let (Some(set), Some(name)) = (args.first().map(|t| t.text()), args.get(1).map(|t| t.text())) else {
             conn.write(format!("{tag} BAD COPY needs a set and mailbox\r\n").as_bytes()).await?;
             return Ok(());
@@ -1160,17 +1213,27 @@ impl Session {
             conn.write(format!("{tag} NO [TRYCREATE] Mailbox does not exist\r\n").as_bytes()).await?;
             return Ok(());
         };
+        // All of them or none (RFC 3501): to many programs a move is a copy
+        // and then a deletion, and only a refused copy stops the deletion.
+        let mut made = Vec::new();
         for (_, _, id) in self.resolve_set(&set, by_uid) {
-            if self.here(id).is_some() {
-                let _ = self.app.store.copy_item(id, target.id, "imap");
+            let copied = self.here(id).and_then(|there| there.map(|_| self.app.store.copy_item(id, target.id, "imap")).transpose());
+            match copied {
+                Ok(copy) => made.extend(copy),
+                Err(e) => {
+                    for copy in made {
+                        let _ = self.app.store.delete_item(copy, "imap");
+                    }
+                    return Err(e.into());
+                }
             }
         }
         conn.write(format!("{tag} OK COPY completed\r\n").as_bytes()).await?;
         Ok(())
     }
 
-    async fn cmd_move(&mut self, conn: &mut Conn, tag: &str, args: &[Tok], by_uid: bool) -> io::Result<()> {
-        let folders = self.folders();
+    async fn cmd_move(&mut self, conn: &mut Conn, tag: &str, args: &[Tok], by_uid: bool) -> Done {
+        let folders = self.folders()?;
         let (Some(set), Some(name)) = (args.first().map(|t| t.text()), args.get(1).map(|t| t.text())) else {
             conn.write(format!("{tag} BAD MOVE needs a set and mailbox\r\n").as_bytes()).await?;
             return Ok(());
@@ -1179,45 +1242,48 @@ impl Session {
             conn.write(format!("{tag} NO [TRYCREATE] Mailbox does not exist\r\n").as_bytes()).await?;
             return Ok(());
         };
-        for (_, _, id) in self.resolve_set(&set, by_uid) {
-            if self.here(id).is_some() {
-                let _ = self.app.store.move_item(id, target.id, "imap");
-            }
-        }
+        let moved = self.resolve_set(&set, by_uid).into_iter().try_for_each(|(_, _, id)| match self.here(id)? {
+            Some(_) => self.app.store.move_item(id, target.id, "imap"),
+            None => Ok(()),
+        });
+        // Those that went before one didn't are said to have gone.
         self.announce(conn).await?;
+        moved?;
         conn.write(format!("{tag} OK MOVE completed\r\n").as_bytes()).await?;
         Ok(())
     }
 
     /// Removes the messages marked \Deleted from the open folder.
-    fn expunge(&mut self) {
-        let Some(mb) = self.mailbox.as_ref().filter(|m| !m.read_only) else { return };
+    fn expunge(&mut self) -> anyhow::Result<()> {
+        let Some(mb) = self.mailbox.as_ref().filter(|m| !m.read_only) else { return Ok(()) };
         let gone: Vec<i64> = mb.msgs.iter().map(|(_, id, _)| *id).filter(|id| self.deleted.contains(id)).collect();
-        let trash = self.app.store.folder_by_role(self.uid(), "deleteditems").ok().flatten().filter(|t| t.id != mb.folder.id);
+        let trash = self.app.store.folder_by_role(self.uid(), "deleteditems")?.filter(|t| t.id != mb.folder.id);
         for id in gone {
             // In Trash already (or no Trash): hard-delete; otherwise move to Trash.
-            if self.here(id).is_some() {
-                let _ = match &trash {
-                    Some(t) => self.app.store.move_item(id, t.id, "imap").map(|_| ()),
-                    None => self.app.store.delete_item(id, "imap").map(|_| ()),
-                };
+            if self.here(id)?.is_some() {
+                match &trash {
+                    Some(t) => self.app.store.move_item(id, t.id, "imap")?,
+                    None => self.app.store.delete_item(id, "imap")?,
+                }
             }
             self.deleted.remove(&id);
         }
+        Ok(())
     }
 
-    async fn cmd_expunge(&mut self, conn: &mut Conn, tag: &str) -> io::Result<()> {
+    async fn cmd_expunge(&mut self, conn: &mut Conn, tag: &str) -> Done {
         if self.mailbox.as_ref().map(|m| m.read_only).unwrap_or(true) {
             conn.write(format!("{tag} NO Mailbox is read-only\r\n").as_bytes()).await?;
             return Ok(());
         }
-        self.expunge();
+        let expunged = self.expunge();
         self.announce(conn).await?;
+        expunged?;
         conn.write(format!("{tag} OK EXPUNGE completed\r\n").as_bytes()).await?;
         Ok(())
     }
 
-    async fn cmd_uid(&mut self, conn: &mut Conn, tag: &str, args: &[Tok]) -> io::Result<()> {
+    async fn cmd_uid(&mut self, conn: &mut Conn, tag: &str, args: &[Tok]) -> Done {
         let sub = args.first().map(|t| t.text().to_ascii_uppercase()).unwrap_or_default();
         let rest = &args[args.len().min(1)..];
         match sub.as_str() {
@@ -1234,14 +1300,27 @@ impl Session {
         }
     }
 
-    async fn cmd_idle(&mut self, conn: &mut Conn, tag: &str) -> io::Result<()> {
+    /// [`Session::announce`] while a program idles: what can't be looked up
+    /// now is with the next look.
+    async fn announce_idle(&mut self, conn: &mut Conn) -> io::Result<()> {
+        match self.announce(conn).await {
+            Err(Stop::Gone(e)) => Err(e),
+            Err(Stop::Failed(e)) => {
+                warn!("IMAP IDLE: {e:#}");
+                Ok(())
+            }
+            Ok(()) => Ok(()),
+        }
+    }
+
+    async fn cmd_idle(&mut self, conn: &mut Conn, tag: &str) -> Done {
         // Woken by the store's change notices instead of asking the database
         // every few seconds: an app idles all day, often on several folders.
         let mut changes = self.app.store.subscribe();
         conn.write(b"+ idling\r\n").await?;
         let folder_id = self.mailbox.as_ref().map(|m| m.folder.id);
         let user_id = self.uid();
-        self.announce(conn).await?;
+        self.announce_idle(conn).await?;
         // Now and then anyway, for changes made without a notice.
         let mut fallback = tokio::time::interval(IDLE_RECHECK);
         fallback.tick().await;
@@ -1267,7 +1346,7 @@ impl Session {
                 _ = fallback.tick() => {
                     if self.signed_out() {
                         conn.write(SIGNED_OUT_REPLY).await?;
-                        return Err(io::Error::new(io::ErrorKind::ConnectionAborted, "signed out"));
+                        return Err(io::Error::new(io::ErrorKind::ConnectionAborted, "signed out").into());
                     }
                     true
                 }
@@ -1278,7 +1357,7 @@ impl Session {
             // A delivery or a move raises several notices at once: look once.
             tokio::time::sleep(IDLE_SETTLE).await;
             while changes.try_recv().is_ok() {}
-            self.announce(conn).await?;
+            self.announce_idle(conn).await?;
         }
         conn.write(format!("{tag} OK IDLE terminated\r\n").as_bytes()).await?;
         Ok(())
@@ -1535,15 +1614,24 @@ struct Candidate<'a> {
     item: std::cell::OnceCell<Option<Item>>,
     raw: std::cell::OnceCell<Vec<u8>>,
     text: std::cell::OnceCell<String>,
+    /// Why it couldn't be looked at.
+    failed: std::cell::OnceCell<anyhow::Error>,
 }
 
 impl Candidate<'_> {
+    fn looked_up<T>(&self, found: anyhow::Result<Option<T>>) -> Option<T> {
+        found.unwrap_or_else(|e| {
+            let _ = self.failed.set(e);
+            None
+        })
+    }
+
     fn item(&self) -> Option<&Item> {
-        self.item.get_or_init(|| self.store.item(self.id).ok().flatten()).as_ref()
+        self.item.get_or_init(|| self.looked_up(self.store.item(self.id))).as_ref()
     }
 
     fn raw(&self) -> &[u8] {
-        self.raw.get_or_init(|| self.store.mime(self.id).ok().flatten().unwrap_or_default())
+        self.raw.get_or_init(|| self.looked_up(self.store.mime(self.id)).unwrap_or_default())
     }
 
     fn matches(&self, key: &Key) -> bool {

@@ -209,12 +209,16 @@ pub async fn smart(ctx: &Ctx, doc: Option<&Element>, body: &Bytes, forward: bool
     let original_id = source.and_then(|s| s.text_of("ComposeMail:ItemId").or_else(|| s.text_of("ComposeMail:LongId"))).or_else(|| ctx.param("ItemId").map(str::to_string));
     let original = own_item(ctx, &original_id.unwrap_or_default())?;
     let replace = doc.is_some_and(|d| d.has("ComposeMail:ReplaceMime"));
-    let message = match (&original, replace) {
-        (Some(o), false) if o.kind == ItemKind::Mail => {
-            let orig_raw = ctx.app.store.mime(o.id)?.unwrap_or_default();
-            mime::combine_with_original(&raw, &orig_raw, forward)
-        }
-        _ => raw,
+    let content = match &original {
+        Some(o) if o.kind == ItemKind::Mail && !replace => ctx.app.store.mime(o.id)?,
+        _ => None,
+    };
+    let message = match content {
+        Some(content) => mime::combine_with_original(&raw, &content, forward),
+        // Nothing to forward any more: the sender would think it went along.
+        // (An answer goes out without what it answers.)
+        None if forward && !replace && original.as_ref().is_none_or(|o| o.kind == ItemKind::Mail) => return Ok(compose_error(tag, "150")),
+        None => raw,
     };
     match submit::send(&ctx.app, &ctx.user, message, submit::Options { save_copy: save, ..Default::default() }).await {
         Ok(()) => {
@@ -241,7 +245,7 @@ pub fn move_items(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
     }
     for m in d.children_named("Move:Move") {
         let src = m.text_of("Move:SrcMsgId").unwrap_or_default();
-        let dst_folder = m.text_of("Move:DstFldId").and_then(|f| folder(ctx, &f));
+        let dst_folder = folder(ctx, &m.text_of("Move:DstFldId").unwrap_or_default())?;
         let mut r = Element::new("Move:Response").with_text("Move:SrcMsgId", src.clone());
         match (own_item(ctx, &src)?, dst_folder) {
             (None, _) => r.push_text("Move:Status", "1"),
@@ -300,6 +304,7 @@ fn fetch(ctx: &Ctx, op: &Element, room: &Room) -> Result<Element> {
     let Some(data) = room.read(item.size, || render(ctx, &item, &prefs, true)) else {
         return Ok(f.with_text("ItemOperations:Status", TOO_LARGE).with_text("AirSync:ServerId", sid));
     };
+    let data = data?;
     room.tell(data.weight());
     let mut f = f.with_text("ItemOperations:Status", "1");
     if let Some(c) = op.text_of("AirSync:CollectionId") {
@@ -327,7 +332,7 @@ pub fn item_operations(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
                 let id = op.text_of("AirSync:CollectionId").unwrap_or_default();
                 let sub = op.path("Options/DeleteSubFolders").is_some();
                 let mut r = Element::new("ItemOperations:EmptyFolderContents");
-                match folder(ctx, &id) {
+                match folder(ctx, &id)? {
                     Some(f) => {
                         ctx.app.store.empty_folder(f.id, sub, &ctx.writer)?;
                         r.push_text("ItemOperations:Status", "1");
@@ -431,7 +436,7 @@ pub fn settings(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
     for part in d.elements().take(20) {
         match part.tag {
             "Oof" => {
-                let mut settings = store.settings(ctx.user.id)?;
+                let settings = store.settings(ctx.user.id)?;
                 if let Some(get) = part.child("Settings:Get") {
                     let body_type = get.text_of("Settings:BodyType").unwrap_or_else(|| "Text".into());
                     let o = &settings.oof;
@@ -487,11 +492,10 @@ pub fn settings(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
                         root.push(Element::new("Settings:Oof").with_text("Settings:Status", "5"));
                         continue;
                     };
-                    if o.state != settings.oof.state {
-                        settings.oof_sent.clear();
-                    }
-                    settings.oof = o;
-                    store.set_settings(ctx.user.id, &settings)?;
+                    store.change_settings(ctx.user.id, |s| {
+                        s.set_oof(o);
+                        Ok(())
+                    })?;
                     root.push(Element::new("Settings:Oof").with_text("Settings:Status", "1"));
                 }
             }
@@ -643,7 +647,7 @@ pub fn search(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
         let collection = query.and_then(|q| q.find("AirSync:CollectionId")).map(|c| c.content());
         let deep = options.is_some_and(|o| o.has("Search:DeepTraversal"));
         let mut folders: Vec<i64> = Vec::new();
-        if let Some(c) = collection.and_then(|c| folder(ctx, &c)) {
+        if let Some(c) = folder(ctx, &collection.unwrap_or_default())? {
             folders.push(c.id);
             if deep {
                 let mut inside: HashMap<i64, Vec<i64>> = HashMap::new();
@@ -664,6 +668,7 @@ pub fn search(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
         for item in ctx.app.store.items_by_number(found.into_iter().skip(from).take(most).collect()) {
             let item = item?;
             let Some(data) = room.read(item.size, || render(ctx, &item, &prefs, true)) else { break };
+            let data = data?;
             room.tell(data.weight());
             told += 1;
             let mut props = Element::new("Search:Properties");

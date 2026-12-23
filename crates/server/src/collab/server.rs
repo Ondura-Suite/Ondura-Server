@@ -215,14 +215,22 @@ fn color_for(id: i64) -> String {
 
 // -------------------------------------------------------------- auth
 
-fn collab_user(app: &Shared, headers: &HeaderMap, ip: std::net::IpAddr) -> Option<User> {
-    if let Some(u) = crate::webmail::session_user(app, headers) {
+fn collab_user(app: &Shared, headers: &HeaderMap, ip: std::net::IpAddr) -> anyhow::Result<Option<User>> {
+    if let Some(u) = crate::webmail::session_user(app, headers)? {
         // As in the web app: first the second step the account has to have.
-        return (!app.store.must_set_up_two_step(u.id)).then_some(u);
+        return Ok((!app.store.must_set_up_two_step(u.id)?).then_some(u));
     }
-    let auth_header = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok())?;
-    let (email, pass) = auth::parse_basic(auth_header)?;
-    crate::blocking(|| auth::login_client(&app.store, &email, &pass, Some(ip))).inspect_err(|e| crate::audit::app_sign_in_failed(app, "Ondura app", &email, e, ip)).inspect(|u| crate::http::signed_in(u.id)).ok()
+    let Some((email, pass)) = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(auth::parse_basic) else { return Ok(None) };
+    match crate::blocking(|| auth::login_client(&app.store, &email, &pass, Some(ip))) {
+        Ok(u) => {
+            crate::http::signed_in(u.id);
+            Ok(Some(u))
+        }
+        Err(e) => {
+            crate::audit::app_sign_in_failed(app, "Ondura app", &email, &e, ip);
+            if let auth::LoginError::Internal(e) = e { Err(e) } else { Ok(None) }
+        }
+    }
 }
 
 // -------------------------------------------------------------- WebSocket
@@ -299,40 +307,44 @@ impl Entry {
     /// either a signed-in user's access or a share link (which guests may use).
     fn seat(&self) -> Result<Seat, (StatusCode, &'static str)> {
         let Entry { app, headers, ip, q } = self;
-        let user = collab_user(app, headers, *ip);
+        let later = |e: anyhow::Error| {
+            tracing::warn!("access to a document not checked: {e:#}");
+            (StatusCode::SERVICE_UNAVAILABLE, "Try again later")
+        };
+        let user = collab_user(app, headers, *ip).map_err(later)?;
         let seat = |doc_id: i64, write: bool, u: &User| Seat { doc_id, write, author_id: u.id, name: display_name(u), color: color_for(u.id) };
         // A guest joins with the link's permission under a guest identity.
         let guest = |doc_id: i64, write: bool, token: &str| Seat { doc_id, write, author_id: 0, name: guest_name(token), color: guest_color(token) };
         // A signed-in user keeps their own (possibly higher) access.
-        let own_write = |u: &User, doc_id: i64| app.store.doc_access(u.id, doc_id).ok().flatten().is_some_and(|a| a.write);
+        let own_write = |u: &User, doc_id: i64| app.store.doc_access(u.id, doc_id).map(|a| a.is_some_and(|a| a.write)).map_err(later);
         if let Some(token) = q.link.as_deref() {
             let Some((doc_id, link_write)) = opened_by_link(app, token) else {
                 return Err((StatusCode::NOT_FOUND, "Invalid or revoked link"));
             };
             return Ok(match &user {
-                Some(u) => seat(doc_id, link_write || own_write(u, doc_id), u),
+                Some(u) => seat(doc_id, link_write || own_write(u, doc_id)?, u),
                 None => guest(doc_id, link_write, token),
             });
         }
         if let Some(token) = q.share.as_deref() {
             // A file opened through a share link: the link must reach it (and be
             // unlocked, for a link with a password).
-            let item = app.store.office_item_for_doc(q.doc).ok().flatten();
+            let item = app.store.office_item_for_doc(q.doc).map_err(later)?;
             let access = item.filter(|_| crate::webmail::drive_api::link_unlocked(app, token, headers)).and_then(|i| crate::webmail::drive_api::link_file_access(app, token, i));
             let Some((link_write, _)) = access else {
                 return Err((StatusCode::NOT_FOUND, "Invalid or revoked link"));
             };
             return Ok(match &user {
-                Some(u) => seat(q.doc, link_write || own_write(u, q.doc), u),
+                Some(u) => seat(q.doc, link_write || own_write(u, q.doc)?, u),
                 None => guest(q.doc, link_write, token),
             });
         }
         let Some(u) = &user else {
             return Err((StatusCode::UNAUTHORIZED, "Not signed in"));
         };
-        match app.store.doc_access(u.id, q.doc) {
-            Ok(Some(a)) => Ok(seat(q.doc, a.write, u)),
-            _ => Err((StatusCode::NOT_FOUND, "No such document")),
+        match app.store.doc_access(u.id, q.doc).map_err(later)? {
+            Some(a) => Ok(seat(q.doc, a.write, u)),
+            None => Err((StatusCode::NOT_FOUND, "No such document")),
         }
     }
 }
@@ -421,6 +433,8 @@ async fn handle_socket(entry: Entry, seat: Seat, here: Here, mut socket: Socket)
             }
             Next::Other(Due::Access) => match entry.seat() {
                 Ok(s) if s.doc_id == me.doc_id => me.write = s.write,
+                // Nobody has lost access because the database starts again.
+                Err(_) if app.store.is_away() => {}
                 _ => break,
             },
         }
@@ -562,17 +576,25 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     if method != Method::GET && (headers.get("X-Ondura-Collab").is_none() || !crate::http::origin_ok(headers)) {
         return (StatusCode::FORBIDDEN, "missing request header").into_response();
     }
+    let signed_in = || match collab_user(&app, headers, ip) {
+        Ok(Some(user)) => Ok(user),
+        Ok(None) => Err(Box::new((StatusCode::UNAUTHORIZED, axum::Json(json!({ "error": "Not signed in" }))).into_response())),
+        Err(e) => Err(Box::new(crate::http::not_checked(&e))),
+    };
     // Rendering the Markdown preview needs no stored data: signed-in users and
     // holders of a valid share link may use it.
     if method == Method::POST && api.trim_matches('/') == "render" {
         let link = query.split('&').filter_map(|p| p.split_once('=')).find(|(k, _)| *k == "link").map(|(_, t)| t).filter(|t| opened_by_link(&app, t).is_some());
-        if link.is_none() && collab_user(&app, headers, ip).is_none() {
-            return (StatusCode::UNAUTHORIZED, axum::Json(json!({ "error": "Not signed in" }))).into_response();
+        if link.is_none()
+            && let Err(refused) = signed_in()
+        {
+            return *refused;
         }
         return render(&body, link);
     }
-    let Some(user) = collab_user(&app, headers, ip) else {
-        return (StatusCode::UNAUTHORIZED, axum::Json(json!({ "error": "Not signed in" }))).into_response();
+    let user = match signed_in() {
+        Ok(user) => user,
+        Err(refused) => return *refused,
     };
     if method == Method::GET {
         let seg: Vec<&str> = api.trim_matches('/').split('/').filter(|s| !s.is_empty()).collect();

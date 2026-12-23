@@ -305,6 +305,18 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 - **Waiting for the database.** A request that waits for a slow query or for
   someone else's change gives its thread to others, so a few heavy searches
   don't stop mail, calls and sign-ins.
+- **While the database can't answer** (PostgreSQL starts again, or its machine
+  can't be reached) nobody gets in, nobody is signed out, and nothing counts
+  as missing. Other mail servers get a `451`, mail programs `NO [UNAVAILABLE]`
+  or `-ERR [SYS/TEMP]`, everything on the web a `503`: "later", and never a
+  wrong password, an unknown mailbox or an empty folder. Programs answer
+  those by asking for the password, giving the message back or deleting their
+  copies. A guard that can't ask (two-step sign-in, sign-in rules, app
+  passwords, who is blocked, whether somebody has left the directory) stays
+  shut. What waits to be sent or brought back leaves its queue only when that
+  is done. A transaction with a refused statement in it is given up as a
+  whole and says so, and settings that can't be read are not the same as
+  none: without those of the Admin Center the server doesn't start.
 - **Script in the web app.** The web app and the Admin Center run only their
   own script: each response names it with a fresh nonce in the
   Content-Security-Policy, so markup that reaches a page some other way (a

@@ -253,7 +253,14 @@ pub struct ReloadReport {
 }
 
 /// Key under which the overrides are stored in `meta`.
-pub(crate) const SETTINGS_KEY: &str = "server_settings";
+const SETTINGS_KEY: &str = "server_settings";
+
+impl SettingsOverrides {
+    /// The settings as stored.
+    pub(crate) fn stored(store: &Store) -> anyhow::Result<SettingsOverrides> {
+        store.get_meta(SETTINGS_KEY)?.map_or_else(|| Ok(Default::default()), |raw| crate::store::lenient(&raw, "settings of the Admin Center"))
+    }
+}
 
 pub struct App {
     /// The configuration file's values; [`App::reload_config`] swaps them.
@@ -507,28 +514,34 @@ impl App {
 
     /// Replaces the features switched in the Admin Center and persists them.
     pub fn set_feature_overrides(&self, features: std::collections::BTreeMap<String, bool>) -> anyhow::Result<()> {
-        let raw = {
-            let mut g = self.settings.write().unwrap_or_else(|e| e.into_inner());
-            g.features = features;
-            serde_json::to_string(&*g)?
-        };
-        self.store.set_meta(SETTINGS_KEY, &raw)
+        self.change_overrides(|g| g.features = features)
     }
 
-    /// Load persisted overrides from the store into memory (called at startup).
-    pub fn load_settings(&self) {
-        if let Ok(Some(raw)) = self.store.get_meta(SETTINGS_KEY)
-            && let Ok(o) = serde_json::from_str::<SettingsOverrides>(&raw)
-        {
-            *self.settings.write().unwrap_or_else(|e| e.into_inner()) = o;
-        }
+    /// Load persisted overrides from the store into memory (called at
+    /// startup). An error stops the start: without them single sign-on, the
+    /// directory or the virus scanner would silently be off, and the next
+    /// change in the Admin Center would keep it that way.
+    pub fn load_settings(&self) -> anyhow::Result<()> {
+        *self.settings.write().unwrap_or_else(|e| e.into_inner()) = SettingsOverrides::stored(&self.store)?;
+        Ok(())
+    }
+
+    /// Change the settings of the Admin Center, one change at a time: what
+    /// can't be stored isn't used either.
+    fn change_overrides(&self, change: impl FnOnce(&mut SettingsOverrides)) -> anyhow::Result<()> {
+        static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut next = self.overrides();
+        change(&mut next);
+        self.store.set_meta(SETTINGS_KEY, &serde_json::to_string(&next)?)?;
+        *self.settings.write().unwrap_or_else(|e| e.into_inner()) = next;
+        Ok(())
     }
 
     /// Apply a patch of settings and persist it. Only the fields present in the
     /// patch change; the rest keep their current value.
     pub fn update_settings(&self, patch: &SettingsOverrides) -> anyhow::Result<()> {
-        {
-            let mut g = self.settings.write().unwrap_or_else(|e| e.into_inner());
+        self.change_overrides(|g| {
             if patch.activesync_provisioning.is_some() {
                 g.activesync_provisioning = patch.activesync_provisioning;
             }
@@ -589,10 +602,7 @@ impl App {
             if patch.gifs.is_some() {
                 g.gifs = patch.gifs.clone();
             }
-        }
-        let raw = serde_json::to_string(&self.overrides())?;
-        self.store.set_meta(SETTINGS_KEY, &raw)?;
-        Ok(())
+        })
     }
 
     /// The spam filter section of the Admin Center settings.
@@ -757,8 +767,40 @@ mod tests {
         // The override was persisted to the store and reloads after a restart.
         *app.settings.write().unwrap() = SettingsOverrides::default();
         assert_eq!(app.collab_enabled(), before); // back to config default in memory
-        app.load_settings();
+        app.load_settings().unwrap();
         assert_eq!(app.collab_enabled(), !before); // restored from the store
         assert!(!app.activesync_provisioning());
+    }
+
+    /// Settings that can't be read are not the same as none: the next change
+    /// would keep single sign-on, the directory and the scanner switched off.
+    #[test]
+    fn settings_that_cannot_be_read_stop_the_start() {
+        let (app, _u) = App::test();
+        app.load_settings().unwrap();
+        let off = |on: bool| SettingsOverrides { collab_enabled: Some(on), ..Default::default() };
+        app.update_settings(&off(false)).unwrap();
+        let away = app.store.take_away("meta");
+        assert!(app.load_settings().is_err());
+        // What can't be stored isn't used either.
+        assert!(app.update_settings(&off(true)).is_err());
+        drop(away);
+        assert!(!app.collab_enabled());
+        app.store.set_meta(SETTINGS_KEY, "{\"collabEnabled\"").unwrap();
+        assert!(app.load_settings().is_err());
+        assert!(!app.collab_enabled());
+    }
+
+    #[test]
+    fn changes_at_the_same_moment_are_all_kept() {
+        let (app, _u) = App::test();
+        std::thread::scope(|s| {
+            s.spawn(|| app.update_settings(&SettingsOverrides { collab_enabled: Some(false), ..Default::default() }).unwrap());
+            s.spawn(|| app.update_settings(&SettingsOverrides { activesync_provisioning: Some(false), ..Default::default() }).unwrap());
+            s.spawn(|| app.update_settings(&SettingsOverrides { audit_retention_days: Some(77), ..Default::default() }).unwrap());
+        });
+        app.load_settings().unwrap();
+        assert!(!app.collab_enabled() && !app.activesync_provisioning());
+        assert_eq!(app.overrides().audit_retention_days, Some(77));
     }
 }

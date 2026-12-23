@@ -142,7 +142,10 @@ pub async fn mirror_plan_tasks(app: &Shared, user: &User) -> Result<()> {
     }
     let store = &app.store;
     let cards = store.cards_for_copies(user.id, now() - KEEP_DONE)?;
-    let existing = store.plan_mirror_folder(user.id)?.and_then(|f| store.folder(f).ok().flatten()).filter(|f| !f.deleted && f.user_id == user.id && f.class == FolderClass::Tasks);
+    let existing = match store.plan_mirror_folder(user.id)? {
+        Some(f) => store.folder(f)?.filter(|f| !f.deleted && f.user_id == user.id && f.class == FolderClass::Tasks),
+        None => None,
+    };
     // Nothing assigned and no folder yet: nothing to show.
     if cards.is_empty() && existing.is_none() {
         return Ok(());

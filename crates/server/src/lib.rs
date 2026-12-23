@@ -845,7 +845,7 @@ async fn serve(cfg: Config, config_path: std::path::PathBuf) -> Result<()> {
         warn!("no DNS resolver available: SPF/DKIM/DMARC checks and MX delivery will fail");
     }
     let app = Arc::new(App { cfg: crate::app::LiveConfig::new(cfg.clone()), config_path: Some(config_path), store, settings: std::sync::RwLock::new(crate::app::SettingsOverrides::default()), smtp_tls, https_tls, dns, queue_wake: Notify::new(), calls: Default::default(), mirrored: Default::default(), services: Default::default(), rooms: Default::default() });
-    app.load_settings();
+    app.load_settings().context("read the settings of the Admin Center")?;
     if app.store.users()?.is_empty() {
         warn!("no mailboxes yet: run `ondura-server bootstrap` to create your mail domain and an admin mailbox in one step");
     }

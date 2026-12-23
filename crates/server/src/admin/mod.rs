@@ -85,18 +85,23 @@ fn session_token(headers: &HeaderMap) -> Option<String> {
         .map(|(_, v)| v.to_string())
 }
 
-fn session_user(app: &Shared, headers: &HeaderMap) -> Option<User> {
-    let token = session_token(headers)?;
+/// Who is signed in to the Admin Center, and what they may do there.
+fn session_user(app: &Shared, headers: &HeaderMap) -> anyhow::Result<Option<(User, Access)>> {
+    let Some(token) = session_token(headers) else { return Ok(None) };
+    let Some(user) = app.store.admin_session_user(&token)?.filter(|u| u.enabled) else { return Ok(None) };
+    let access = Access::read(&app.store, &user)?;
     // An administrator without two-step sign-in sets it up in the web app first.
-    let user = app.store.admin_session_user(&token).ok().flatten().filter(|u| u.enabled && Access::of(&app.store, u).any() && !app.store.must_set_up_two_step(u.id))?;
+    if !access.any() || app.store.must_set_up_two_step(user.id)? {
+        return Ok(None);
+    }
     crate::http::signed_in(user.id);
-    Some(user)
+    Ok(Some((user, access)))
 }
 
 /// An Admin Center session ends after eight hours without use; using it
 /// (at most once an hour) moves the end on.
 pub async fn handle(app: Shared, method: Method, path: &str, query: &str, headers: &HeaderMap, body: Bytes, ip: IpAddr) -> Response {
-    let renew = path.starts_with("/admin/api") && session_user(&app, headers).is_some();
+    let renew = path.starts_with("/admin/api") && matches!(session_user(&app, headers), Ok(Some(_)));
     let mut r = handle_inner(app.clone(), method, path, query, headers, body, ip).await;
     if renew
         && let Some(t) = session_token(headers)
@@ -163,10 +168,11 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
     if api == "/passkey/finish" && method == Method::POST {
         return security_headers(passkey_login(&app, &body, ip, headers));
     }
-    let Some(admin) = session_user(&app, headers) else {
-        return json_response(Err((StatusCode::UNAUTHORIZED, "Not signed in".into())));
+    let (admin, access) = match session_user(&app, headers) {
+        Ok(Some(found)) => found,
+        Ok(None) => return json_response(Err((StatusCode::UNAUTHORIZED, "Not signed in".into()))),
+        Err(e) => return json_response(Err(internal(e))),
     };
-    let access = Access::of(&app.store, &admin);
     let need = if method == Method::GET { Level::View } else { Level::Edit };
     let denied = || json_response(Err(forbidden()));
     // A mailbox avatar: binary download, raw upload or removal.
@@ -360,20 +366,21 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
             crate::audit::failed_sign_in(app, &email, "admin", ip, true);
             return crate::webmail::sign_in_error(StatusCode::TOO_MANY_REQUESTS, "locked", "Too many failed sign-ins. Try again later.");
         }
-        Ok(Err(LoginError::Internal(e))) => {
-            tracing::warn!("sign-in not checked: {e:#}");
-            return crate::webmail::sign_in_error(StatusCode::SERVICE_UNAVAILABLE, "unavailable", "The sign-in can't be checked right now. Try again later.");
-        }
+        Ok(Err(LoginError::Internal(e))) => return crate::webmail::not_checked(&e),
         _ => {
             crate::audit::failed_sign_in(app, &email, "admin", ip, false);
             return crate::webmail::sign_in_error(StatusCode::UNAUTHORIZED, "badCredentials", "The e-mail address or password is incorrect.");
         }
     };
-    if !Access::of(&app.store, &user).any() {
-        return crate::webmail::sign_in_error(StatusCode::FORBIDDEN, "noAdmin", "This account has no administrator rights.");
+    match Access::read(&app.store, &user) {
+        Ok(access) if access.any() => {}
+        Ok(_) => return crate::webmail::sign_in_error(StatusCode::FORBIDDEN, "noAdmin", "This account has no administrator rights."),
+        Err(e) => return crate::webmail::not_checked(&e),
     }
-    if app.store.must_set_up_two_step(user.id) {
-        return crate::webmail::sign_in_error(StatusCode::FORBIDDEN, "needsTwoStep", "This account needs two-step sign-in. Set it up in the web app first.");
+    match app.store.must_set_up_two_step(user.id) {
+        Ok(false) => {}
+        Ok(true) => return crate::webmail::sign_in_error(StatusCode::FORBIDDEN, "needsTwoStep", "This account needs two-step sign-in. Set it up in the web app first."),
+        Err(e) => return crate::webmail::not_checked(&e),
     }
     if let Some(r) = crate::webmail::second_step(app, &user, req.code.as_deref(), "admin", ip) {
         return security_headers(r);
@@ -389,8 +396,10 @@ fn passkey_login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) ->
         Ok(v) => v,
         Err(r) => return r,
     };
-    if !Access::of(&app.store, &user).any() {
-        return crate::webmail::sign_in_error(StatusCode::FORBIDDEN, "noAdmin", "This account has no administrator rights.");
+    match Access::read(&app.store, &user) {
+        Ok(access) if access.any() => {}
+        Ok(_) => return crate::webmail::sign_in_error(StatusCode::FORBIDDEN, "noAdmin", "This account has no administrator rights."),
+        Err(e) => return crate::webmail::not_checked(&e),
     }
     admin_session(app, &user, ip, headers, "admin.login.passkey", &format!(" ({})", pk.name))
 }
@@ -775,24 +784,22 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 store.set_hidden(u.id, h).map_err(internal)?;
             }
             if req.forward_to.is_some() || req.keep_forwarded_copy.is_some() || req.time_zone.is_some() {
-                let mut s = store.settings(u.id).map_err(internal)?;
-                if let Some(f) = req.forward_to {
-                    let f = f.trim().to_ascii_lowercase();
-                    if !f.is_empty() && !f.contains('@') {
-                        return Err(bad("invalid forwarding address"));
+                let change = |s: &mut crate::store::UserSettings| {
+                    if let Some(f) = req.forward_to {
+                        s.forward(&f.to_ascii_lowercase())?;
                     }
-                    s.forward_to = (!f.is_empty()).then_some(f);
-                }
-                if let Some(k) = req.keep_forwarded_copy {
-                    s.keep_forwarded_copy = k;
-                }
-                if let Some(tz) = req.time_zone {
-                    if !tz.is_empty() && tz.parse::<chrono_tz::Tz>().is_err() {
-                        return Err(bad("unknown time zone"));
+                    if let Some(k) = req.keep_forwarded_copy {
+                        s.keep_forwarded_copy = k;
                     }
-                    s.time_zone = (!tz.is_empty()).then_some(tz);
-                }
-                store.set_settings(u.id, &s).map_err(internal)?;
+                    if let Some(tz) = req.time_zone {
+                        if !tz.is_empty() && tz.parse::<chrono_tz::Tz>().is_err() {
+                            anyhow::bail!("unknown time zone");
+                        }
+                        s.time_zone = (!tz.is_empty()).then_some(tz);
+                    }
+                    Ok(())
+                };
+                store.change_settings(u.id, change).map_err(refused)?;
             }
             audit("mailbox.update", &u.email);
             Ok(user_json(app, &store.user(u.id).map_err(internal)?.ok_or_else(not_found)?, None))
@@ -1079,7 +1086,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         }
         ("GET", ["mailboxes", id, "signin"]) => {
             let u = find_user(app, id)?;
-            Ok(json!({ "own": store.signin_rule(u.id).map_err(internal)?, "all": store.signin_rule(0).map_err(internal)?.unwrap_or_default(), "hasTwoStep": store.has_two_step(u.id) }))
+            Ok(json!({ "own": store.signin_rule(u.id).map_err(internal)?, "all": store.signin_rule(0).map_err(internal)?.unwrap_or_default(), "hasTwoStep": store.has_two_step(u.id).map_err(internal)? }))
         }
         ("POST", ["mailboxes", id, "signin"]) => {
             #[derive(Deserialize)]
@@ -1573,7 +1580,8 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             let mut p: Patch = parse(body)?;
             if let Some(f) = p.federation.as_mut() {
                 f.validate().map_err(refused)?;
-                if let Some(d) = f.trusted.iter().map(|t| &t.domain).chain(&f.blocked).find(|d| app.store.is_local_domain(d)) {
+                let own = app.store.local_domains().map_err(internal)?;
+                if let Some(d) = f.trusted.iter().map(|t| &t.domain).chain(&f.blocked).find(|d| own.has(d)) {
                     return Err(bad(format!("{d} is a domain of this server.")));
                 }
             }
@@ -1932,7 +1940,7 @@ mod tests {
         // take app passwords only.
         let (s, v, _) = req(&app, "POST", "/admin/api/login", None, json!({ "email": "niklas@example.com", "password": "secret" })).await;
         assert_eq!((s, v["code"].clone()), (StatusCode::FORBIDDEN, json!("needsTwoStep")));
-        assert!(app.store.must_set_up_two_step(user.id));
+        assert!(app.store.must_set_up_two_step(user.id).unwrap());
         assert!(matches!(crate::auth::login_app(&app.store, "niklas@example.com", "secret", None), Err(crate::auth::LoginError::AppPasswordNeeded)));
         // A session from before the rule doesn't get in either.
         let admin_origin = crate::store::SessionOrigin { kind: crate::store::ADMIN_SESSION.into(), ..Default::default() };
@@ -1956,11 +1964,11 @@ mod tests {
             h.insert(header::COOKIE, HeaderValue::from_str(&format!("ondura_webmail={t}")).unwrap());
             h
         };
-        assert!(crate::webmail::session_user(&app, &cookie_of(&web)).is_some());
-        assert!(crate::webmail::session_user(&app, &cookie_of(&old)).is_none());
+        assert!(crate::webmail::session_user(&app, &cookie_of(&web)).unwrap().is_some());
+        assert!(crate::webmail::session_user(&app, &cookie_of(&old)).unwrap().is_none());
         // Someone who is no administrator is left alone.
         let anna = app.store.create_user("anna@example.com", "Anna", "pw-anna", "user").unwrap();
-        assert!(!app.store.must_set_up_two_step(anna.id));
+        assert!(!app.store.must_set_up_two_step(anna.id).unwrap());
     }
 
     #[tokio::test]

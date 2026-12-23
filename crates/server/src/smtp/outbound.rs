@@ -426,15 +426,16 @@ pub async fn bounce(app: &Shared, sender: &str, original: &[u8], failures: &[(St
     };
     let raw = out.build(app.hostname());
     let domain = sender.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
-    let result = if app.store.is_local_domain(domain) {
-        match app.store.resolve_address(sender) {
-            Ok(Some((uid, _))) => (super::delivery::deliver(app, uid, &raw, super::delivery::Options::default())).await,
-            _ => Ok(()),
+    let told = async {
+        if !app.store.is_local_domain(domain)? {
+            app.store.enqueue("", &[sender.to_string()], &raw)?;
+            app.queue_wake.notify_one();
+        } else if let Some((uid, _)) = app.store.resolve_address(sender)? {
+            super::delivery::deliver(app, uid, &raw, super::delivery::Options::default()).await?;
         }
-    } else {
-        app.store.enqueue("", &[sender.to_string()], &raw).map(|_| app.queue_wake.notify_one())
+        anyhow::Ok(())
     };
-    if let Err(e) = result {
+    if let Err(e) = told.await {
         warn!("bounce to {sender} failed: {e:#}");
     }
 }

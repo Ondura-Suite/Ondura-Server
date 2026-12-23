@@ -246,7 +246,7 @@ pub fn login(store: &Store, login: &str, password: &str, ip: Option<IpAddr>) -> 
         fail(key, login);
         return Err(LoginError::Invalid);
     }
-    if !crate::signin::allowed_from(store, user.id, ip) {
+    if !crate::signin::allowed_from(store, user.id, ip)? {
         return Err(LoginError::Network);
     }
     {
@@ -314,9 +314,9 @@ pub fn normalize_app_password(p: &str) -> String {
 /// through the browser), not with the account password alone.
 pub fn login_client(store: &Store, login_name: &str, password: &str, ip: Option<IpAddr>) -> std::result::Result<User, LoginError> {
     let user = login_app(store, login_name, password, ip)?;
-    if store.totp_enabled(user.id).unwrap_or(true) {
+    if store.totp_enabled(user.id)? {
         let pw = normalize_app_password(password);
-        let own = pw.len() >= 16 && store.app_password_user(&pw).ok().flatten() == Some(user.id);
+        let own = pw.len() >= 16 && store.app_password_user(&pw)? == Some(user.id);
         if !own {
             return Err(LoginError::AppPasswordNeeded);
         }
@@ -333,7 +333,7 @@ pub fn login_app(store: &Store, login_name: &str, password: &str, ip: Option<IpA
     let user = store.user_for_login(login_name)?;
     let key = (lock_name(user.as_ref(), login_name), ip.map(limit_address));
     if let Some(u) = &user
-        && !crate::signin::allowed_from(store, u.id, ip)
+        && !crate::signin::allowed_from(store, u.id, ip)?
     {
         return Err(LoginError::Network);
     }
@@ -347,14 +347,14 @@ pub fn login_app(store: &Store, login_name: &str, password: &str, ip: Option<IpA
     // to agree when it still names an account: an app signed in under an
     // address that was since renamed or removed (a new primary address)
     // keeps working until it learns the new one.
-    let app_owner = if app_pw.len() >= 16 { store.app_password_user(&app_pw).ok().flatten() } else { None };
+    let app_owner = if app_pw.len() >= 16 { store.app_password_user(&app_pw)? } else { None };
     let app_user = match (&user, app_owner) {
         (Some(u), Some(owner)) if u.id == owner => Some(u.clone()),
-        (None, Some(owner)) => store.user(owner).ok().flatten(),
+        (None, Some(owner)) => store.user(owner)?,
         _ => None,
     };
     if let Some(u) = app_user {
-        if !crate::signin::allowed_from(store, u.id, ip) {
+        if !crate::signin::allowed_from(store, u.id, ip)? {
             return Err(LoginError::Network);
         }
         if !u.enabled {
@@ -373,7 +373,11 @@ pub fn login_app(store: &Store, login_name: &str, password: &str, ip: Option<IpA
     }
     // Accounts with two-step sign-in (turned on or required) use app
     // passwords in apps: an app cannot be asked for the second step.
-    if user.as_ref().is_some_and(|u| store.apps_need_app_password(u.id)) {
+    let app_password_only = match &user {
+        Some(u) => store.apps_need_app_password(u.id)?,
+        None => false,
+    };
+    if app_password_only {
         // Only who knows the password learns why (the Ondura client then
         // signs in through the browser); a wrong one counts as a failure.
         return match login(store, login_name, password, ip) {
@@ -382,6 +386,13 @@ pub fn login_app(store: &Store, login_name: &str, password: &str, ip: Option<IpA
         };
     }
     login(store, login_name, password, ip)
+}
+
+/// [`login_app`] for a connection that stays open.
+pub fn login_connection(store: &Store, login_name: &str, password: &str, ip: Option<IpAddr>) -> std::result::Result<(User, Standing), LoginError> {
+    let user = login_app(store, login_name, password, ip)?;
+    let standing = Standing::of_password(store, &user, password, ip)?;
+    Ok((user, standing))
 }
 
 /// What the sign-in of a connection that stays open rests on (IMAP, POP3,
@@ -411,10 +422,10 @@ impl Standing {
 
     /// Of `user`, who just signed in with `password` (their own or an app
     /// password).
-    pub fn of_password(store: &Store, user: &User, password: &str, ip: Option<IpAddr>) -> Standing {
+    pub fn of_password(store: &Store, user: &User, password: &str, ip: Option<IpAddr>) -> Result<Standing> {
         let app = normalize_app_password(password);
-        let is_app = app.len() >= 16 && store.app_password_user(&app).ok().flatten() == Some(user.id);
-        Standing { user: user.id, ip, by: if is_app { By::App(app) } else { By::Password(user.password.clone()) } }
+        let is_app = app.len() >= 16 && store.app_password_user(&app)? == Some(user.id);
+        Ok(Standing { user: user.id, ip, by: if is_app { By::App(app) } else { By::Password(user.password.clone()) } })
     }
 
     /// Of `user`, signed in to the web app with the session `token`.
@@ -422,20 +433,22 @@ impl Standing {
         Standing { user: user.id, ip, by: By::Session(token) }
     }
 
-    /// The account as it is now, if the sign-in still stands.
-    pub fn user(&self, store: &Store) -> Option<User> {
-        let user = store.user(self.user).ok().flatten().filter(|u| u.enabled && u.kind == "user")?;
+    /// The account as it is now, if the sign-in still stands. An error when
+    /// that can't be told: nobody is signed out because of it, but nothing
+    /// new begins either.
+    pub fn user(&self, store: &Store) -> Result<Option<User>> {
+        let Some(user) = store.user(self.user)?.filter(|u| u.enabled && u.kind == "user") else { return Ok(None) };
         let stands = match &self.by {
-            By::Password(hash) => *hash == user.password && !store.apps_need_app_password(user.id),
-            By::App(pw) => store.app_password_user(pw).ok().flatten() == Some(user.id),
-            By::Session(token) => store.web_session_user(token).ok().flatten().is_some_and(|u| u.id == user.id),
+            By::Password(hash) => *hash == user.password && !store.apps_need_app_password(user.id)?,
+            By::App(pw) => store.app_password_user(pw)? == Some(user.id),
+            By::Session(token) => store.web_session_user(token)?.is_some_and(|u| u.id == user.id),
         };
-        (stands && crate::signin::allowed_from(store, user.id, self.ip)).then_some(user)
+        Ok((stands && crate::signin::allowed_from(store, user.id, self.ip)?).then_some(user))
     }
 
     /// The same for the mail protocols, which take a mailbox too.
-    pub fn mailbox_user(&self, store: &Store) -> Option<User> {
-        self.user(store).filter(|u| u.mailbox)
+    pub fn mailbox_user(&self, store: &Store) -> Result<Option<User>> {
+        Ok(self.user(store)?.filter(|u| u.mailbox))
     }
 }
 
@@ -526,42 +539,42 @@ mod tests {
     #[test]
     fn a_sign_in_stands_as_long_as_what_it_rests_on() {
         let (s, u) = crate::store::test_store();
-        let of = |pw: &str| Standing::of_password(&s, &s.user(u.id).unwrap().unwrap(), pw, None);
+        let of = |pw: &str| Standing::of_password(&s, &s.user(u.id).unwrap().unwrap(), pw, None).unwrap();
         let by_password = of("secret");
         let app_pw = s.create_mail_app_password(u.id, "Phone").unwrap();
         let by_app = of(&app_pw);
         let token = s.create_session(u.id, 3600).unwrap();
         let by_session = Standing::of_session(&u, token.clone(), None);
-        assert!([&by_password, &by_app, &by_session].iter().all(|x| x.mailbox_user(&s).is_some()));
+        assert!([&by_password, &by_app, &by_session].iter().all(|x| x.mailbox_user(&s).unwrap().is_some()));
 
         // Another password: what was opened with the old one ends.
         s.set_password(u.id, "neu-und-lang").unwrap();
-        assert!(by_password.user(&s).is_none());
-        assert!(by_app.user(&s).is_some() && by_session.user(&s).is_some());
+        assert!(by_password.user(&s).unwrap().is_none());
+        assert!(by_app.user(&s).unwrap().is_some() && by_session.user(&s).unwrap().is_some());
         // So does an app password taken back, and a session ended.
         let id = s.app_passwords(u.id).unwrap()[0].0.clone();
         assert!(s.delete_app_password(u.id, &id).unwrap());
-        assert!(by_app.user(&s).is_none());
+        assert!(by_app.user(&s).unwrap().is_none());
         s.delete_session(&token).unwrap();
-        assert!(by_session.user(&s).is_none());
+        assert!(by_session.user(&s).unwrap().is_none());
 
         // An account whose apps have to use app passwords from now on.
         let by_password = of("neu-und-lang");
-        assert!(by_password.user(&s).is_some());
+        assert!(by_password.user(&s).unwrap().is_some());
         let mut set = s.settings(u.id).unwrap();
         set.app_passwords_only = true;
         s.set_settings(u.id, &set).unwrap();
-        assert!(by_password.user(&s).is_none());
+        assert!(by_password.user(&s).unwrap().is_none());
         set.app_passwords_only = false;
         s.set_settings(u.id, &set).unwrap();
 
         // No mailbox any more: the mail protocols end, the rest doesn't.
         s.set_mailbox(u.id, false).unwrap();
-        assert!(by_password.mailbox_user(&s).is_none() && by_password.user(&s).is_some());
+        assert!(by_password.mailbox_user(&s).unwrap().is_none() && by_password.user(&s).unwrap().is_some());
         // Turned off, everything ends, and turning it on again brings no session back.
         let token = s.create_session(u.id, 3600).unwrap();
         s.update_user(u.id, None, None, None, Some(false)).unwrap();
-        assert!(by_password.user(&s).is_none());
+        assert!(by_password.user(&s).unwrap().is_none());
         s.update_user(u.id, None, None, None, Some(true)).unwrap();
         assert!(s.session_user(&token).unwrap().is_none());
     }

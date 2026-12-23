@@ -139,7 +139,7 @@ impl Ctx {
     /// Whether a connection that waits for news may go on: meanwhile the
     /// password can have been changed, or access to the mailbox withdrawn.
     fn may_go_on(&self, mailbox: i64) -> bool {
-        self.standing.as_ref().is_none_or(|s| s.mailbox_user(&self.app.store).is_some()) && self.app.store.can_access(self.user.id, mailbox)
+        self.standing.as_ref().is_none_or(|s| matches!(s.mailbox_user(&self.app.store), Ok(Some(_)))) && self.app.store.can_access(self.user.id, mailbox)
     }
 }
 
@@ -286,11 +286,11 @@ pub async fn handle(app: Shared, user: User, headers: &HeaderMap, body: Bytes, i
         .unwrap_or_else(default_tz);
     let version = header.and_then(|h| h.find("RequestServerVersion")).and_then(|v| v.attr("Version")).unwrap_or("Exchange2013_SP1").to_string();
     crate::calendar_mirror::mirror_soon(&app, &user).await;
-    let standing = || {
-        let (_, password) = headers.get(header::AUTHORIZATION)?.to_str().ok().and_then(crate::auth::parse_basic)?;
-        Some(Standing::of_password(&app.store, &user, &password, Some(ip)))
+    let password = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(crate::auth::parse_basic).map(|(_, p)| p);
+    let standing = match password.filter(|_| op.name == "GetStreamingEvents").map(|p| Standing::of_password(&app.store, &user, &p, Some(ip))).transpose() {
+        Ok(standing) => standing,
+        Err(e) => return crate::http::not_checked(&e),
     };
-    let standing = if op.name == "GetStreamingEvents" { standing() } else { None };
     let ctx = Ctx { app, user, tz, version, room: room(), standing, known: Known::default() };
     debug!(op = %op.name, user = %ctx.user.email, "EWS request");
     if op.name == "GetStreamingEvents" {

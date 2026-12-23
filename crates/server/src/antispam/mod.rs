@@ -253,7 +253,8 @@ pub async fn check_domains(app: &Shared, domains: &[String]) -> Vec<(String, Str
     let Some(dns) = &app.dns else { return vec![] };
     let resolver = &dns.0;
     let own = registered_domain(&app.cfg.hostname);
-    let domains: Vec<&String> = domains.iter().filter(|d| **d != own && !app.store.is_local_domain(d)).collect();
+    let Ok(ours) = app.store.local_domains() else { return vec![] };
+    let domains: Vec<&String> = domains.iter().filter(|d| **d != own && !ours.has(d)).collect();
     let lookups = cfg.domain_bl.iter().flat_map(|list| domains.iter().map(move |d| (list, *d))).map(|(list, d)| async move {
         let answer = resolver.ipv4_lookup(format!("{d}.{list}.")).await.ok()?;
         let codes: Vec<std::net::Ipv4Addr> = answer.answers().iter().filter_map(|r| match &r.data {
@@ -342,7 +343,7 @@ pub fn score_client(client: &Client, helo: &str, app: &Shared, score: &mut Score
         score.add("HELO_NOT_FQDN", 1.5);
     }
     // Another server introducing itself as this one, or as a domain of it.
-    let ours = helo == app.cfg.hostname || helo == app.cfg.mail_host() || app.store.is_local_domain(&helo);
+    let ours = helo == app.cfg.hostname || helo == app.cfg.mail_host() || app.store.is_local_domain(&helo).unwrap_or(false);
     if ours {
         score.add("HELO_FORGED", 4.0);
     }

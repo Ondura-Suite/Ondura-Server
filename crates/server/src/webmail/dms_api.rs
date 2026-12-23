@@ -769,7 +769,7 @@ pub fn from_mail(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     let owner = writable(app, user, b.archive)?;
     seed(app, user, owner, &b.lang);
-    let (name, ct, data) = super::mail_api::attachment_file(app, user, b.message, b.index).ok_or_else(not_found)?;
+    let (name, ct, data) = super::mail_api::attachment_file(app, user, b.message, b.index)?;
     ensure_room(app, owner, data.len() as i64)?;
     let id = dms::file_document(app, owner, user.id, &name, &ct, &data, "mail").map_err(file_error)?;
     let (d, role) = open(app, user, id)?;

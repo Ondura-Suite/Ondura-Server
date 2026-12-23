@@ -1090,6 +1090,146 @@ async fn send_later_waits_can_be_cancelled_and_goes_out_when_due() {
     assert!(got);
 }
 
+/// A message on its way when the server stopped, or the database went away,
+/// isn't lost: it is filed in Drafts with its files, and the sender is told.
+#[tokio::test]
+async fn an_interrupted_message_goes_back_to_drafts() {
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let drafts = app.store.folder_by_role(user.id, "drafts").unwrap().unwrap().id;
+    let subjects = |folder: i64| app.store.items(folder, 0, 50).unwrap().into_iter().map(|i| i.subject).collect::<Vec<_>>();
+    let waiting = || app.store.db().query_row("SELECT COUNT(*) FROM scheduled_mail", crate::db::params![], |r| r.get::<_, i64>(0)).unwrap();
+    let mail = |subject: &str| {
+        body(serde_json::json!({ "to": "anna@example.com", "subject": subject, "text": "Hallo", "sendAt": crate::store::now() + 3600, "attachments": [{ "name": "plan.txt", "contentType": "text/plain", "data": "R2VoZWltcGxhbg==" }] }))
+    };
+    let schedule = |subject: &'static str| {
+        let (app, user, mail) = (app.clone(), user.clone(), mail(subject));
+        async move { mail_api::send(&app, &user, &mail).await.unwrap()["scheduled"].as_i64().unwrap() }
+    };
+    let due = || app.store.db().execute("UPDATE scheduled_mail SET send_at = 0 WHERE started = 0", crate::db::params![]).unwrap();
+    let notices = || app.store.db().query_row("SELECT COUNT(*) FROM activity WHERE kind = 'send_failed' AND user_id = ?1", [user.id], |r| r.get::<_, i64>(0)).unwrap();
+
+    // It is claimed, and then nothing more happens.
+    let id = schedule("Unterwegs").await;
+    assert!(app.store.claim_scheduled_mail(user.id, id, true).unwrap().is_some());
+    assert!(app.store.claim_scheduled_mail(user.id, id, true).unwrap().is_none());
+    assert!(mail_api::cancel_scheduled(&app, &user, &body(serde_json::json!({ "id": id }))).is_err());
+    mail_api::send_due(&app).await;
+    assert_eq!((waiting(), subjects(drafts).len()), (1, 0));
+    // Half an hour later it is filed, not sent.
+    app.store.db().execute("UPDATE scheduled_mail SET started = started - 3600", crate::db::params![]).unwrap();
+    mail_api::send_due(&app).await;
+    assert_eq!((waiting(), subjects(drafts), notices()), (0, vec!["Unterwegs".to_string()], 1));
+    let draft = app.store.items(drafts, 0, 1).unwrap().remove(0);
+    assert!(String::from_utf8_lossy(&app.store.mime(draft.id).unwrap().unwrap()).contains("R2VoZWltcGxhbg"), "its file is gone");
+    assert!(subjects(app.store.folder_by_role(anna.id, "inbox").unwrap().unwrap().id).is_empty());
+
+    // Taking one back breaks off: it stays, and is filed later on.
+    let id = schedule("Zurueck").await;
+    let away = app.store.take_away("folders");
+    assert!(mail_api::cancel_scheduled(&app, &user, &body(serde_json::json!({ "id": id }))).is_err());
+    drop(away);
+    assert_eq!(waiting(), 1);
+    app.store.db().execute("UPDATE scheduled_mail SET started = started + 3600", crate::db::params![]).unwrap();
+    mail_api::send_due(&app).await;
+    assert_eq!((waiting(), subjects(drafts).len(), notices()), (0, 2, 1));
+
+    // Whose it is can't be looked up: it waits for the next run.
+    schedule("Wartet").await;
+    due();
+    for table in ["users", "domains"] {
+        let away = app.store.take_away(table);
+        mail_api::send_due(&app).await;
+        drop(away);
+        if table == "users" {
+            assert_eq!((waiting(), subjects(drafts).len()), (1, 2));
+        }
+    }
+    assert_eq!(waiting(), 0, "neither sent nor filed");
+}
+
+/// A chat message that waits is posted once, whatever happens on the way.
+#[tokio::test]
+async fn a_waiting_chat_message_is_posted_once() {
+    use super::chat_api as chat;
+    let (app, user) = App::test();
+    app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let c = chat::open(&app, &user, &body(serde_json::json!({ "emails": ["anna@example.com"] }))).await.unwrap()["id"].as_i64().unwrap();
+    chat::schedule(&app, &user, &body(serde_json::json!({ "chat": c, "body": "bald", "at": crate::store::now() + 3600 }))).unwrap();
+    app.store.db().execute("UPDATE chat_scheduled SET at = 1", crate::db::params![]).unwrap();
+    let state = || (app.store.scheduled_chat(user.id, 0).unwrap().len(), chat::get(&app, &user, &format!("id={c}")).unwrap()["messages"].as_array().unwrap().len());
+    for table in ["chat_messages", "users"] {
+        let away = app.store.take_away(table);
+        chat::send_scheduled(&app);
+        drop(away);
+        assert_eq!(state(), (1, 0), "{table}");
+    }
+    let due = app.store.due_scheduled(crate::store::now()).unwrap().remove(0);
+    chat::send_scheduled(&app);
+    chat::send_scheduled(&app);
+    assert_eq!(state(), (0, 1));
+    // Another run that had read the queue before.
+    let again = crate::chat::SendOpts { waiting: Some(due.id), ..Default::default() };
+    assert!(app.store.post_chat(c, user.id, "bald", again).is_err());
+    assert_eq!(state(), (0, 1));
+}
+
+/// The database can't answer: nobody is signed out because of it, and nobody
+/// gets in.
+#[tokio::test]
+async fn nobody_is_signed_out_while_the_database_is_away() {
+    use axum::http::{HeaderMap, Request, StatusCode};
+    use tower::ServiceExt;
+    let (app, user) = App::test();
+    let token = app.store.create_session(user.id, 3600).unwrap();
+    let ask = |path: &'static str| {
+        let req = Request::get(path).header("Cookie", format!("{}={token}", super::COOKIE)).body(axum::body::Body::empty()).unwrap();
+        let app = app.clone();
+        async move { crate::http::router(app).oneshot(req).await.unwrap().status() }
+    };
+    assert_eq!(ask("/mail/api/me").await, StatusCode::OK);
+    for table in ["sessions", "users"] {
+        let away = app.store.take_away(table);
+        for path in ["/mail/api/me", "/mail/api/cloud/drives", "/mail/api/chats"] {
+            assert!(ask(path).await.is_server_error(), "{table} {path}");
+        }
+        drop(away);
+    }
+    assert_eq!(ask("/mail/api/me").await, StatusCode::OK);
+    // The sign-in: a passkey is asked for, and can't be looked up.
+    app.store.set_signin_rule(user.id, Some(&crate::signin::Rule { two_step: true, ..Default::default() })).unwrap();
+    app.store.db().execute("INSERT INTO passkeys (user_id, cred_id, rp_id, cose, sign_count, name, created, last_used) VALUES (?1, 'a', 'example.com', '', 0, 'Key', 0, 0)", [user.id]).unwrap();
+    let ip = "192.0.2.8".parse().unwrap();
+    let (entered, headers) = (body(serde_json::json!({ "email": user.email, "password": "secret" })), HeaderMap::new());
+    let login = || super::login(&app, &entered, ip, &headers);
+    for table in ["passkeys", "totp", "signin_rules", "users"] {
+        let away = app.store.take_away(table);
+        let r = login().await;
+        drop(away);
+        assert_eq!(r.status(), StatusCode::SERVICE_UNAVAILABLE, "{table}");
+        assert!(r.headers().get("set-cookie").is_none());
+    }
+    assert_eq!(login().await.status(), StatusCode::FORBIDDEN);
+}
+
+/// Whether the document of a file is still there can't be told: that is no
+/// reason to start another one and to throw away what isn't in the file yet.
+#[test]
+fn an_open_file_keeps_its_document() {
+    let (app, user) = App::test();
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let item = drive_api::store_new_file(&app, &user, drive, None, "Liste.csv", "text/csv", b"Name;Wert\nA;1,5\n").unwrap();
+    let open = || office_api::open(&app, &office_api::Who::User(&user), &body(serde_json::json!({ "item": item })));
+    let doc = open().unwrap()["doc"].as_i64().unwrap();
+    let end = app.store.doc(doc).unwrap().unwrap().content.encode_utf16().count();
+    app.store.apply_op(doc, user.id, 0, &serde_json::json!([end, "C\t1\tA3\tB\t\n"])).unwrap();
+    let away = app.store.take_away("collab_docs");
+    assert!(open().is_err());
+    drop(away);
+    let again = open().unwrap();
+    assert_eq!((again["doc"].as_i64(), again["unsaved"].as_bool()), (Some(doc), Some(true)));
+}
+
 #[test]
 fn notes_keep_notebooks_and_turn_into_documents() {
     let (app, user) = App::test();
@@ -1118,7 +1258,14 @@ fn snoozed_mail_comes_back_unread() {
     assert!(mail_api::snoozed(&app, &user).unwrap()[id.to_string()].as_i64().is_some());
     // Snoozing again keeps the original folder.
     mail_api::snooze(&app, &user, &body(serde_json::json!({ "id": id, "until": crate::store::now() + 7200 }))).unwrap();
-    app.store.db().execute("UPDATE snoozed_mail SET until = 0", crate::db::params![]).unwrap();
+    app.store.db().execute("UPDATE snoozed_mail SET until = ?1", [crate::store::now() - 60]).unwrap();
+    // Nothing is given up while the database can't answer.
+    for table in ["items", "folders"] {
+        let away = app.store.take_away(table);
+        mail_api::wake_snoozed(&app);
+        drop(away);
+        assert_eq!(app.store.item(id).unwrap().unwrap().folder_id, snoozed.id, "{table}");
+    }
     mail_api::wake_snoozed(&app);
     let it = app.store.item(id).unwrap().unwrap();
     assert_eq!(it.folder_id, projects.id);
@@ -1290,7 +1437,7 @@ async fn an_opened_mailbox_lends_only_itself() {
     // A finished message can't be slipped into one that is sent later.
     let raw = b64(b"From: board@example.com\r\nTo: mia@example.com\r\nSubject: slipped\r\n\r\nx".to_vec());
     let r = mail_api::send_opened(&app, &boss, &mia, &to("", serde_json::json!({ "sendAt": crate::store::now() + 3600, "native": { "mime": raw } }))).await.unwrap();
-    let kept = app.store.take_scheduled_mail(boss.id, r["scheduled"].as_i64().unwrap()).unwrap().unwrap();
+    let kept = app.store.claim_scheduled_mail(boss.id, r["scheduled"].as_i64().unwrap(), false).unwrap().unwrap();
     assert!(!kept.contains("native") && kept.contains("mia@example.com"), "{kept}");
     // Saving a draft doesn't write over a message.
     let inbox = app.store.folder_by_role(mia.id, "inbox").unwrap().unwrap();

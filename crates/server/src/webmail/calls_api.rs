@@ -201,7 +201,7 @@ pub async fn start(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if app.store.chat_fed_contact(b.chat).map_err(internal)?.is_some() {
         return Err(bad("Calls with people from other organisations aren't available yet."));
     }
-    if super::chat_api::blocked_by_other(app, user, &c) {
+    if super::chat_api::blocked_by_other(app, user, &c).map_err(internal)? {
         return Err(bad("This person doesn't take calls from you."));
     }
     let members: Vec<i64> = app.store.chat_members(b.chat).map_err(internal)?.into_iter().map(|m| m.user_id).collect();
@@ -282,10 +282,10 @@ pub async fn invite(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     app.calls.set_ring_seconds(app.meet().ring_seconds);
     let mut people = Vec::new();
     for e in b.emails.iter().map(|e| e.trim()).filter(|e| !e.is_empty()).take(crate::calls::MAX_IN_CALL) {
-        let u = e.contains('@').then(|| app.store.user_for_login(e).ok().flatten()).flatten().filter(|u| u.kind == "user" && u.enabled);
-        match u {
+        let u = if e.contains('@') { app.store.user_for_login(e).map_err(internal)? } else { None };
+        match u.filter(|u| u.kind == "user" && u.enabled) {
             Some(u) => people.push(u.id),
-            None if crate::federation::is_external(app, e) => return Err(bad(format!("{e} is in another organisation; calls with people from other organisations aren't available yet."))),
+            None if crate::federation::is_external(app, e).map_err(internal)? => return Err(bad(format!("{e} is in another organisation; calls with people from other organisations aren't available yet."))),
             None => return Err(bad(format!("There is no account for {e}."))),
         }
     }

@@ -247,6 +247,33 @@ fn people_who_left_are_switched_off() {
     assert!(app.store.user_by_email("anna@example.com").unwrap().unwrap().enabled);
 }
 
+/// A database that can't answer switches nobody off either: the entries are
+/// there, only their accounts can't be found.
+#[test]
+fn a_database_that_is_away_switches_nobody_off() {
+    let people = vec![
+        ("uid=anna,dc=example,dc=com", vec![("mail", vec!["anna@example.com"]), ("cn", vec!["Anna"]), ("entryUUID", vec!["a"])]),
+        ("uid=ben,dc=example,dc=com", vec![("mail", vec!["ben@example.com"]), ("cn", vec!["Ben"]), ("entryUUID", vec!["b"])]),
+    ];
+    let (app, _) = App::test();
+    let mut s = settings(fake_server(people, vec![]));
+    s.group_filter.clear();
+    app.update_settings(&crate::app::SettingsOverrides { ldap: Some(s), ..Default::default() }).unwrap();
+    assert_eq!(super::run(&app).created, 2);
+    for table in ["domains", "users", "aliases"] {
+        let away = app.store.take_away(table);
+        let r = super::run(&app);
+        drop(away);
+        assert_eq!((r.disabled, r.created), (0, 0), "{table}: {r:?}");
+        assert!(r.error.is_some() || r.skipped == 2 || table == "aliases", "{table}: {r:?}");
+        for who in ["anna@example.com", "ben@example.com"] {
+            assert!(app.store.user_by_email(who).unwrap().unwrap().enabled, "{table}");
+        }
+    }
+    let r = super::run(&app);
+    assert_eq!((r.error, r.disabled, r.skipped), (None, 0, 0));
+}
+
 /// Against a real OpenLDAP (see the admin guide for the test data).
 #[test]
 fn real_directory() {

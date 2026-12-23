@@ -400,13 +400,10 @@ pub fn attachment(app: &Shared, user: &User, id: &str, idx: &str, use_keys: bool
     let (Ok(id), Ok(idx)) = (id.parse::<i64>(), idx.parse::<usize>()) else {
         return (StatusCode::NOT_FOUND, "Not found").into_response();
     };
-    let Ok(item) = own_item(app, user, id) else {
-        return (StatusCode::NOT_FOUND, "Not found").into_response();
-    };
-    let raw = app.store.mime(id).ok().flatten().unwrap_or_default();
-    let (raw, _) = readable(app, user, &item, raw, use_keys);
-    let Some((info, data)) = mime::attachment_data(&raw, idx) else {
-        return (StatusCode::NOT_FOUND, "Not found").into_response();
+    let (info, data) = match find_attachment(app, user, id, idx, use_keys) {
+        Ok(found) => found,
+        Err((StatusCode::NOT_FOUND, _)) => return (StatusCode::NOT_FOUND, "Not found").into_response(),
+        Err(e) => return e.into_response(),
     };
     let mut r = data.into_response();
     let h = r.headers_mut();
@@ -417,14 +414,19 @@ pub fn attachment(app: &Shared, user: &User, id: &str, idx: &str, use_keys: bool
     r
 }
 
+/// An attachment of one's own message, as its reader sees it.
+fn find_attachment(app: &Shared, user: &User, id: i64, idx: usize, use_keys: bool) -> Result<(mime::AttachmentInfo, Vec<u8>), (StatusCode, String)> {
+    let item = own_item(app, user, id)?;
+    let raw = app.store.mime(id).map_err(internal)?.ok_or_else(not_found)?;
+    let (raw, _) = readable(app, user, &item, raw, use_keys);
+    mime::attachment_data(&raw, idx).ok_or_else(not_found)
+}
+
 /// An attachment of one's own message: name, type and content (for filing
 /// it in the document archive).
-pub(crate) fn attachment_file(app: &Shared, user: &User, id: i64, idx: usize) -> Option<(String, String, Vec<u8>)> {
-    let item = own_item(app, user, id).ok()?;
-    let raw = app.store.mime(id).ok().flatten().unwrap_or_default();
-    let (raw, _) = readable(app, user, &item, raw, true);
-    let (info, data) = mime::attachment_data(&raw, idx)?;
-    Some((info.name, info.content_type, data))
+pub(crate) fn attachment_file(app: &Shared, user: &User, id: i64, idx: usize) -> Result<(String, String, Vec<u8>), (StatusCode, String)> {
+    let (info, data) = find_attachment(app, user, id, idx, true)?;
+    Ok((info.name, info.content_type, data))
 }
 
 fn parse_addresses(s: &str) -> Vec<Person> {
@@ -508,6 +510,15 @@ struct Compose {
     label: Option<i64>,
 }
 
+/// The files attached to a composed message.
+fn files_of(c: &Compose) -> Result<Vec<File>, (StatusCode, String)> {
+    let read = |a: &Attachment| {
+        let data = B64.decode(a.data.as_bytes()).map_err(|_| bad("invalid attachment encoding"))?;
+        Ok(File { name: a.name.clone(), content_type: a.content_type.clone(), data, content_id: None, inline: false })
+    };
+    c.attachments.iter().map(read).collect()
+}
+
 fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (StatusCode, String)> {
     let to = parse_addresses(&c.to);
     let cc = parse_addresses(&c.cc);
@@ -531,10 +542,7 @@ fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (S
     };
     let mut files = Vec::new();
     let html = c.html.as_ref().map(|h| inline_pictures(app, h, &mut files));
-    for a in &c.attachments {
-        let data = B64.decode(a.data.as_bytes()).map_err(|_| bad("invalid attachment encoding"))?;
-        files.push(File { name: a.name.clone(), content_type: a.content_type.clone(), data, content_id: None, inline: false });
-    }
+    files.extend(files_of(c)?);
     // Bcc goes in a header; it is included in the envelope recipients and then
     // stripped before the message is transmitted, so it stays hidden.
     let mut headers = Vec::new();
@@ -900,7 +908,7 @@ pub fn draft(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             headers,
             in_reply_to: d.compose.in_reply_to.clone(),
             multipart_report: None,
-            files: Vec::new(),
+            files: files_of(&d.compose)?,
         }
     };
     let raw = out.build(app.hostname());
@@ -1141,18 +1149,18 @@ pub fn cancel_scheduled(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         id: i64,
     }
     let b: B = parse(body)?;
-    let stored = app.store.take_scheduled_mail(user.id, b.id).map_err(internal)?.ok_or_else(not_found)?;
-    if let Some(n) = NativeScheduled::of(&stored) {
-        let id = n.back_to_drafts(app, user).map_err(internal)?;
-        return Ok(json!({ "ok": true, "draft": id }));
-    }
-    let draft = draft(app, user, &Bytes::from(stored))?;
-    Ok(json!({ "ok": true, "draft": draft["id"] }))
+    let stored = app.store.claim_scheduled_mail(user.id, b.id, false).map_err(internal)?.ok_or_else(not_found)?;
+    let draft = to_drafts(app, user, &stored)?;
+    app.store.drop_scheduled_mail(b.id).unwrap_or_else(|e| tracing::warn!("scheduled mail: {e:#}"));
+    Ok(json!({ "ok": true, "draft": draft }))
 }
 
-/// Send every scheduled message that is due. Run once a minute. A message
+/// Send every scheduled message that is due. Run every 30 seconds. A message
 /// that can't be sent goes back to the sender's Drafts with a notice.
 pub async fn send_due(app: &Shared) {
+    if let Err(e) = file_stranded(app) {
+        tracing::warn!("scheduled mail: {e:#}");
+    }
     let due = match app.store.due_scheduled_mail(crate::store::now()) {
         Ok(d) => d,
         Err(e) => {
@@ -1167,20 +1175,72 @@ pub async fn send_due(app: &Shared) {
 
 /// Send one scheduled message, unless it was cancelled or already sent.
 async fn send_scheduled(app: &Shared, id: i64, user_id: i64) {
-    let Ok(Some(body)) = app.store.take_scheduled_mail(user_id, id) else { return };
-    let Ok(Some(user)) = app.store.user(user_id) else { return };
-    let file = || crate::services::held("filing a scheduled message", || to_drafts(app, &user, &body)).unwrap_or_default();
+    if let Err(e) = try_scheduled(app, id, user_id).await {
+        tracing::warn!("scheduled mail: {e:#}");
+    }
+}
+
+/// An error leaves the message where it is: before it was claimed for the
+/// next run, afterwards for [`file_stranded`].
+async fn try_scheduled(app: &Shared, id: i64, user_id: i64) -> anyhow::Result<()> {
+    let Some(user) = app.store.user(user_id)? else { return Ok(()) };
+    let Some(body) = app.store.claim_scheduled_mail(user_id, id, true)? else { return Ok(()) };
     // Nothing goes out for an account that was disabled in the meantime.
     if !user.enabled {
-        file();
-        return;
+        return file(app, &user, id, &body);
     }
     let (a, u, b) = (app.clone(), user.clone(), body.clone());
     let sent = crate::services::apart("sending a scheduled message", async move { send_kept(&a, &u, &b).await }).await;
-    if let Err(msg) = sent.unwrap_or_else(|| Err("internal error".into())) {
-        tracing::warn!(user = %user.email, "scheduled mail not sent: {msg}");
-        let _ = app.store.add_activity(user.id, (0, "Ondura"), "send_failed", &file(), &msg, "/mail");
+    let Err(msg) = sent.unwrap_or_else(|| Err("internal error".into())) else { return app.store.drop_scheduled_mail(id) };
+    tracing::warn!(user = %user.email, "scheduled mail not sent: {msg}");
+    not_sent(app, &user, id, &body, &msg)?;
+    file(app, &user, id, &body)
+}
+
+/// Tell the sender that a message didn't go out; it only has to get into
+/// Drafts now.
+fn not_sent(app: &Shared, user: &User, id: i64, body: &str, why: &str) -> anyhow::Result<()> {
+    app.store.add_activity(user.id, (0, "Ondura"), "send_failed", &kept_subject(body), why, "/mail")?;
+    app.store.mark_scheduled_mail(id, false)
+}
+
+/// Put a scheduled message into Drafts instead of sending it.
+fn file(app: &Shared, user: &User, id: i64, body: &str) -> anyhow::Result<()> {
+    match crate::services::held("filing a scheduled message", || to_drafts(app, user, body)) {
+        Some(Ok(_)) => app.store.drop_scheduled_mail(id),
+        Some(Err((_, why))) => anyhow::bail!("a message stays out of the drafts: {why}"),
+        None => anyhow::bail!("a message stays out of the drafts"),
     }
+}
+
+/// How long a claimed message may take before its way counts as broken off.
+const STRANDED: i64 = 30 * 60;
+
+/// Messages that were on their way when the server stopped or the database
+/// didn't answer any more. They may have gone out, so they aren't sent again:
+/// they are filed in Drafts, and the sender is told.
+fn file_stranded(app: &Shared) -> anyhow::Result<()> {
+    let now = crate::store::now();
+    for (id, user_id, sending) in app.store.stranded_scheduled_mail(now - STRANDED)? {
+        // Its next try, should this one break off as well.
+        app.store.mark_scheduled_mail(id, sending)?;
+        let Some(user) = app.store.user(user_id)? else { continue };
+        let Some((body, send_at)) = app.store.scheduled_mail_body(id)? else { continue };
+        let filed = (|| {
+            if sending {
+                not_sent(app, &user, id, &body, "Sending was interrupted. Look into Sent Items before you send it again.")?;
+            }
+            file(app, &user, id, &body)
+        })();
+        if let Err(e) = filed {
+            tracing::warn!(user = %user.email, "scheduled mail: {e:#}");
+            // Refused for a week (a virus in it, for example).
+            if send_at < now - 7 * 86_400 && !app.store.is_away() {
+                app.store.drop_scheduled_mail(id)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Send a message from its kept request.
@@ -1198,13 +1258,19 @@ async fn send_kept(app: &Shared, user: &User, body: &str) -> Result<(), String> 
     result.await.map(|_| ()).map_err(|(_, msg)| msg)
 }
 
-/// A scheduled message filed in Drafts again; returns its subject.
-fn to_drafts(app: &Shared, user: &User, body: &str) -> String {
+/// A scheduled message filed in Drafts again, with its files; returns its id.
+fn to_drafts(app: &Shared, user: &User, body: &str) -> Result<i64, (StatusCode, String)> {
     if let Some(n) = NativeScheduled::of(body) {
-        let _ = n.back_to_drafts(app, user);
+        return n.back_to_drafts(app, user).map_err(internal);
+    }
+    let r = draft(app, user, &Bytes::from(body.to_string()))?;
+    r["id"].as_i64().ok_or_else(not_found)
+}
+
+fn kept_subject(body: &str) -> String {
+    if let Some(n) = NativeScheduled::of(body) {
         return n.subject();
     }
-    let _ = draft(app, user, &Bytes::from(body.to_string()));
     serde_json::from_str::<Value>(body).ok().and_then(|v| v["subject"].as_str().map(str::to_string)).unwrap_or_default()
 }
 
@@ -1252,28 +1318,58 @@ impl crate::store::Store {
     /// An account's scheduled messages: `(id, send_at, subject, recipients)`.
     pub fn scheduled_mail(&self, user_id: i64) -> anyhow::Result<Vec<(i64, i64, String, String)>> {
         let db = self.db_read();
-        let st = db.prepare("SELECT id, send_at, subject, recipients FROM scheduled_mail WHERE user_id = ?1 ORDER BY send_at, id")?;
+        let st = db.prepare("SELECT id, send_at, subject, recipients FROM scheduled_mail WHERE started = 0 AND user_id = ?1 ORDER BY send_at, id")?;
         st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
     }
 
     /// Scheduled messages due at `now`: `(id, user_id)`.
     pub fn due_scheduled_mail(&self, now: i64) -> anyhow::Result<Vec<(i64, i64)>> {
         let db = self.db_read();
-        let st = db.prepare("SELECT id, user_id FROM scheduled_mail WHERE send_at <= ?1 ORDER BY send_at, id LIMIT 200")?;
+        let st = db.prepare("SELECT id, user_id FROM scheduled_mail WHERE started = 0 AND send_at <= ?1 ORDER BY send_at, id LIMIT 200")?;
         st.query_map([now], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
-    /// Remove a scheduled message and return its stored request, so that only
-    /// one caller (the sender or a cancel) ever gets it.
-    pub fn take_scheduled_mail(&self, user_id: i64, id: i64) -> anyhow::Result<Option<String>> {
+    /// Take a waiting message, to send it (`sending`) or to put it back into
+    /// Drafts, and return its stored request, so that only one caller ever
+    /// gets it. It isn't on the lists any more, but it is there until
+    /// [`Self::drop_scheduled_mail`]: should the work break off, nothing is lost.
+    pub fn claim_scheduled_mail(&self, user_id: i64, id: i64, sending: bool) -> anyhow::Result<Option<String>> {
         use crate::db::OptionalExtension;
-        let db = self.db();
-        let body: Option<String> = db.query_row("SELECT body FROM scheduled_mail WHERE id = ?1 AND user_id = ?2", crate::db::params![id, user_id], |r| r.get(0)).optional()?;
-        if body.is_some() && db.execute("DELETE FROM scheduled_mail WHERE id = ?1 AND user_id = ?2", crate::db::params![id, user_id])? == 0 {
-            return Ok(None);
-        }
-        Ok(body)
+        let sql = "UPDATE scheduled_mail SET started = ?3 WHERE id = ?1 AND user_id = ?2 AND started = 0 RETURNING body";
+        self.db().query_row(sql, crate::db::params![id, user_id, started(sending)], |r| r.get(0)).optional()
     }
+
+    /// Say again since when a message is being sent or put back.
+    fn mark_scheduled_mail(&self, id: i64, sending: bool) -> anyhow::Result<()> {
+        self.db().execute("UPDATE scheduled_mail SET started = ?2 WHERE id = ?1", crate::db::params![id, started(sending)])?;
+        Ok(())
+    }
+
+    /// A message that is where it belongs leaves the queue.
+    pub fn drop_scheduled_mail(&self, id: i64) -> anyhow::Result<()> {
+        self.db().execute("DELETE FROM scheduled_mail WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    /// Messages taken before `before` and still there: `(id, user_id, sending)`.
+    fn stranded_scheduled_mail(&self, before: i64) -> anyhow::Result<Vec<(i64, i64, bool)>> {
+        let db = self.db_read();
+        let st = db.prepare("SELECT id, user_id, started FROM scheduled_mail WHERE started <> 0 AND started < ?1 AND started > ?2 ORDER BY started LIMIT 200")?;
+        st.query_map([before, -before], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? > 0)))
+    }
+
+    /// A message's stored request, and when it was to be sent.
+    fn scheduled_mail_body(&self, id: i64) -> anyhow::Result<Option<(String, i64)>> {
+        use crate::db::OptionalExtension;
+        self.db_read().query_row("SELECT body, send_at FROM scheduled_mail WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?))).optional()
+    }
+}
+
+/// What `scheduled_mail.started` says: 0 for a message that waits, the time
+/// since when one is being sent, and that with a minus for one on its way
+/// back to Drafts.
+fn started(sending: bool) -> i64 {
+    if sending { crate::store::now() } else { -crate::store::now() }
 }
 
 // ------------------------------------------------------------------ snooze
@@ -1321,7 +1417,7 @@ pub fn unsnooze(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: B = parse(body)?;
     let item = own_item(app, user, b.id)?;
     let back = app.store.snoozed_origin(item.id).map_err(internal)?.ok_or_else(not_found)?;
-    return_snoozed(app, user.id, item.id, back);
+    return_snoozed(app, user.id, item.id, back).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -1331,26 +1427,38 @@ pub fn snoozed(app: &Shared, user: &User) -> ApiResult {
     Ok(Value::Object(map))
 }
 
-fn return_snoozed(app: &Shared, user_id: i64, item_id: i64, folder_id: i64) {
-    let target = match app.store.folder(folder_id) {
-        Ok(Some(f)) if f.user_id == user_id => f.id,
-        _ => match app.store.folder_by_role(user_id, "inbox") {
-            Ok(Some(f)) => f.id,
-            _ => return,
-        },
-    };
-    let _ = app.store.unsnooze_mail(item_id);
-    if app.store.item(item_id).ok().flatten().is_some_and(|i| i.user_id == user_id) {
-        let _ = app.store.move_item(item_id, target, WRITER);
-        let _ = app.store.update_flags(item_id, 0, crate::model::flags::READ, None, WRITER);
+/// Put a snoozed message back where it came from. It counts as snoozed until
+/// that is done, so that it doesn't stay behind when something goes wrong.
+fn return_snoozed(app: &Shared, user_id: i64, item_id: i64, folder_id: i64) -> anyhow::Result<()> {
+    if app.store.item(item_id)?.is_some_and(|i| i.user_id == user_id) {
+        let target = match app.store.folder(folder_id)?.filter(|f| f.user_id == user_id) {
+            Some(f) => f.id,
+            None => app.store.ensure_folder(user_id, "inbox")?.id,
+        };
+        app.store.move_item(item_id, target, WRITER)?;
+        app.store.update_flags(item_id, 0, crate::model::flags::READ, None, WRITER)?;
     }
+    app.store.unsnooze_mail(item_id)
 }
 
 /// Bring back every snoozed message whose time has come. Run with the
 /// scheduled-mail job.
 pub fn wake_snoozed(app: &Shared) {
-    for (item, user, folder) in app.store.due_snoozed_mail(crate::store::now()).unwrap_or_default() {
-        crate::services::held("returning a snoozed message", || return_snoozed(app, user, item, folder));
+    let due = match app.store.due_snoozed_mail(crate::store::now()) {
+        Ok(due) => due,
+        Err(e) => return tracing::warn!("snoozed mail: {e:#}"),
+    };
+    for (item, user, folder, until) in due {
+        match crate::services::held("returning a snoozed message", || return_snoozed(app, user, item, folder)) {
+            Some(Ok(())) => continue,
+            // It wasn't refused: again at the next run, for a week.
+            Some(Err(e)) if crate::db::failed(&e) && until > crate::store::now() - 7 * 86_400 => tracing::warn!("a snoozed message waits: {e:#}"),
+            // One that can't be moved stays where it is, instead of being
+            // tried every half a minute.
+            _ => {
+                let _ = app.store.unsnooze_mail(item);
+            }
+        }
     }
 }
 
@@ -1428,11 +1536,11 @@ impl crate::store::Store {
         st.query_map([user_id], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
-    /// Snoozed messages due at `now`: `(item, user, folder to return to)`.
-    pub fn due_snoozed_mail(&self, now: i64) -> anyhow::Result<Vec<(i64, i64, i64)>> {
+    /// Snoozed messages due at `now`: `(item, user, folder to return to, since when)`.
+    pub fn due_snoozed_mail(&self, now: i64) -> anyhow::Result<Vec<(i64, i64, i64, i64)>> {
         let db = self.db_read();
-        let st = db.prepare("SELECT item_id, user_id, folder_id FROM snoozed_mail WHERE until <= ?1 LIMIT 500")?;
-        st.query_map([now], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        let st = db.prepare("SELECT item_id, user_id, folder_id, until FROM snoozed_mail WHERE until <= ?1 ORDER BY until DESC, item_id LIMIT 500")?;
+        st.query_map([now], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
     }
 
     pub fn mail_templates(&self, user_id: i64) -> anyhow::Result<Vec<(i64, String, String, String)>> {

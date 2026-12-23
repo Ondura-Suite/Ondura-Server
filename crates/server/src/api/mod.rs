@@ -99,6 +99,14 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
 }
 
 async fn route(app: Shared, user: User, method: Method, rest: &str, query: &str, headers: &HeaderMap, body: Bytes) -> Response {
+    let by_app_password = if rest.starts_with("/security/") || rest.starts_with("/passkeys/") {
+        match own_app_password(&app, &user, headers) {
+            Ok(p) => p.is_some(),
+            Err(e) => return crate::http::not_checked(&e),
+        }
+    } else {
+        false
+    };
     match (&method, rest) {
         // Who would manage this client's updates, for the question the
         // client asks once (see `clients`).
@@ -115,12 +123,12 @@ async fn route(app: Shared, user: User, method: Method, rest: &str, query: &str,
         // hold of one could otherwise leave a second behind and stay in the
         // account after the first is revoked. That takes the account
         // password (or the web app, which has it and the second step).
-        (&Method::POST, "/security/app-password") if own_app_password(&app, &user, headers).is_some() => webmail::json_response(confirmed_app_password(&app, &user, &body)),
+        (&Method::POST, "/security/app-password") if by_app_password => webmail::json_response(confirmed_app_password(&app, &user, &body)),
         // The second step isn't switched off, or replaced by a passkey of
         // somebody else, with a password that is made to do without it:
         // together with the account password that would open the account.
-        (&Method::POST, "/security/2fa/disable") if own_app_password(&app, &user, headers).is_some() => webmail::json_response(confirmed_two_step_disable(&app, &user, &body)),
-        (&Method::POST, "/passkeys/begin" | "/passkeys/finish" | "/passkeys/delete") if own_app_password(&app, &user, headers).is_some() => {
+        (&Method::POST, "/security/2fa/disable") if by_app_password => webmail::json_response(confirmed_two_step_disable(&app, &user, &body)),
+        (&Method::POST, "/passkeys/begin" | "/passkeys/finish" | "/passkeys/delete") if by_app_password => {
             webmail::json_response(Err((StatusCode::FORBIDDEN, "Passkeys are added and removed in the web app.".into())))
         }
         // Avatars: set/remove the caller's own, fetch anyone's by id or email.
@@ -165,14 +173,15 @@ async fn route(app: Shared, user: User, method: Method, rest: &str, query: &str,
 
 /// The app password of the account the request signed in with, if it was
 /// one (and not the account password).
-fn own_app_password(app: &Shared, user: &User, headers: &HeaderMap) -> Option<String> {
-    let presented = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(crate::auth::parse_basic).map(|(_, p)| crate::auth::normalize_app_password(&p))?;
-    (presented.len() >= 16 && app.store.app_password_user(&presented).ok().flatten() == Some(user.id)).then_some(presented)
+fn own_app_password(app: &Shared, user: &User, headers: &HeaderMap) -> anyhow::Result<Option<String>> {
+    let presented = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(crate::auth::parse_basic).map(|(_, p)| crate::auth::normalize_app_password(&p));
+    let Some(presented) = presented.filter(|p| p.len() >= 16) else { return Ok(None) };
+    Ok((app.store.app_password_user(&presented)? == Some(user.id)).then_some(presented))
 }
 
 /// `POST /api/v1/app-password/revoke`: see the route.
 fn revoke_own_app_password(app: &Shared, user: &User, headers: &HeaderMap) -> Result<Value, (StatusCode, String)> {
-    let Some(presented) = own_app_password(app, user, headers) else {
+    let Some(presented) = own_app_password(app, user, headers).map_err(internal)? else {
         return Ok(json!({ "revoked": false }));
     };
     let id = crate::store::kept_id(&crate::store::kept_token(&presented), 12);
@@ -217,7 +226,7 @@ fn confirmed_two_step_disable(app: &Shared, user: &User, body: &Bytes) -> Result
 
 /// `POST /api/v1/app-password { name }`: see the route.
 fn client_app_password(app: &Shared, user: &User, headers: &HeaderMap, body: &Bytes) -> Result<Value, (StatusCode, String)> {
-    if own_app_password(app, user, headers).is_some() {
+    if own_app_password(app, user, headers).map_err(internal)?.is_some() {
         return Ok(json!({ "password": Value::Null }));
     }
     let name = serde_json::from_slice::<Value>(body).ok().and_then(|v| v["name"].as_str().map(str::to_string)).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Ondura".to_string());
@@ -235,12 +244,19 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, Extension
     }
     // WebSocket upgrades carry the Basic credentials in the request headers.
     let ip = crate::http::client_ip(&app, peer.0, &headers);
-    let by_session = crate::webmail::session(&app, &headers).map(|(u, token)| {
-        let standing = crate::auth::Standing::of_session(&u, token, Some(ip));
-        (u, standing)
-    });
-    let Some((user, standing)) = by_session.or_else(|| basic_user(&app, &headers, ip)) else {
-        return (StatusCode::UNAUTHORIZED, "Not signed in").into_response();
+    let signed_in = match crate::webmail::session(&app, &headers) {
+        Ok(Some((u, token))) => {
+            let standing = crate::auth::Standing::of_session(&u, token, Some(ip));
+            Ok(Some((u, standing)))
+        }
+        Ok(None) => basic_user(&app, &headers, ip),
+        Err(e) => Err(e),
+    };
+    let (user, standing) = match signed_in {
+        Ok(Some(found)) => found,
+        Ok(None) => return (StatusCode::UNAUTHORIZED, "Not signed in").into_response(),
+        // The client asks again after an answer that says "later" only.
+        Err(e) => return crate::http::not_checked(&e),
     };
     let Some(held) = Held::new(&app, line, ip, peer, Some(user.id)) else { return too_many() };
     // While the push socket is open the client counts as connected.
@@ -262,13 +278,18 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, Extension
 
 /// Resolve HTTP Basic credentials to a user (used on the WebSocket upgrade).
 /// Returns None when absent or invalid.
-fn basic_user(app: &Shared, headers: &HeaderMap, ip: std::net::IpAddr) -> Option<(crate::store::User, crate::auth::Standing)> {
-    let raw = headers.get(axum::http::header::AUTHORIZATION)?.to_str().ok()?;
-    let (login, password) = crate::auth::parse_basic(raw)?;
+fn basic_user(app: &Shared, headers: &HeaderMap, ip: std::net::IpAddr) -> anyhow::Result<Option<(crate::store::User, crate::auth::Standing)>> {
+    let Some((login, password)) = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(crate::auth::parse_basic) else { return Ok(None) };
     // The same check as the REST side: cached, rate limited, app passwords.
-    let user = crate::blocking(|| crate::auth::login_client(&app.store, &login, &password, Some(ip))).inspect_err(|e| crate::audit::app_sign_in_failed(app, "Ondura app", &login, e, ip)).ok().filter(|u| u.mailbox)?;
-    let standing = crate::auth::Standing::of_password(&app.store, &user, &password, Some(ip));
-    Some((user, standing))
+    let signed_in = crate::blocking(|| crate::auth::login_client(&app.store, &login, &password, Some(ip))).inspect_err(|e| crate::audit::app_sign_in_failed(app, "Ondura app", &login, e, ip));
+    match signed_in {
+        Ok(u) if u.mailbox => {
+            let standing = crate::auth::Standing::of_password(&app.store, &u, &password, Some(ip))?;
+            Ok(Some((u, standing)))
+        }
+        Err(crate::auth::LoginError::Internal(e)) => Err(e),
+        _ => Ok(None),
+    }
 }
 
 async fn push_loop(app: Shared, mut socket: Socket, user_id: i64, standing: crate::auth::Standing) {
@@ -299,9 +320,9 @@ async fn push_loop(app: Shared, mut socket: Socket, user_id: i64, standing: crat
                         Err(RecvError::Lagged(_)) => return Some(sync()),
                         Err(RecvError::Closed) => return None,
                     },
-                    _ = recheck.tick() => {
-                        standing.user(&app.store)?;
-                    }
+                    _ = recheck.tick() => if matches!(standing.user(&app.store), Ok(None)) {
+                        return None;
+                    },
                 }
             }
         };
@@ -394,13 +415,11 @@ pub(crate) fn delete_avatar(app: &Shared, user_id: i64) -> Response {
 /// GET /message/<id>/raw — the stored message source.
 fn raw_message(app: &Shared, user: &User, id: &str) -> Response {
     let Ok(id) = id.parse::<i64>() else { return StatusCode::NOT_FOUND.into_response() };
-    if own_item(app, user, id).is_err() {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    match app.store.mime(id) {
+    // Only what is really gone is told so: the client drops its copy.
+    match own_item(app, user, id).and_then(|_| app.store.mime(id).map_err(internal)) {
         Ok(Some(raw)) => ([(axum::http::header::CONTENT_TYPE, "message/rfc822")], raw).into_response(),
-        Ok(None) => StatusCode::NOT_FOUND.into_response(),
-        Err(e) => webmail::json_response(Err(internal(e))),
+        Ok(None) | Err((StatusCode::NOT_FOUND, _)) => StatusCode::NOT_FOUND.into_response(),
+        Err(e) => webmail::json_response(Err(e)),
     }
 }
 
@@ -693,6 +712,39 @@ mod tests {
         let (st, _, _) = call(&app, &h, Method::POST, off, "", json!({ "password": "secret", "code": recovery[0] })).await;
         assert_eq!(st, StatusCode::OK);
         assert!(!app.store.totp_enabled(user.id).unwrap());
+    }
+
+    /// The questions that guard the second step can't be answered: then it
+    /// stays as it is.
+    #[tokio::test]
+    async fn guards_hold_while_the_database_is_away() {
+        let (app, user) = App::test();
+        let secret = app.store.totp_begin(user.id).unwrap();
+        let key = crate::totp::base32_decode(&secret).unwrap();
+        let recovery = app.store.totp_enable(user.id, &format!("{:06}", crate::totp::code_at(&key, crate::store::now() / 30))).unwrap();
+        let pw = app.store.create_mail_app_password(user.id, "Ondura (PC)").unwrap();
+        let mut h = HeaderMap::new();
+        h.insert(CLIENT_HEADER, HeaderValue::from_static("Ondura/test"));
+        h.insert(AUTHORIZATION, HeaderValue::from_str(&basic(&user.email, &pw)).unwrap());
+        let (st, _, _) = call(&app, &h, Method::GET, "/api/v1/me", "", Value::Null).await;
+        assert_eq!(st, StatusCode::OK);
+        // The sign-in is known from before, so these reach the guards.
+        for table in ["app_passwords", "totp", "users"] {
+            let away = app.store.take_away(table);
+            for (path, body) in [
+                ("security/2fa/disable", json!({ "password": "secret" })),
+                ("security/app-password", json!({ "name": "Second" })),
+                ("passkeys/delete", json!({ "password": "secret", "id": 1 })),
+            ] {
+                let (st, v, _) = call(&app, &h, Method::POST, &format!("/api/v1/{path}"), "", body).await;
+                assert!(st.is_server_error() || (st == StatusCode::FORBIDDEN && table != "app_passwords"), "{table} {path}: {st} {v}");
+            }
+            drop(away);
+        }
+        assert!(app.store.totp_enabled(user.id).unwrap());
+        assert_eq!(app.store.app_passwords(user.id).unwrap().len(), 1);
+        let (st, _, _) = call(&app, &h, Method::POST, "/api/v1/security/2fa/disable", "", json!({ "password": "secret", "code": recovery[0] })).await;
+        assert_eq!(st, StatusCode::OK);
     }
 
     #[tokio::test]

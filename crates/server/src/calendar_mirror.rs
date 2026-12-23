@@ -120,7 +120,11 @@ pub async fn mirror_site_calendars(app: &Shared, user: &User) -> Result<()> {
     }
     for (site, role) in &sites {
         let want = crate::store::as_folder_name(&site.name);
-        let folder = match mapped.get(&site.id).and_then(|f| store.folder(*f).ok().flatten()).filter(|f| !f.deleted && f.user_id == user.id && f.class == FolderClass::Calendar) {
+        let existing = match mapped.get(&site.id) {
+            Some(f) => store.folder(*f)?.filter(|f| !f.deleted && f.user_id == user.id && f.class == FolderClass::Calendar),
+            None => None,
+        };
+        let folder = match existing {
             Some(f) => {
                 if !f.name.starts_with(&want) {
                     let _ = store.update_folder(f.id, Some(&want), None);

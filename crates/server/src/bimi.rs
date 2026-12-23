@@ -568,8 +568,13 @@ async fn fetch_logo(app: &crate::app::App, domain: &str) -> Option<String> {
 /// The server's own domains answer with the organization's logo.
 pub async fn sender_logo(app: &crate::app::App, domain: &str) -> Option<std::sync::Arc<String>> {
     let domain = clean_domain(domain)?;
-    if app.store.is_local_domain(&domain) {
-        return Some(std::sync::Arc::new(logo(&app.store).unwrap_or_else(|| DEFAULT.to_string())));
+    match app.store.is_local_domain(&domain) {
+        Ok(false) => {}
+        Ok(true) => return Some(std::sync::Arc::new(logo(&app.store).unwrap_or_else(|| DEFAULT.to_string()))),
+        Err(e) => {
+            tracing::warn!("sender logo: {e:#}");
+            return None;
+        }
     }
     if let Some((at, v)) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&domain) {
         let ttl = if v.is_some() { FOUND_TTL } else { MISSING_TTL };

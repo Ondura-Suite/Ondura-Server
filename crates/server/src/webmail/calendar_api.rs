@@ -273,10 +273,15 @@ pub async fn freebusy(app: &Shared, user: &User, query: &str) -> ApiResult {
     let mut out = Vec::new();
     let list: Vec<&str> = emails.split(',').map(str::trim).filter(|e| !e.is_empty()).take(50).collect();
     // People of partner organisations on other Ondura servers (see `federation`).
-    let external: Vec<String> = list.iter().filter(|e| crate::federation::is_external(app, e)).map(|e| e.to_string()).collect();
+    let mut external: Vec<String> = Vec::new();
+    for e in &list {
+        if crate::federation::is_external(app, e).map_err(internal)? {
+            external.push(e.to_string());
+        }
+    }
     let remote = if external.is_empty() { Default::default() } else { crate::federation::remote_free_busy(app, user, &external, from, to).await };
     for email in list {
-        let owner = app.store.user_of_address(email).ok().flatten();
+        let owner = app.store.user_of_address(email).map_err(internal)?;
         let Some(owner) = owner.filter(|u| u.enabled && u.mailbox) else {
             match remote.get(&email.to_ascii_lowercase()).filter(|p| p["known"].as_bool() == Some(true)) {
                 Some(p) => out.push(json!({ "email": email, "known": true, "external": true, "name": p["name"], "busy": p["busy"] })),
