@@ -301,8 +301,7 @@ impl Store {
 
     /// Create a shared library owned by `user_id`; returns its id.
     pub fn create_library(&self, user_id: i64, name: &str) -> Result<i64> {
-        let name = name.trim();
-        let name = if name.is_empty() { "New library" } else { name };
+        let name = Some(library_name(name)).filter(|n| !n.is_empty()).unwrap_or_else(|| "New library".into());
         let ts = now();
         let db = self.db();
         let id: i64 = db.query_row(
@@ -316,7 +315,7 @@ impl Store {
 
     /// Rename a drive (library). Personal drives keep their name.
     pub fn rename_drive(&self, drive_id: i64, name: &str) -> Result<()> {
-        let name = name.trim();
+        let name = library_name(name);
         if name.is_empty() {
             bail!("name is empty");
         }
@@ -1063,15 +1062,43 @@ impl Store {
 }
 
 /// Reject names that would let an item escape its folder or break listings.
+/// What no name holds: control characters, and the ones that turn the
+/// letters after them around, so that `Rechnung[U+202E]fdp.exe` is shown as
+/// `Rechnungexe.pdf`.
+fn odd(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{202D}' | '\u{202E}')
+}
+
 fn sanitize_name(name: &str) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
         bail!("name is empty");
     }
-    if name.len() > 255 || name.contains('/') || name.contains('\\') || name.contains('\0') || name == "." || name == ".." {
+    if name.len() > 255 || name.contains(['/', '\\']) || name.contains(odd) || name == "." || name == ".." {
         bail!("invalid name");
     }
     Ok(name.to_string())
+}
+
+/// The name of a library; empty when nothing is left of it.
+fn library_name(name: &str) -> String {
+    name.chars().filter(|c| !odd(*c)).take(200).collect::<String>().trim().to_string()
+}
+
+/// A name for a file that brings its own, such as an attachment: what isn't
+/// allowed is left out, and there is room for " (2)" behind it.
+pub fn clean_name(name: &str) -> String {
+    let name: String = name.chars().filter(|c| !odd(*c)).map(|c| if matches!(c, '/' | '\\') { '_' } else { c }).collect();
+    let name = name.trim();
+    let (stem, ending) = match name.rfind('.') {
+        Some(dot) if dot > 0 && name.len() - dot <= 20 => name.split_at(dot),
+        _ => (name, ""),
+    };
+    let end = (0..=stem.len().min(240 - ending.len())).rev().find(|i| stem.is_char_boundary(*i)).unwrap_or(0);
+    match format!("{}{ending}", stem[..end].trim_end()) {
+        n if n.trim_matches('.').is_empty() => "file".into(),
+        n => n,
+    }
 }
 
 #[cfg(test)]
@@ -1093,6 +1120,31 @@ mod tests {
         assert!(s.is_trashed(file).unwrap());
         s.restore_item(folder).unwrap();
         assert!(!s.is_trashed(file).unwrap());
+    }
+
+    #[test]
+    fn names_that_mislead() {
+        let (app, user) = App::test();
+        let s = &app.store;
+        let d = s.ensure_personal_drive(user.id).unwrap();
+        for bad in ["Rechnung\u{202E}fdp.exe", "a\nb.txt", "a\u{85}b", "a/b", "a\\b", "..", " "] {
+            assert!(s.create_drive_file(d, None, bad, 1, "x", user.id).is_err(), "{bad:?}");
+        }
+        // Arabic and Hebrew names bring marks of their own.
+        for good in ["\u{200F}חשבון\u{200F}.pdf", "\u{2068}Max\u{2069}.vcf", ".profile", "Übersicht (2).xlsx"] {
+            assert!(s.create_drive_file(d, None, good, 1, "x", user.id).is_ok(), "{good:?}");
+            assert_eq!(super::clean_name(good), good);
+        }
+        assert_eq!(super::clean_name(" Angebot 12/2026\r\n\u{202E}.pdf"), "Angebot 12_2026.pdf");
+        assert_eq!((super::clean_name(".."), super::clean_name("\u{1}")), ("file".into(), "file".into()));
+        let long = super::clean_name(&format!("{}.docx", "ä".repeat(300)));
+        assert!(long.len() <= 240 && long.ends_with("ä.docx") && s.create_drive_file(d, None, &long, 1, "x", user.id).is_ok(), "{long}");
+        let lib = s.create_library(user.id, &format!("Einkauf / Lager\n{}", "x".repeat(1_000))).unwrap();
+        let name = |id| s.list_drives(user.id).unwrap().into_iter().find(|x| x.id == id).unwrap().name;
+        assert!(name(lib).starts_with("Einkauf / Lagerx") && name(lib).len() == 200);
+        assert!(s.rename_drive(lib, "\u{202E}\n").is_err());
+        s.rename_drive(lib, "Einkauf\u{202E}").unwrap();
+        assert_eq!(name(lib), "Einkauf");
     }
 
     #[test]

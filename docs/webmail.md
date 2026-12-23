@@ -855,7 +855,8 @@ the conversation, other files as a download card. Files are kept under
 in the conversation can open them. `@` and a first name, the part of an
 address before the `@` or a whole address mentions someone in a group: the
 mention is highlighted, put in their notification bell and marks the push
-notification with `@`. Hovering a message shows reactions (👍 ❤️ 😂 😮 😢 🙏;
+notification with `@`. Hovering a message shows reactions (👍 ❤️ 😂 😮 😢 🙏,
+others from the list, up to 20 per person;
 counts under the message, names on hover, clicking again takes one back),
 *Reply* (the answer quotes the start of the message; clicking the quote jumps
 to it) and, for one's own, edit and delete. While someone writes, the others

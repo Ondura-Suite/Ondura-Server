@@ -733,13 +733,12 @@ pub(crate) fn store_new_file(app: &Shared, user: &User, drive_id: i64, parent: O
     if over_quota(app, user, drive_id, 0, data.len() as i64) {
         return Err((StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.".into()));
     }
-    let name = name.trim();
-    let name = if name.is_empty() { "file" } else { name };
+    let name = crate::cloud::clean_name(name);
     let (stem, ext) = match name.rsplit_once('.') {
         Some((s, e)) if !s.is_empty() && e.len() <= 8 => (s.to_string(), format!(".{e}")),
-        _ => (name.to_string(), String::new()),
+        _ => (name.clone(), String::new()),
     };
-    let mut candidate = name.to_string();
+    let mut candidate = name;
     let mut n = 2;
     while app.store.child_by_name(drive_id, parent, &candidate).map_err(internal)?.is_some() {
         candidate = format!("{stem} ({n}){ext}");

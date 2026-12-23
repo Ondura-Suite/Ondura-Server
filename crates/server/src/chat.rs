@@ -112,12 +112,16 @@ pub const REACTIONS: [&str; 6] = ["👍", "❤️", "😂", "😮", "😢", "�
 /// Whether a text is one emoji (possibly with skin tone, joiners or flags)
 /// and nothing else.
 pub fn is_emoji(e: &str) -> bool {
-    !e.is_empty()
-        && e.len() <= 32
-        && e.chars().count() <= 10
-        && e.chars().any(|c| (c as u32) >= 0x2100)
-        && e.chars().all(|c| !c.is_whitespace() && !c.is_control() && !c.is_ascii_alphanumeric() && !"<>&\"'`".contains(c))
+    let picture = |c| matches!(c, '©' | '®' | '\u{203C}' | '\u{2049}' | '\u{2100}'..='\u{2BFF}' | '\u{3030}' | '\u{303D}' | '\u{3297}' | '\u{3299}' | '\u{1F000}'..='\u{1FAFF}');
+    // Joiner, variation, and the letters that make the flag of a region.
+    let joins = |c| matches!(c, '\u{200D}' | '\u{FE0E}' | '\u{FE0F}' | '\u{E0020}'..='\u{E007F}');
+    // 1️⃣, #️⃣
+    let key = e.strip_suffix('\u{20E3}').map(|k| k.trim_end_matches('\u{FE0F}')).is_some_and(|k| k.len() == 1 && k.contains(|c: char| c.is_ascii_digit() || c == '#' || c == '*'));
+    key || (e.len() <= 32 && e.chars().count() <= 10 && e.starts_with(picture) && e.chars().all(|c| picture(c) || joins(c)))
 }
+
+/// Different reactions of one person to one message.
+const MAX_REACTIONS: i64 = 20;
 
 /// How long a deleted message can be brought back by its author.
 pub const UNDO_DELETE_SECS: i64 = 3600;
@@ -1010,6 +1014,10 @@ impl Store {
         let db = self.db();
         let gone = db.execute("DELETE FROM chat_reactions WHERE message_id = ?1 AND user_id = ?2 AND emoji = ?3", params![message_id, user_id, emoji])?;
         if gone == 0 {
+            let own: i64 = db.query_row("SELECT COUNT(*) FROM chat_reactions WHERE message_id = ?1 AND user_id = ?2", params![message_id, user_id], |r| r.get(0))?;
+            if own >= MAX_REACTIONS {
+                bail!("You have already added {MAX_REACTIONS} reactions to this message.");
+            }
             db.execute("INSERT INTO chat_reactions (message_id, chat_id, user_id, emoji, created) VALUES (?1, ?2, ?3, ?4, ?5)", params![message_id, m.chat_id, user_id, emoji, now()])?;
         }
         drop(db);
@@ -1367,7 +1375,12 @@ mod tests {
         let r = s.post_chat_reply(d, anna.id, "Ja, gleich", Some(q.id)).unwrap();
         assert_eq!(r.reply, Some(ChatQuote { id: q.id, author: "Niklas Linz".into(), text: "Hast du die Folien fertig?".into(), deleted: false, file: false }));
         // Reactions: a fixed set, given and taken back.
-        assert!(s.toggle_chat_reaction(q.id, anna.id, "ok").is_err());
+        for text in ["ok", "", "你好", "👍\u{202E}", "👍 ", "\u{200D}", "1", "👍<", "12\u{20E3}"] {
+            assert!(s.toggle_chat_reaction(q.id, anna.id, text).is_err(), "{text:?}");
+        }
+        for emoji in ["👩🏽‍💻", "🇩🇪", "🏴\u{E0067}\u{E0062}\u{E0073}\u{E0063}\u{E0074}\u{E007F}", "1️⃣", "#️⃣", "™️", "©️", "‼️", "✅"] {
+            assert!(super::is_emoji(emoji), "{emoji}");
+        }
         assert!(s.toggle_chat_reaction(q.id, anna.id, "👍").unwrap());
         assert!(s.toggle_chat_reaction(q.id, u.id, "👍").unwrap());
         assert!(s.toggle_chat_reaction(q.id, u.id, "❤️").unwrap());
@@ -1382,6 +1395,10 @@ mod tests {
         let list = s.chat_messages(d, 0, 0, 50).unwrap();
         assert!(list[0].reactions.is_empty() && list[1].reply.as_ref().is_some_and(|x| x.deleted && x.text.is_empty()));
         assert!(s.toggle_chat_reaction(q.id, u.id, "👍").is_err());
+        // One message doesn't take any number of them.
+        let many: Vec<String> = ('\u{1F600}'..='\u{1F614}').map(String::from).collect();
+        assert!(many[..20].iter().all(|e| s.toggle_chat_reaction(r.id, anna.id, e).unwrap()) && s.toggle_chat_reaction(r.id, anna.id, &many[20]).is_err());
+        assert!(s.toggle_chat_reaction(r.id, u.id, &many[20]).unwrap());
         // Reading tells whether there was anything new.
         assert!(!s.mark_chat_read(d, anna.id).unwrap());
         s.post_chat_message(d, u.id, "Danke").unwrap();

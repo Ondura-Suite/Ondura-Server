@@ -35,6 +35,11 @@ Administrators can also switch Files and Sites on and off in the Admin Center
   computer, and folders dragged in from the computer keep their structure
   (empty folders included when dragged in). Folders that already exist under
   the same name are used, not doubled.
+- **Names** of files and folders have at most 255 bytes and hold no `/`, `\`,
+  line break or other control character, and none that turns the letters after
+  it around (U+202D, U+202E): `Rechnung[U+202E]fdp.exe` would be shown as a
+  PDF. An upload with such a name is refused; a file that brings its own, such
+  as a saved attachment, gets one without them.
 - A library folder can have **its own permissions**. From then on it and
   everything below it use the folder's access list instead of the library's
   members; the list starts as a copy of the members and can include accounts

@@ -1495,11 +1495,12 @@ fn copy_tree(app: &Shared, user: &User, src: &Target, it: &Item, drive: i64, par
                     continue;
                 }
                 let Some((_, perms)) = entry_state(app, user, &here, &child) else { continue };
+                let name = crate::cloud::clean_name(&child.name);
                 if child.kind == "folder" {
-                    let id = app.store.create_drive_folder(drive, Some(to), &child.name, user.id)?;
+                    let id = app.store.create_drive_folder(drive, Some(to), &name, user.id)?;
                     todo.push((child.id, id, perms.contains('C')));
                 } else {
-                    copy_tree(app, user, src, &child, drive, Some(to), &child.name)?;
+                    copy_tree(app, user, src, &child, drive, Some(to), &name)?;
                 }
             }
         }
