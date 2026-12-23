@@ -120,7 +120,7 @@ fn refused(e: anyhow::Error, why: impl Fn(&str) -> Value) -> Response {
 }
 
 fn read(body: &Bytes) -> std::result::Result<Value, Response> {
-    serde_json::from_slice(body).map_err(|_| bad("JSON parse error."))
+    crate::http::json(body).map_err(|_| bad("JSON parse error."))
 }
 
 fn unauthorized(msg: &str) -> Response {
@@ -296,7 +296,7 @@ fn token(app: &Shared, headers: &HeaderMap, body: &Bytes, ip: IpAddr) -> Res {
             #[serde(default)]
             password: String,
         }
-        let b: B = serde_json::from_slice(body).map_err(|_| bad("JSON parse error."))?;
+        let b: B = crate::http::json(body).map_err(|_| bad("JSON parse error."))?;
         (b.username, b.password)
     } else if crate::form::is_form(headers) {
         let form = Form::read(headers, body);

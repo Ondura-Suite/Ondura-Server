@@ -65,7 +65,7 @@ pub(super) fn handle(app: &Shared, user: &User, method: &Method, path: &str, que
     let rest = path.split_once("/apps/files_sharing/api/v1/shares").map(|(_, r)| r.trim_matches('/')).unwrap_or("");
     let form = if headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|c| c.starts_with("application/json")) {
         // A JSON body: turn its fields into form pairs.
-        serde_json::from_slice::<serde_json::Map<String, Value>>(body)
+        crate::http::json::<serde_json::Map<String, Value>>(body)
             .map(|m| {
                 m.iter()
                     .map(|(k, v)| format!("{k}={}", super::pct_encode_path(&match v {

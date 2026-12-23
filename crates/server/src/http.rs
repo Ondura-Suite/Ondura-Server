@@ -304,6 +304,8 @@ struct Handled {
     line: Option<Arc<Hold>>,
     /// What it keeps in memory.
     room: Arc<Hold>,
+    /// How much of that is for reading it as JSON.
+    json: AtomicUsize,
 }
 
 tokio::task_local! {
@@ -383,6 +385,89 @@ impl Drop for Taken {
     fn drop(&mut self) {
         let _ = HANDLED.try_with(|h| h.room.shrink(self.0));
     }
+}
+
+/// There is no memory for something right now.
+#[derive(Debug)]
+pub struct NoRoom;
+
+impl std::fmt::Display for NoRoom {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Too many large requests at once. Please try again shortly.")
+    }
+}
+
+impl std::error::Error for NoRoom {}
+
+/// Room for a list that is `size` bytes of text in the database: read, taken
+/// apart, put together for the answer and written, it takes several times that.
+pub fn room_for_list(size: i64) -> anyhow::Result<Taken> {
+    Taken::of(size.saturating_mul(8)).ok_or_else(|| NoRoom.into())
+}
+
+/// What a request in JSON may take in memory once it has been read.
+const MOST_JSON: usize = 64 << 20;
+
+/// Read a request in JSON. Small values take many times their text: 100 MB of
+/// `{"":0},{"":0},…` would be 10 GB, and some requests are read before anybody
+/// has signed in. So what it is going to take is worked out first, and counted
+/// while the request is handled.
+pub fn json<'a, T: serde::Deserialize<'a>>(body: &'a [u8]) -> std::result::Result<T, (StatusCode, String)> {
+    // A short text can't have many values.
+    if body.len() >= 64 * 1024 {
+        let size = json_size(body);
+        if size > MOST_JSON {
+            return Err((StatusCode::PAYLOAD_TOO_LARGE, "invalid request: too many parts".into()));
+        }
+        // Its strings are copied. Several steps may read the same request, one
+        // after the other: it is counted once.
+        let size = size + body.len();
+        let fits = |h: &Handled| {
+            let counted = h.json.load(Ordering::Relaxed);
+            let fits = size <= counted || h.room.grow(size - counted);
+            if fits {
+                h.json.store(size.max(counted), Ordering::Relaxed);
+            }
+            fits
+        };
+        if !HANDLED.try_with(fits).unwrap_or(true) {
+            return Err((StatusCode::SERVICE_UNAVAILABLE, NoRoom.to_string()));
+        }
+    }
+    serde_json::from_slice(body).map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid request: {e}")))
+}
+
+/// About what the values of a text in JSON take besides its strings. More
+/// than `MOST_JSON` isn't counted to the end.
+fn json_size(text: &[u8]) -> usize {
+    let ends = |b: u8| (b == b'"') | (b == b'\\');
+    let (mut size, mut at) = (0, 0);
+    while at < text.len() && size <= MOST_JSON {
+        size += match text[at] {
+            b'{' => 700,
+            b'[' => 130,
+            b':' => 64,
+            b',' => 40,
+            b'"' => {
+                at += 1;
+                while at < text.len() && text[at] != b'"' {
+                    // Attached files are strings of many megabytes.
+                    let plain = text[at..].as_chunks::<64>().0.iter().take_while(|c| !c.iter().fold(false, |found, b| found | ends(*b))).count();
+                    at += 64 * plain;
+                    while at < text.len() && !ends(text[at]) {
+                        at += 1;
+                    }
+                    if text.get(at) == Some(&b'\\') {
+                        at += 2;
+                    }
+                }
+                32
+            }
+            _ => 0,
+        };
+        at += 1;
+    }
+    size
 }
 
 /// How long a client may take for the next piece of an upload.
@@ -519,7 +604,8 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
     if let Some(account) = line.as_ref().and_then(|l| l.account()) {
         room.belongs_to(account);
     }
-    let res = HANDLED.scope(Handled { line: line.clone(), room: room.clone() }, answer(app, req, ip, line, &room)).await;
+    let work = app.rooms.web_turns.run(Some(&room), answer(app.clone(), req, ip, line.clone(), &room));
+    let res = HANDLED.scope(Handled { line, room: room.clone(), json: AtomicUsize::new(0) }, work).await;
     on_its_way(res, room).await
 }
 
@@ -878,6 +964,52 @@ mod tests {
         assert_eq!(pool.used(), 0);
         let broken = Body::from_stream(futures::stream::iter([Ok(vec![1u8; 10]), Err(std::io::Error::other("gone"))]));
         assert_eq!(code(receive(Request::new(broken), 1000, &room()).await), 400);
+    }
+
+    /// A few MB can stand for gigabytes of tiny values.
+    #[test]
+    fn a_request_in_json_has_its_limits() {
+        let read = |body: &str| json::<serde_json::Value>(body.as_bytes());
+        for one in ["{\"\":0}", "[]", "0", "\"\""] {
+            let of = |n: usize| format!("[{}]", vec![one; n].join(","));
+            assert_eq!(read(&of(20_000)).unwrap().as_array().unwrap().len(), 20_000, "{one}");
+            assert_eq!(read(&of(2_000_000)).unwrap_err().0, StatusCode::PAYLOAD_TOO_LARGE, "{one}");
+        }
+        assert_eq!(read("{").unwrap_err().0, StatusCode::BAD_REQUEST);
+        // What stands in a string is no value, however long the string is.
+        for odd in ["x", "\\\"", "\\\\", "{[,:", "\\u00fc"] {
+            for shift in 0..66 {
+                let text = format!("{{\"data\":\"{}{}\",\"n\":1}}", "x".repeat(shift), odd.repeat(40_000));
+                assert_eq!(json_size(text.as_bytes()), 700 + 2 * 64 + 40 + 3 * 32, "{odd} {shift}");
+                assert_eq!(read(&text).unwrap()["n"], 1);
+            }
+        }
+        assert_eq!(json_size(b"{\"a\\"), 700 + 32);
+    }
+
+    #[tokio::test]
+    async fn a_request_in_json_is_counted_once() {
+        let pool = Pool::memory();
+        pool.fit(16 << 20);
+        let begin = || pool.begin("203.0.113.5".parse().unwrap(), true, None);
+        let body = format!("[{}]", vec!["0"; 100_000].join(","));
+        let handled = Handled { line: None, room: begin(), json: AtomicUsize::new(0) };
+        HANDLED
+            .scope(handled, async {
+                let read = || json::<Vec<u8>>(body.as_bytes()).map(|v| v.len()).map_err(|e| e.0);
+                assert_eq!(read(), Ok(100_000));
+                let used = pool.used();
+                assert!(used > 4_000_000);
+                assert_eq!((read(), pool.used()), (Ok(100_000), used));
+            })
+            .await;
+        assert_eq!(pool.used(), 0);
+        // Somebody else at the same address has taken what there is.
+        let other = begin();
+        while other.grow(1 << 20) {}
+        let handled = Handled { line: None, room: begin(), json: AtomicUsize::new(0) };
+        let got = HANDLED.scope(handled, async { json::<Vec<u8>>(body.as_bytes()).map(|v| v.len()).map_err(|e| e.0) }).await;
+        assert_eq!(got, Err(StatusCode::SERVICE_UNAVAILABLE));
     }
 
     #[tokio::test]

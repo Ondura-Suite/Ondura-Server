@@ -351,6 +351,30 @@ fn sweep_keeps_latest_from_sender() {
     assert_eq!(mail_api::messages(&app, &user, &format!("folder={}", trash.id)).unwrap()["messages"].as_array().unwrap().len(), 2);
 }
 
+/// Without a recycle bin nothing is deleted for good: there is a new one.
+#[test]
+fn tidying_up_makes_the_missing_trash() {
+    use crate::store::{NewMail, now};
+    let (app, user) = App::test();
+    let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
+    let add = |n: i64| {
+        let raw = format!("From: Spammer <Spam@ads.example>\r\nSubject: Deal {n}\r\n\r\nbuy");
+        app.store.insert_mail(NewMail { user_id: user.id, folder_id: inbox.id, mime: raw.as_bytes(), flags: 0, received: now() + n, writer: "smtp" }).unwrap()
+    };
+    let no_trash = || app.store.db().execute("DELETE FROM folders WHERE user_id = ?1 AND role = 'deleteditems'", [user.id]).unwrap();
+    let in_trash = || app.store.folder_by_role(user.id, "deleteditems").unwrap().map(|f| app.store.items(f.id, 0, 10).unwrap().len());
+    let ids: Vec<i64> = (0..3).map(add).collect();
+    no_trash();
+    mail_api::sweep(&app, &user, &body(serde_json::json!({ "from": "spam@ads.example", "folder": inbox.id, "action": "keepLatest" }))).unwrap();
+    assert_eq!(in_trash(), Some(2));
+    no_trash();
+    pim_api::bulk(&app, &user, &body(serde_json::json!({ "ids": [ids[2]], "action": "delete" }))).unwrap();
+    assert_eq!(in_trash(), Some(1));
+    // What is in the bin already goes for good.
+    pim_api::bulk(&app, &user, &body(serde_json::json!({ "ids": [ids[2]], "action": "delete" }))).unwrap();
+    assert_eq!(in_trash(), Some(0));
+}
+
 #[test]
 fn bulk_mark_read_and_move() {
     let (app, user) = App::test();
@@ -1762,6 +1786,38 @@ async fn mail_merge_personalises_each_message() {
     mail_api::merge(&app, &user, &req(serde_json::json!({ "test": true }))).unwrap();
     let s = mail_api::scheduled(&app, &user).unwrap();
     assert!(s["items"][0]["subject"].as_str().unwrap().starts_with("[Test] "));
+}
+
+#[tokio::test]
+async fn mail_merge_with_files_has_an_end() {
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    app.store.create_user("bob@example.com", "Bob", "pw", "user").unwrap();
+    let with = |size: usize| {
+        let data = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, vec![b'x'; size]);
+        body(serde_json::json!({ "to": "anna@example.com, bob@example.com", "subject": "Angebot", "text": "Hallo {{Vorname}}", "attachments": [{ "name": "a.txt", "type": "text/plain", "data": data }] }))
+    };
+    let waiting = || mail_api::scheduled(&app, &user).unwrap()["items"].as_array().unwrap().len();
+    // Too much for everybody together: nobody gets anything.
+    let refused = mail_api::merge(&app, &user, &with(400_000)).unwrap_err();
+    assert!(refused.0 == axum::http::StatusCode::BAD_REQUEST && refused.1.starts_with("The messages of this mail merge are too large together"), "{refused:?}");
+    assert_eq!(waiting(), 0);
+    // The file goes to everyone.
+    mail_api::merge(&app, &user, &with(5_000)).unwrap();
+    assert_eq!(waiting(), 2);
+    app.store.db().execute("UPDATE scheduled_mail SET send_at = 0", crate::db::params![]).unwrap();
+    mail_api::send_due(&app).await;
+    let inbox = app.store.folder_by_role(anna.id, "inbox").unwrap().unwrap();
+    for _ in 0..100 {
+        if !app.store.items(inbox.id, 0, 1).unwrap().is_empty() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let raw = app.store.mime(app.store.items(inbox.id, 0, 1).unwrap()[0].id).unwrap().unwrap();
+    assert_eq!(crate::mime::bodies(&raw).0.unwrap().trim(), "Hallo Anna");
+    let files = crate::mime::attachments(&raw);
+    assert_eq!(files.iter().map(|a| (a.name.as_str(), a.size)).collect::<Vec<_>>(), [("a.txt", 5_000)]);
 }
 
 /// A mistyped address shares nothing with whoever takes the mail nobody

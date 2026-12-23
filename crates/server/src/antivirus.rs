@@ -126,6 +126,7 @@ pub fn version(address: &str) -> Result<String> {
 
 /// Scans bytes: `None` when clean, the name of what was found otherwise.
 pub fn scan(address: &str, data: &[u8]) -> Result<Option<String>> {
+    crate::netlimit::give_back();
     let mut c = connect(address)?;
     c.write_all(b"zINSTREAM\0")?;
     for chunk in data.chunks(CHUNK) {

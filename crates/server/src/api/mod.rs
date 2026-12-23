@@ -196,7 +196,7 @@ fn revoke_own_app_password(app: &Shared, user: &User, headers: &HeaderMap) -> Re
 /// `POST /api/v1/security/app-password { name, password }` from a client
 /// signed in with an app password: see the route.
 fn confirmed_app_password(app: &Shared, user: &User, body: &Bytes) -> Result<Value, (StatusCode, String)> {
-    let password = serde_json::from_slice::<Value>(body).ok().and_then(|v| v["password"].as_str().map(str::to_string)).unwrap_or_default();
+    let password = webmail::parse::<Value>(body).ok().and_then(|v| v["password"].as_str().map(str::to_string)).unwrap_or_default();
     if password.is_empty() {
         return Err((StatusCode::FORBIDDEN, "A new app password takes your account password here. You can also create it in the web app.".into()));
     }
@@ -208,7 +208,7 @@ fn confirmed_app_password(app: &Shared, user: &User, body: &Bytes) -> Result<Val
 /// in with an app password: see the route.
 fn confirmed_two_step_disable(app: &Shared, user: &User, body: &Bytes) -> Result<Value, (StatusCode, String)> {
     use crate::totp::CodeCheck;
-    let given: Value = serde_json::from_slice(body).unwrap_or_default();
+    let given: Value = webmail::parse(body).unwrap_or_default();
     let text = |k: &str| given[k].as_str().map(str::trim).unwrap_or_default().to_string();
     let refused = |m: &str| Err((StatusCode::FORBIDDEN, m.to_string()));
     webmail::settings_api::check_password(app, user, &text("password"))?;
@@ -229,7 +229,7 @@ fn client_app_password(app: &Shared, user: &User, headers: &HeaderMap, body: &By
     if own_app_password(app, user, headers).map_err(internal)?.is_some() {
         return Ok(json!({ "password": Value::Null }));
     }
-    let name = serde_json::from_slice::<Value>(body).ok().and_then(|v| v["name"].as_str().map(str::to_string)).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Ondura".to_string());
+    let name = webmail::parse::<Value>(body).ok().and_then(|v| v["name"].as_str().map(str::to_string)).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| "Ondura".to_string());
     let name: String = name.trim().chars().take(80).collect();
     let pw = app.store.create_mail_app_password(user.id, &name).map_err(internal)?;
     app.store.audit(&user.email, "app-password.create", &name);
@@ -264,7 +264,7 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, Extension
     if let Some(h) = &hello {
         crate::clients::seen(&app.store, user.id, h, ip);
     }
-    held.open(ws, 1 << 16, move |socket| async move {
+    held.open(app.clone(), ws, 1 << 16, move |socket| async move {
         let device = hello.map(|h| h.device);
         if let Some(d) = &device {
             crate::clients::socket(user.id, d, true);

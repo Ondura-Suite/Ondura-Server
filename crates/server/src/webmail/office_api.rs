@@ -605,14 +605,15 @@ pub fn extract(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let sess = app.store.office_session(it.id).map_err(internal)?.ok_or_else(not_found)?;
     let doc = app.store.doc(sess.doc_id).map_err(internal)?.ok_or_else(not_found)?;
     let page_of = |l: &str, k: &str| serde_json::from_str::<Value>(&l[2..]).ok().and_then(|v| v.get(k).and_then(Value::as_i64));
+    let place: HashMap<i64, usize> = b.pages.iter().enumerate().rev().map(|(pos, p)| (*p, pos)).collect();
     let mut pages: Vec<(usize, &str)> = Vec::new();
     let mut other: Vec<&str> = Vec::new();
     for l in doc.content.lines() {
         if l.starts_with("P ") {
-            if let Some(pos) = page_of(l, "o").and_then(|o| b.pages.iter().position(|p| *p == o)) {
-                pages.push((pos, l));
+            if let Some(pos) = page_of(l, "o").and_then(|o| place.get(&o)) {
+                pages.push((*pos, l));
             }
-        } else if !(l.starts_with("A ") && page_of(l, "p").is_some_and(|p| !b.pages.contains(&p))) {
+        } else if !(l.starts_with("A ") && page_of(l, "p").is_some_and(|p| !place.contains_key(&p))) {
             other.push(l);
         }
     }

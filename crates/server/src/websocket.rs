@@ -54,10 +54,12 @@ impl Held {
 
     /// Answers the request and runs `f` with the open WebSocket. Messages
     /// from the client may have `most` bytes.
-    pub fn open<F: Future<Output = ()> + Send + 'static>(self, ws: WebSocketUpgrade, most: usize, f: impl FnOnce(Socket) -> F + Send + 'static) -> Response {
-        ws.max_message_size(most).max_frame_size(most).on_upgrade(move |ws| {
+    pub fn open<F: Future<Output = ()> + Send + 'static>(self, app: Shared, ws: WebSocketUpgrade, most: usize, f: impl FnOnce(Socket) -> F + Send + 'static) -> Response {
+        ws.max_message_size(most).max_frame_size(most).on_upgrade(async move |ws| {
             let ping = tokio::time::interval_at(tokio::time::Instant::now() + PING, PING);
-            f(Socket { ws, held: self, ping })
+            // One message after the other, so there is no limit for each: in
+            // a document others wait until a change has been taken in.
+            app.rooms.socket_turns.run(None, f(Socket { ws, held: self, ping })).await;
         })
     }
 }

@@ -25,7 +25,7 @@ pub fn start(ip: std::net::IpAddr) -> Response {
 }
 
 pub fn poll(app: &Shared, body: &Bytes) -> Response {
-    let token = serde_json::from_slice::<serde_json::Value>(body).ok().and_then(|v| v["poll"].as_str().map(str::to_string)).unwrap_or_default();
+    let token = crate::http::json::<serde_json::Value>(body).ok().and_then(|v| v["poll"].as_str().map(str::to_string)).unwrap_or_default();
     match login_flows::fetch(&app.store, &token) {
         Ok(Some((email, pw))) => axum::Json(json!({ "email": email, "appPassword": pw })).into_response(),
         _ => (StatusCode::NOT_FOUND, axum::Json(json!({ "error": "pending" }))).into_response(),

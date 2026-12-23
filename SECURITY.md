@@ -239,6 +239,15 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   everyone are kept once, however many people load them at the same time.
   Unfinished chunked uploads count against the account's storage and are
   removed after two days.
+- **Requests in JSON.** Small values take up to a hundred times their text
+  in memory, and some requests are read before anybody has signed in. What a
+  request is going to take is worked out before it is taken apart, refused
+  above 64 MB, and counted in the same pool as uploads.
+- **Everybody's turn.** An account, or an address without a sign-in, has only
+  a few of its requests worked on at the same time (one less than there are
+  connections for reading from the database), so somebody who sends hundreds
+  of heavy ones at once waits for them alone. Requests that wait for news or
+  for another program don't count.
 - **Long lists.** Calendars, address books, tasks and notes are read from
   the database a few megabytes at a time, also where a request needs all of
   them. A calendar app that asks what is there gets the list without the
@@ -262,7 +271,8 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   parts, since that happens before anybody has signed in.
 - **What strangers leave behind.** Booking a time, answering a form and
   registering for a webinar without signing in are limited per address and
-  hour. So are the lines that refused mail, failed sign-ins and greylisting
+  hour, and a form takes only so much text and so many files in all, however
+  many addresses they come from. So are the lines that refused mail, failed sign-ins and greylisting
   write into logs and tables, so nobody can fill the disk with them.
 - **Downloads.** Stored files and folder archives are read from disk while
   they are sent, one piece at a time: a download costs the same little

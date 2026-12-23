@@ -187,9 +187,9 @@ impl Store {
         }
         let mut changed = 0;
         if let Some(inbox) = self.folder_by_role(user_id, "inbox")? {
-            for item in self.items(inbox.id, 0, 10_000)? {
-                if senders.contains(&sender_of(&item)) && self.is_other(item.id)? != other {
-                    self.set_other(item.id, other)?;
+            for id in self.mail_from(inbox.id, &senders)? {
+                if self.is_other(id)? != other {
+                    self.set_other(id, other)?;
                     changed += 1;
                 }
             }

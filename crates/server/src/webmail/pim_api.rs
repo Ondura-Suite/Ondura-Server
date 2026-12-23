@@ -4,7 +4,7 @@ use axum::body::Bytes;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::{bad, internal, not_found, own_item, parse, ApiResult, WRITER};
+use super::{bad, internal, not_found, own_item, parse, role_folder, ApiResult, WRITER};
 use crate::app::Shared;
 use crate::model::{flags, FolderClass, ItemKind, Note, Task};
 use crate::store::User;
@@ -221,7 +221,7 @@ pub fn delete_task(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     struct D {
         id: i64,
     }
-    if let Ok(d) = serde_json::from_slice::<D>(body)
+    if let Ok(d) = parse::<D>(body)
         && let Ok(item) = own_item(app, user, d.id)
         && let Some(cid) = item.task().and_then(|t| t.assigned_copy)
         && app.store.item(cid).ok().flatten().is_some_and(|c| c.kind == ItemKind::Task)
@@ -423,14 +423,19 @@ pub fn bulk(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         #[serde(default)]
         categories: Vec<String>,
     }
-    let b: B = parse(body)?;
+    let mut b: B = parse(body)?;
+    if b.ids.len() > 10_000 {
+        return Err(bad("Too many messages at once."));
+    }
+    // No message keeps more than some of them.
+    b.categories.truncate(200);
     let target = match (b.action.as_str(), b.folder) {
         ("move", Some(f)) => Some(app.store.folder(f).map_err(internal)?.filter(|x| x.user_id == user.id).ok_or_else(not_found)?.id),
         ("move", None) => return Err(bad("folder required")),
         ("archive", _) => Some(app.store.folder_by_role(user.id, "archive").map_err(internal)?.ok_or_else(|| bad("no archive folder"))?.id),
         _ => None,
     };
-    let trash = app.store.folder_by_role(user.id, "deleteditems").map_err(internal)?;
+    let trash = role_folder(app, user, "deleteditems")?;
     let mut done = 0;
     for id in b.ids {
         let Ok(item) = own_item(app, user, id) else { continue };
@@ -450,10 +455,8 @@ pub fn bulk(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
                 }
                 app.store.update_flags(item.id, 0, 0, Some(&cats), WRITER)
             }
-            "delete" => match &trash {
-                Some(tr) if item.folder_id != tr.id => app.store.move_item(item.id, tr.id, WRITER),
-                _ => app.store.delete_item(item.id, WRITER),
-            },
+            "delete" if item.folder_id != trash.id => app.store.move_item(item.id, trash.id, WRITER),
+            "delete" => app.store.delete_item(item.id, WRITER),
             _ => return Err(bad("invalid action")),
         };
         if r.is_ok() {

@@ -317,14 +317,15 @@ impl Store {
         let db = self.db_read();
         let st = db.prepare("SELECT id, name, enabled, stop, conditions, actions FROM transport_rules ORDER BY pos, id")?;
         st.query_map(params![], |r| {
-            Ok(Rule {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                enabled: r.get::<_, i64>(2)? != 0,
-                stop: r.get::<_, i64>(3)? != 0,
-                conditions: serde_json::from_str(&r.get::<_, String>(4)?).unwrap_or_default(),
-                actions: serde_json::from_str(&r.get::<_, String>(5)?).unwrap_or_default(),
-            })
+            let (id, conditions, actions): (i64, String, String) = (r.get(0)?, r.get(4)?, r.get(5)?);
+            let read = serde_json::from_str(&conditions).and_then(|c| Ok((c, serde_json::from_str(&actions)?)));
+            // Without its conditions a rule would be for all mail.
+            if let Err(e) = &read {
+                tracing::error!(rule = id, "a mail flow rule can't be read and is left out: {e}");
+            }
+            let enabled = read.is_ok() && r.get::<_, i64>(2)? != 0;
+            let (conditions, actions) = read.unwrap_or_default();
+            Ok(Rule { id, name: r.get(1)?, enabled, stop: r.get::<_, i64>(3)? != 0, conditions, actions })
         })
     }
 
@@ -509,6 +510,24 @@ mod tests {
         let id = s.save_transport_rule(None, "Tag", true, false, &Conditions::default(), &a).unwrap();
         assert_eq!(s.transport_rules().unwrap()[0].actions.header_value, "aBcc: evil@x.de");
         s.delete_transport_rule(id).unwrap();
+    }
+
+    /// Without its conditions a rule would be for all mail.
+    #[test]
+    fn a_rule_that_cannot_be_read_is_left_out() {
+        let (app, _) = App::test();
+        let s = &app.store;
+        let me = "chef@example.com".to_string();
+        let shop = Conditions { senders: vec!["@shop.de".into()], ..Default::default() };
+        let id = s.save_transport_rule(None, "No shops", true, false, &shop, &Actions { reject: "No".into(), ..Default::default() }).unwrap();
+        s.save_transport_rule(None, "Tag", true, false, &Conditions::default(), &Actions { subject_prefix: "[Tag]".into(), ..Default::default() }).unwrap();
+        for column in ["conditions", "actions"] {
+            s.db().execute(&format!("UPDATE transport_rules SET {column} = '{{' WHERE id = ?1"), [id]).unwrap();
+            assert!(!s.transport_rules().unwrap()[0].enabled);
+            let o = s.apply_transport_rules(Direction::Incoming, "a@other.example", std::slice::from_ref(&me), b"Subject: Hi\r\n\r\nx").unwrap();
+            assert_eq!((o.reject, o.matched), (None, vec!["Tag".to_string()]));
+            s.db().execute("UPDATE transport_rules SET conditions = '{}' WHERE id = ?1", [id]).unwrap();
+        }
     }
 
     #[test]

@@ -19,9 +19,9 @@ use super::{chunks, search, trashbin, versions, DAV_FILES, DAV_TRASHBIN, DAV_UPL
 use crate::app::Shared;
 use crate::caldav::{requested, wants, Tag};
 use crate::cloud::{effective_type, file_time, Item, Role, Way};
-use crate::drive_view::{Below, NoRoom};
+use crate::drive_view::Below;
 use crate::filestore::New;
-use crate::http::Room;
+use crate::http::{NoRoom, Room};
 use crate::store::{now, Refused, User};
 use crate::webmail::drive_api::{self, ask_for_approval, ensure_nothing_closed, ensure_unlocked, file_path, if_same, Stored, Upload};
 use crate::xml::escape;

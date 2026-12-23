@@ -45,9 +45,8 @@ use serde_json::{json, Value};
 
 use crate::app::Shared;
 use crate::db::{params, OptionalExtension};
-use crate::drive_view::NoRoom;
 use crate::form::Form;
-use crate::http::Room;
+use crate::http::{NoRoom, Room};
 use crate::model::{FolderClass, ItemKind, Note};
 use crate::store::{now, sql_list, Item, Refused, Store, User};
 
@@ -306,7 +305,7 @@ fn write_params(query: &str, headers: &HeaderMap, body: &Bytes) -> Result<serde_
         }
         return Ok(m);
     }
-    match serde_json::from_slice::<Value>(body) {
+    match crate::http::json::<Value>(body) {
         Ok(Value::Object(o)) => {
             m.extend(o);
             Ok(m)

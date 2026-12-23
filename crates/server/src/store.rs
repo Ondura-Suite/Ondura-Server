@@ -741,6 +741,7 @@ CREATE TABLE IF NOT EXISTS form_responses (
     created INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS form_responses_form ON form_responses(form_id);
+CREATE INDEX IF NOT EXISTS form_responses_person ON form_responses(form_id, user_id);
 CREATE TABLE IF NOT EXISTS form_files (
     id INTEGER PRIMARY KEY,
     form_id INTEGER NOT NULL,
@@ -2466,9 +2467,9 @@ fn add_missing_columns(db: &mut Db) -> Result<()> {
     Ok(())
 }
 
-/// How many read connections a store opens: one per core, at most 8.
-fn reader_count() -> usize {
-    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(2, 8)
+/// How many read connections a store opens: one per core, 3 to 8.
+pub(crate) fn reader_count() -> usize {
+    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(3, 8)
 }
 
 impl Store {
@@ -4059,6 +4060,25 @@ impl Store {
         Ok(self.items_by_number(rows))
     }
 
+    /// The messages of a folder from one of `senders` (addresses in lower
+    /// case), newest first.
+    pub fn mail_from(&self, folder_id: i64, senders: &[String]) -> Result<Vec<i64>> {
+        let senders: std::collections::HashSet<&str> = senders.iter().map(String::as_str).collect();
+        let is_one = |sender: String| serde_json::from_str::<Person>(&sender).is_ok_and(|p| senders.contains(p.email.trim().to_ascii_lowercase().as_str()));
+        let mut found = Vec::new();
+        self.db_read().query_all(
+            "SELECT id, sender FROM items WHERE folder_id = ?1 AND kind = 'mail' AND sender IS NOT NULL ORDER BY received DESC, id DESC LIMIT 200000",
+            [folder_id],
+            |r| {
+                if is_one(r.get(1)?) {
+                    found.push(r.get(0)?);
+                }
+                Ok(())
+            },
+        )?;
+        Ok(found)
+    }
+
     /// Mail items with this `Message-ID` in every mailbox (for recall).
     pub fn mail_by_message_id(&self, message_id: &str) -> Result<Vec<Item>> {
         let db = self.db_read();
@@ -4450,11 +4470,43 @@ impl Store {
         Ok(msg)
     }
 
+    /// The whole queue with all contents.
+    #[cfg(test)]
     pub fn queue(&self) -> Result<Vec<QueuedMessage>> {
         let db = self.db_read();
         let st = db.prepare("SELECT id, sender, recipients, mime, attempts, next_attempt, created, last_error FROM queue ORDER BY created")?;
         let rows = st.query_map(params![], queue_from_row)?;
         Ok(rows)
+    }
+
+    /// Runs `each` with every message of the queue, oldest first, and its
+    /// size, until it returns `false`. Of the message only the beginning is
+    /// there, with the header.
+    pub fn each_queued(&self, mut each: impl FnMut(QueuedMessage, i64) -> bool) -> Result<()> {
+        let ids: Vec<i64> = self.db_read().query_all("SELECT id FROM queue ORDER BY created, id", params![], |r| r.get(0))?;
+        for some in ids.chunks(200) {
+            let sql = format!(
+                "SELECT id, sender, recipients, substr(mime, 1, 16384), attempts, next_attempt, created, last_error, octet_length(mime) FROM queue WHERE id IN ({}) ORDER BY created, id",
+                sql_list(some)
+            );
+            let rows = self.db_read().query_all(&sql, params![], |r| Ok((queue_from_row(r)?, r.get(8)?)))?;
+            if !rows.into_iter().all(|(m, size)| each(m, size)) {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// A message of the queue, without its text.
+    pub fn queued(&self, id: i64) -> Result<Option<QueuedMessage>> {
+        self.db_read()
+            .query_row("SELECT id, sender, recipients, substr(mime, 1, 0), attempts, next_attempt, created, last_error FROM queue WHERE id = ?1", [id], queue_from_row)
+            .optional()
+    }
+
+    /// How many messages wait, and how many of them were tried before.
+    pub fn queue_length(&self) -> Result<(i64, i64)> {
+        self.db_read().query_row("SELECT COUNT(*), COUNT(CASE WHEN attempts > 0 THEN 1 END) FROM queue", params![], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
     /// Keep only the recipients still to be tried and schedule the next attempt.

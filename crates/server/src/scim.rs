@@ -137,7 +137,7 @@ fn object(body: &Bytes) -> Result<Value, (StatusCode, String)> {
     if body.len() > MAX_BODY {
         return Err(err(StatusCode::PAYLOAD_TOO_LARGE, "The request is too large."));
     }
-    serde_json::from_slice::<Value>(body).ok().filter(Value::is_object).ok_or_else(|| bad("The request needs a JSON object."))
+    crate::http::json::<Value>(body).ok().filter(Value::is_object).ok_or_else(|| bad("The request needs a JSON object."))
 }
 
 static NOTHING: Value = Value::Null;

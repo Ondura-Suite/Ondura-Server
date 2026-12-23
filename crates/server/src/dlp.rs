@@ -277,6 +277,7 @@ fn pdf_text(data: &[u8]) -> Option<String> {
         let _ = std::io::Read::read_to_end(&mut std::io::Read::take(&mut stdout, MAX_TEXT as u64), &mut buf);
         buf
     });
+    crate::netlimit::give_back();
     let started = std::time::Instant::now();
     loop {
         match child.try_wait() {

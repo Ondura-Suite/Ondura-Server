@@ -90,7 +90,7 @@ impl Store {
 
     pub fn webinar(&self, room_id: i64) -> Result<Option<Spec>> {
         let raw: Option<String> = self.db_read().query_row("SELECT spec FROM webinars WHERE room_id = ?1", [room_id], |r| r.get(0)).optional()?;
-        Ok(raw.and_then(|r| serde_json::from_str(&r).ok()))
+        Ok(raw.map(|r| serde_json::from_str(&r)).transpose()?)
     }
 
     /// Rooms of this owner that are webinars, with their spec.
@@ -257,6 +257,10 @@ mod tests {
         // -11 heard that the presenter is there but not of -10's arrival.
         let (sig, _, _) = hub.poll(-11, 0, 5);
         assert!(!sig.iter().any(|x| x.kind == "joined" && x.from == -10));
+        // A webinar whose settings can't be read is no ordinary meeting, where
+        // everybody may speak.
+        s.db().execute("UPDATE webinars SET spec = '{' WHERE room_id = ?1", [room.id]).unwrap();
+        assert!(s.webinar(room.id).is_err());
         s.delete_webinar(room.id).unwrap();
         assert!(s.webinar(room.id).unwrap().is_none());
     }

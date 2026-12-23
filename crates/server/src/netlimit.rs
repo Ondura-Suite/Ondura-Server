@@ -1,14 +1,19 @@
 //! What there is only so much of: the connections of a listener, memory for
-//! what is being received, things anyone may do without signing in.
+//! what is being received, threads and the database, things anyone may do
+//! without signing in.
 
+use std::cell::Cell;
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+use std::pin::{Pin, pin};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
+use std::task::{Poll, ready};
 use std::time::{Duration, Instant};
 
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// The next connection of a listener. When the server has run out of files
 /// (or memory) every call fails at once until something is closed: then it
@@ -303,6 +308,15 @@ impl Hold {
         self.pool.state().shares.get(&self.id)?.account.map(|(a, _)| a)
     }
 
+    /// Who it is counted for.
+    fn who(&self) -> Who {
+        match self.pool.state().shares.get(&self.id) {
+            Some(Share { account: Some((a, _)), .. }) => Who::Account(*a),
+            Some(Share { address: Some(ip), .. }) => Who::Address(*ip),
+            _ => Who::Many,
+        }
+    }
+
     /// Isn't taken away while the guard lives: for what shouldn't be left
     /// half done. `None` when that has happened already.
     pub fn busy(self: &Arc<Self>) -> Option<Busy> {
@@ -343,6 +357,130 @@ pub struct Busy(Arc<Hold>);
 impl Drop for Busy {
     fn drop(&mut self) {
         self.0.pool.state().change(self.0.id, |h| h.busy = h.busy.saturating_sub(1));
+    }
+}
+
+/// Who is worked for at the same time. A request or a command takes a thread
+/// and mostly a connection to the database while it is worked on, and anyone
+/// can send hundreds at once: searches, long lists, previews. So everybody
+/// gets a few places and waits until one is free. What waits for something
+/// else, such as news, has none meanwhile.
+pub struct Turns {
+    all: Arc<Semaphore>,
+    each: usize,
+    places: Arc<Mutex<HashMap<Who, Arc<Semaphore>>>>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+enum Who {
+    Account(i64),
+    Address(IpAddr),
+    /// People who can't be told apart.
+    Many,
+}
+
+type Place = (Option<OwnedSemaphorePermit>, Option<OwnedSemaphorePermit>);
+
+thread_local! {
+    /// The place of what this thread is working on.
+    static PLACE: Cell<Option<Place>> = const { Cell::new(None) };
+}
+
+/// Gives the place of this work back early, before a long wait for another
+/// program.
+pub fn give_back() {
+    PLACE.take();
+}
+
+/// Gives it back in the end, whatever happens.
+struct GiveBack;
+
+impl Drop for GiveBack {
+    fn drop(&mut self) {
+        give_back();
+    }
+}
+
+/// The places of one, forgotten when nobody works for them any more.
+struct Own<'a> {
+    turns: &'a Turns,
+    who: Who,
+    places: Option<Arc<Semaphore>>,
+}
+
+impl Turns {
+    /// `all` places, `each` of them for one account or, before a sign-in,
+    /// for one address.
+    pub fn new(all: usize, each: usize) -> Turns {
+        Turns { all: Arc::new(Semaphore::new(all.max(1))), each: each.max(1), places: Default::default() }
+    }
+
+    /// Others with `all` places, in which everybody has the same ones as here.
+    pub fn beside(&self, all: usize) -> Turns {
+        Turns { all: Arc::new(Semaphore::new(all.max(1))), each: self.each, places: self.places.clone() }
+    }
+
+    fn own(&self, who: Who) -> Own<'_> {
+        let places = (who != Who::Many).then(|| {
+            let mut all = self.places.lock().unwrap_or_else(|e| e.into_inner());
+            all.entry(who).or_insert_with(|| Arc::new(Semaphore::new(self.each))).clone()
+        });
+        Own { turns: self, who, places }
+    }
+
+    /// Does `work` for whoever `hold` is counted for (`None`: only the places
+    /// of all count): whenever it goes on it has a place, and works beside
+    /// the threads that see to all connections.
+    pub async fn run<T>(&self, hold: Option<&Hold>, work: impl Future<Output = T>) -> T {
+        let mut work = pin!(work);
+        let whose = move || hold.map_or(Who::Many, Hold::who);
+        let mut own = self.own(whose());
+        let mut waits: Option<Pin<Box<dyn Future<Output = Place> + Send>>> = None;
+        std::future::poll_fn(move |cx| {
+            let place = match &mut waits {
+                Some(w) => ready!(w.as_mut().poll(cx)),
+                None => {
+                    // They may have signed in meanwhile.
+                    let who = whose();
+                    if who != own.who {
+                        own = self.own(who);
+                    }
+                    let (its, all) = (own.places.clone(), self.all.clone());
+                    let mut w = Box::pin(async move {
+                        let its = match its {
+                            Some(s) => s.acquire_owned().await.ok(),
+                            None => None,
+                        };
+                        (its, all.acquire_owned().await.ok())
+                    });
+                    match w.as_mut().poll(cx) {
+                        Poll::Ready(place) => place,
+                        Poll::Pending => {
+                            waits = Some(w);
+                            return Poll::Pending;
+                        }
+                    }
+                }
+            };
+            waits = None;
+            crate::blocking(|| {
+                PLACE.set(Some(place));
+                let _back = GiveBack;
+                work.as_mut().poll(cx)
+            })
+        })
+        .await
+    }
+}
+
+impl Drop for Own<'_> {
+    fn drop(&mut self) {
+        let Some(places) = self.places.take() else { return };
+        let mut all = self.turns.places.lock().unwrap_or_else(|e| e.into_inner());
+        drop(places);
+        if all.get(&self.who).is_some_and(|p| Arc::strong_count(p) == 1) {
+            all.remove(&self.who);
+        }
     }
 }
 
@@ -507,6 +645,71 @@ pub mod tests {
     /// Whether the hold's connection was told to end.
     fn ended(h: &Hold) -> bool {
         h.end.ended.load(Ordering::Acquire)
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn everybody_gets_a_few_places() {
+        use std::sync::mpsc::channel;
+        let pool = Pool::connections(30, 30);
+        let turns = Arc::new(Turns::new(3, 2));
+        let (begun, begins) = channel();
+        let begins = || begins.recv_timeout(Duration::from_secs(10)).unwrap();
+        // Work that says when it has begun and ends when `end` is dropped.
+        let work = |account: i64, gives_back: bool| {
+            let (end, ends) = channel::<()>();
+            let (turns, begun, hold) = (turns.clone(), begun.clone(), pool.admit(ip("203.0.113.1")).unwrap());
+            assert!(hold.signed_in(account, 30));
+            tokio::spawn(async move {
+                let work = async move {
+                    if gives_back {
+                        give_back();
+                    }
+                    begun.send(account).unwrap();
+                    let _ = ends.recv();
+                };
+                turns.run(Some(&hold), work).await
+            });
+            end
+        };
+        // One account has two of the three places …
+        let (first, second) = (work(1, false), work(1, false));
+        assert_eq!((begins(), begins()), (1, 1));
+        let third = work(1, false);
+        let other = work(2, false);
+        assert_eq!(begins(), 2);
+        // … and waits for them behind the others.
+        let more = work(2, false);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert_eq!(turns.all.available_permits(), 0);
+        drop(first);
+        assert_eq!(begins(), 2);
+        drop(other);
+        assert_eq!(begins(), 1);
+        // A long wait for another program takes no place, nor does one for
+        // something that happens.
+        drop((third, more));
+        let long: Vec<_> = (0..5).map(|_| work(1, true)).collect();
+        assert_eq!((0..5).map(|_| begins()).sum::<i64>(), 5);
+        let waiting: Vec<_> = (0..5)
+            .map(|_| {
+                let (turns, hold) = (turns.clone(), pool.admit(ip("203.0.113.1")).unwrap());
+                tokio::spawn(async move { turns.run(Some(&hold), std::future::pending::<()>()).await })
+            })
+            .collect();
+        let last = work(1, false);
+        assert_eq!(begins(), 1);
+        assert_eq!(turns.places.lock().unwrap().len(), 2);
+        drop((second, long, last));
+        for w in waiting {
+            w.abort();
+            assert!(w.await.is_err());
+        }
+        // Nothing is kept of those who are gone.
+        let by = Instant::now() + Duration::from_secs(10);
+        while !turns.places.lock().unwrap().is_empty() || turns.all.available_permits() < 3 {
+            assert!(Instant::now() < by);
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
     }
 
     #[test]

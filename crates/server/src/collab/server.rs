@@ -270,7 +270,7 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, Extension
     let held = Held::new(&entry.app, line, ip, peer, account).and_then(|h| h.count(&entry.app, &OPEN, ip, peer, account, MOST_OPEN));
     let Some(held) = held else { return websocket::too_many() };
     let Some(here) = Here::enter(seat.doc_id, &seat.name, &seat.color) else { return websocket::too_many() };
-    held.open(ws, MOST_IN, move |socket| handle_socket(entry, seat, here, socket))
+    held.open(entry.app.clone(), ws, MOST_IN, move |socket| handle_socket(entry, seat, here, socket))
 }
 
 /// How often an open document asks again whether its reader may still be there.
@@ -514,7 +514,7 @@ struct Me {
 impl Me {
     /// A message from their editor.
     async fn said(&mut self, app: &Shared, here: &Here, text: &str) {
-        let Ok(v) = serde_json::from_str::<Value>(text) else { return };
+        let Ok(v) = crate::http::json::<Value>(text.as_bytes()) else { return };
         match v["type"].as_str() {
             Some("op") => {
                 let refused = if self.write { change(app, self, here, &v).await } else { Err(anyhow::anyhow!("read-only")) };
@@ -612,7 +612,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
 type ApiResult = Result<Value, (StatusCode, String)>;
 
 fn parse<T: for<'de> Deserialize<'de>>(body: &Bytes) -> Result<T, (StatusCode, String)> {
-    serde_json::from_slice(body).map_err(|e| (StatusCode::BAD_REQUEST, format!("invalid request: {e}")))
+    crate::http::json(body)
 }
 
 fn route(app: &Shared, user: &User, method: &Method, api: &str, _query: &str, body: &Bytes) -> ApiResult {
@@ -683,7 +683,7 @@ fn render(body: &Bytes, link: Option<&str>) -> Response {
     struct Body {
         text: String,
     }
-    let Ok(b) = serde_json::from_slice::<Body>(body) else { return (StatusCode::BAD_REQUEST, "invalid request").into_response() };
+    let Ok(b) = crate::http::json::<Body>(body) else { return (StatusCode::BAD_REQUEST, "invalid request").into_response() };
     if b.text.len() > 4 * 1024 * 1024 {
         return (StatusCode::PAYLOAD_TOO_LARGE, "too large").into_response();
     }

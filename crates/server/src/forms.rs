@@ -23,6 +23,8 @@
 //! kept, so every path ends. Questions off a person's path are neither
 //! required nor kept.
 
+use std::collections::HashMap;
+
 use anyhow::{Result, bail};
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -35,6 +37,12 @@ pub const MAX_QUESTIONS: usize = 100;
 pub const MAX_RESPONSES: i64 = 20_000;
 const MAX_SPEC: usize = 200 * 1024;
 const MAX_ANSWER: usize = 10_000;
+/// One person's answers as they are kept, and those of all together: the
+/// owner looks at them all at once.
+const MAX_ANSWERS: usize = 256 * 1024;
+const MAX_ALL_ANSWERS: i64 = if cfg!(test) { 600 * 1024 } else { 50 << 20 };
+/// The files of all answers.
+const MAX_ALL_FILES: i64 = 20 << 30;
 
 pub const KINDS: [&str; 12] = ["text", "long", "choice", "multi", "rating", "number", "date", "likert", "ranking", "file", "section", "scale"];
 /// Question kinds a quiz scores.
@@ -485,14 +493,14 @@ fn file_row(r: &crate::db::Row) -> Result<FormFile> {
     Ok(FormFile { form_id: r.get(0)?, question: r.get(1)?, token: r.get(2)?, name: r.get(3)?, size: r.get(4)?, content_type: r.get(5)?, response_id: r.get(6)? })
 }
 
+const ANSWERS_SIZE: &str = "SELECT COUNT(*), COALESCE(SUM(octet_length(answers)), 0) FROM form_responses WHERE form_id = ?1";
+const ANSWERED_BY: &str = "SELECT 1 FROM form_responses WHERE form_id = ?1 AND user_id = ?2 LIMIT 1";
 const FILE_COLUMNS: &str = "form_id, question, token, name, size, content_type, response_id";
 
-/// A file name as kept: no path, no control characters.
+/// A file name as kept: no path, and it shows what it is.
 pub fn file_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or("");
-    let clean: String = base.chars().filter(|c| !c.is_control()).take(200).collect();
-    let clean = clean.trim().trim_start_matches('.').to_string();
-    if clean.is_empty() { "file".into() } else { clean }
+    crate::cloud::clean_name(base.trim().trim_start_matches('.'))
 }
 
 pub fn token() -> String {
@@ -557,23 +565,63 @@ impl Store {
         Ok(())
     }
 
-    pub fn form_response_count(&self, form: i64) -> Result<i64> {
-        self.db_read().query_row("SELECT COUNT(*) FROM form_responses WHERE form_id = ?1", [form], |r| r.get(0))
+    /// What the forms of somebody take as text.
+    pub fn forms_size(&self, owner: i64) -> Result<i64> {
+        self.db_read().query_row("SELECT COALESCE(SUM(octet_length(spec)), 0) FROM forms WHERE owner_id = ?1", [owner], |r| r.get(0))
+    }
+
+    /// How many answers each of somebody's forms has (those with any).
+    pub fn form_response_counts(&self, owner: i64) -> Result<HashMap<i64, i64>> {
+        let counts = self.db_read().query_all(
+            "SELECT form_id, COUNT(*) FROM form_responses WHERE form_id IN (SELECT id FROM forms WHERE owner_id = ?1) GROUP BY form_id",
+            [owner],
+            |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+        )?;
+        Ok(counts.into_iter().collect())
+    }
+
+    /// How many answers a form has, and what they take as text.
+    pub fn form_answers_size(&self, form: i64) -> Result<(i64, i64)> {
+        self.db_read().query_row(ANSWERS_SIZE, [form], |r| Ok((r.get(0)?, r.get(1)?)))
     }
 
     pub fn form_answered_by(&self, form: i64, user: i64) -> Result<bool> {
-        Ok(self.db_read().query_row("SELECT id FROM form_responses WHERE form_id = ?1 AND user_id = ?2", params![form, user], |r| r.get::<_, i64>(0)).optional()?.is_some())
+        Ok(self.db_read().query_row(ANSWERED_BY, params![form, user], |_| Ok(())).optional()?.is_some())
     }
 
-    pub fn add_form_response(&self, form: i64, user: i64, name: &str, answers: &Value) -> Result<i64> {
-        if self.form_response_count(form)? >= MAX_RESPONSES {
+    /// Keep an answer; the uploads named in it become its own. It is looked at
+    /// in the step that keeps it whether this is the person's first: two
+    /// answers sent at the same moment would both be.
+    pub fn add_form_response(&self, form: &Form, user: i64, name: &str, answers: &Value, files: &[String]) -> Result<i64> {
+        let answers = answers.to_string();
+        if answers.len() > MAX_ANSWERS {
+            bail!("The answers are too long.");
+        }
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        if tx.query_row("SELECT 1 FROM forms WHERE id = ?1", [form.id], |_| Ok(())).optional()?.is_none() {
+            bail!("This form doesn't take answers any more.");
+        }
+        let (count, size): (i64, i64) = tx.query_row(ANSWERS_SIZE, [form.id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        if count >= MAX_RESPONSES || size >= MAX_ALL_ANSWERS {
             bail!("This form takes no more answers.");
         }
-        self.db().query_row(
+        let once = form.spec.get("once").and_then(Value::as_bool) == Some(true);
+        if once && user > 0 && tx.query_row(ANSWERED_BY, params![form.id, user], |_| Ok(())).optional()?.is_some() {
+            bail!("You have answered this form already.");
+        }
+        let id: i64 = tx.query_row(
             "INSERT INTO form_responses (form_id, user_id, name, answers, created) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
-            params![form, user, clip(name, 200), answers.to_string(), now()],
+            params![form.id, user, crate::store::shown_name(name), answers, now()],
             |r| r.get(0),
-        )
+        )?;
+        for f in files {
+            if tx.execute("UPDATE form_files SET response_id = ?3 WHERE form_id = ?1 AND token = ?2 AND response_id = 0", params![form.id, f, id])? != 1 {
+                bail!("The uploaded file is gone; please upload it again.");
+            }
+        }
+        tx.commit()?;
+        Ok(id)
     }
 
     pub fn form_responses(&self, form: i64) -> Result<Vec<Response>> {
@@ -608,9 +656,16 @@ impl Store {
     /// An upload to a form, not yet part of an answer.
     pub fn add_form_file(&self, form: i64, question: &str, token: &str, name: &str, size: i64, content_type: &str) -> Result<()> {
         let db = self.db();
-        let pending: i64 = db.query_row("SELECT COUNT(*) FROM form_files WHERE form_id = ?1 AND response_id = 0", [form], |r| r.get(0))?;
+        let (pending, all): (i64, i64) = db.query_row(
+            "SELECT COALESCE(SUM(CASE WHEN response_id = 0 THEN 1 ELSE 0 END), 0), CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM form_files WHERE form_id = ?1",
+            [form],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
         if pending >= MAX_PENDING_FILES {
             bail!("Too many files are being uploaded to this form right now; please try again later.");
+        }
+        if all.saturating_add(size) > MAX_ALL_FILES {
+            bail!("This form takes no more files.");
         }
         db.execute(
             "INSERT INTO form_files (form_id, question, token, name, size, content_type, response_id, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, ?7)",
@@ -621,15 +676,6 @@ impl Store {
 
     pub fn form_file(&self, form: i64, token: &str) -> Result<Option<FormFile>> {
         self.db_read().query_row(&format!("SELECT {FILE_COLUMNS} FROM form_files WHERE form_id = ?1 AND token = ?2"), params![form, token], file_row).optional()
-    }
-
-    /// An answer with its files: uploads named in it become its own.
-    pub fn add_form_response_with_files(&self, form: i64, user: i64, name: &str, answers: &Value, files: &[String]) -> Result<i64> {
-        let id = self.add_form_response(form, user, name, answers)?;
-        for f in files {
-            self.db().execute("UPDATE form_files SET response_id = ?3 WHERE form_id = ?1 AND token = ?2 AND response_id = 0", params![form, f, id])?;
-        }
-        Ok(id)
     }
 
     /// All file tokens of a form (before deleting it).
@@ -677,12 +723,16 @@ pub fn responses_csv(form: &Form, responses: &[Response], names: &dyn Fn(i64) ->
         for q in &questions {
             let id = q.get("id").and_then(Value::as_str).unwrap_or("");
             let v = match r.answers.get(id) {
+                // A minus in front of a number makes no formula of it.
+                Some(Value::Number(n)) => {
+                    row.push(n.to_string());
+                    continue;
+                }
                 Some(Value::String(s)) => s.clone(),
                 Some(Value::Array(a)) if q["k"] == "ranking" => a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" > "),
                 Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "),
                 Some(Value::Object(o)) if q["k"] == "file" => o.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
                 Some(Value::Object(o)) => o.iter().map(|(k, v)| format!("{k}: {}", v.as_str().unwrap_or(""))).collect::<Vec<_>>().join("; "),
-                Some(Value::Number(n)) => n.to_string(),
                 _ => String::new(),
             };
             row.push(cell(&v));
@@ -856,8 +906,13 @@ mod tests {
         s.add_form_file(f.id, "d", "aa", "../../etc/passwd", 4, "text/plain").unwrap();
         s.add_form_file(f.id, "d", "bb", "x.png", 4, "image/png").unwrap();
         assert_eq!(s.form_file(f.id, "aa").unwrap().unwrap().name, "passwd");
-        let r = s.add_form_response_with_files(f.id, 0, "G", &json!({ "d": { "f": "aa" } }), &["aa".into()]).unwrap();
+        assert_eq!((file_name("C:\\x\\Lebenslauf\u{202e}fdp.exe").as_str(), file_name(" ..").as_str()), ("Lebenslauffdp.exe", "file"));
+        let r = s.add_form_response(&f, 0, "G", &json!({ "d": { "f": "aa" } }), &["aa".into()]).unwrap();
         assert_eq!(s.form_file(f.id, "aa").unwrap().unwrap().response_id, r);
+        // A file belongs to one answer.
+        assert_eq!(s.add_form_response(&f, 0, "H", &json!({ "d": { "f": "aa" } }), &["aa".into()]).unwrap_err().to_string(), "The uploaded file is gone; please upload it again.");
+        assert_eq!(s.form_answers_size(f.id).unwrap().0, 1);
+        assert!(s.add_form_file(f.id, "d", "cc", "x.png", MAX_ALL_FILES, "image/png").is_err());
         // Pending uploads go after a while, sent ones stay.
         assert!(s.purge_pending_form_files(3600).unwrap().is_empty());
         assert_eq!(s.purge_pending_form_files(-10).unwrap(), vec![(f.id, "bb".to_string())]);
@@ -874,14 +929,28 @@ mod tests {
         assert_eq!(f.token.len(), 32);
         assert_eq!(s.form_by_token(&f.token).unwrap().unwrap().id, f.id);
         let a = clean_answers(&f.spec, &json!({ "name": "=HYPERLINK(1)", "q3": ["Musik", "Spiele"] })).unwrap();
-        s.add_form_response(f.id, 0, "Gast", &a).unwrap();
-        s.add_form_response(f.id, u.id, "", &clean_answers(&f.spec, &json!({ "name": "Niklas" })).unwrap()).unwrap();
+        s.add_form_response(&f, 0, "Gast\n\u{202e}", &a, &[]).unwrap();
+        let mine = clean_answers(&f.spec, &json!({ "name": "Niklas", "q5": -2.5 })).unwrap();
+        // Sent several times at once, one counts: this form takes one each.
+        let kept: Vec<Result<i64>> = std::thread::scope(|t| {
+            let sent: Vec<_> = (0..4).map(|_| t.spawn(|| s.add_form_response(&f, u.id, "", &mine, &[]))).collect();
+            sent.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        assert_eq!(kept.iter().filter(|r| r.is_ok()).count(), 1);
+        assert!(kept.iter().flat_map(|r| r.as_ref().err()).all(|e| e.to_string() == "You have answered this form already."));
         assert!(s.form_answered_by(f.id, u.id).unwrap());
+        assert_eq!(s.form_response_counts(u.id).unwrap(), HashMap::from([(f.id, 2)]));
         let rs = s.form_responses(f.id).unwrap();
         let csv = responses_csv(&f, &rs, &|_| "Niklas Linz".into(), true);
         assert!(csv.contains("'=HYPERLINK(1);Musik, Spiele") || csv.contains(";'=HYPERLINK(1);"), "{csv}");
-        assert!(csv.contains("Niklas Linz") && csv.contains("Gast"));
+        assert!(csv.contains("Niklas Linz") && csv.contains(";Gast;") && csv.contains(";-2.5;"), "{csv}");
+        // What a stranger may leave has an end.
+        let long = json!({ "name": "x".repeat(MAX_ANSWERS - 20) });
+        assert!(s.add_form_response(&f, 0, "", &json!({ "name": "x".repeat(MAX_ANSWERS) }), &[]).is_err());
+        let sent = (0..10).take_while(|_| s.add_form_response(&f, 0, "", &long, &[]).is_ok()).count();
+        assert_eq!(sent, 3);
         s.delete_form(f.id).unwrap();
         assert!(s.form(f.id).unwrap().is_none() && s.form_responses(f.id).unwrap().is_empty());
+        assert!(s.add_form_response(&f, 0, "", &json!({}), &[]).is_err());
     }
 }

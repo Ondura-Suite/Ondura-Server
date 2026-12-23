@@ -27,9 +27,8 @@ use super::webdav::{self, collection, Answer, Ctx, Halt, List};
 use super::DAV_UPLOADS;
 use crate::antivirus::Verdict;
 use crate::app::Shared;
-use crate::drive_view::NoRoom;
 use crate::filestore::New;
-use crate::http::Taken;
+use crate::http::{NoRoom, Taken};
 use crate::xml::escape;
 
 /// The most uploads an account has begun and not finished.

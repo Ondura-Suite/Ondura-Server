@@ -7,6 +7,7 @@ use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use serde::Deserialize;
 use serde_json::{json, Value};
+use std::collections::{HashMap, HashSet};
 
 use super::{bad, internal, not_found, own_item, parse, role_folder, ApiResult, WRITER};
 use crate::app::Shared;
@@ -511,12 +512,12 @@ struct Compose {
 }
 
 /// The files attached to a composed message.
-fn files_of(c: &Compose) -> Result<Vec<File>, (StatusCode, String)> {
+fn files_of(attachments: &[Attachment]) -> Result<Vec<File>, (StatusCode, String)> {
     let read = |a: &Attachment| {
         let data = B64.decode(a.data.as_bytes()).map_err(|_| bad("invalid attachment encoding"))?;
         Ok(File { name: a.name.clone(), content_type: a.content_type.clone(), data, content_id: None, inline: false })
     };
-    c.attachments.iter().map(read).collect()
+    attachments.iter().map(read).collect()
 }
 
 fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (StatusCode, String)> {
@@ -542,7 +543,7 @@ fn build_outgoing(app: &Shared, user: &User, c: &Compose) -> Result<Outgoing, (S
     };
     let mut files = Vec::new();
     let html = c.html.as_ref().map(|h| inline_pictures(app, h, &mut files));
-    files.extend(files_of(c)?);
+    files.extend(files_of(&c.attachments)?);
     // Bcc goes in a header; it is included in the envelope recipients and then
     // stripped before the message is transmitted, so it stays hidden.
     let mut headers = Vec::new();
@@ -650,7 +651,7 @@ pub async fn send_opened(app: &Shared, owner: &User, by: &User, body: &Bytes) ->
 
 /// The request as it is kept until the message is sent.
 fn kept_request(body: &Bytes) -> Result<Value, (StatusCode, String)> {
-    let mut v: Value = serde_json::from_slice(body).map_err(|e| internal(e.into()))?;
+    let mut v: Value = super::parse(body)?;
     if let Some(o) = v.as_object_mut() {
         o.insert("hold".into(), Value::Null);
         o.insert("sendAt".into(), Value::Null);
@@ -790,7 +791,7 @@ fn protect(app: &Shared, user: &User, c: &Compose, out: &Outgoing, raw: Vec<u8>)
     }
     let mut missing = Vec::new();
     // Everybody once, a named recipient isn't hidden as well.
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     let mut with_certs = |people: &[Person]| -> Result<Vec<(String, Cert)>, (StatusCode, String)> {
         let mut list = Vec::new();
         for p in people.iter().filter(|p| seen.insert(p.email.to_ascii_lowercase())) {
@@ -908,7 +909,7 @@ pub fn draft(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             headers,
             in_reply_to: d.compose.in_reply_to.clone(),
             multipart_report: None,
-            files: files_of(&d.compose)?,
+            files: files_of(&d.compose.attachments)?,
         }
     };
     let raw = out.build(app.hostname());
@@ -1069,31 +1070,17 @@ pub fn sweep(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if from.is_empty() {
         return Err(bad("sender is required"));
     }
-    let mut items: Vec<_> = app
-        .store
-        .items(folder.id, 0, 10_000)
-        .map_err(internal)?
-        .into_iter()
-        .filter(|it| it.sender.as_ref().is_some_and(|p| p.email.eq_ignore_ascii_case(&from)))
-        .collect();
-    items.sort_by(|a, c| c.received.cmp(&a.received).then(c.id.cmp(&a.id)));
-    let ids: Vec<i64> = match b.action.as_str() {
-        "keepLatest" => items.iter().skip(1).map(|i| i.id).collect(),
-        _ => items.iter().map(|i| i.id).collect(),
-    };
+    // The folder they go to; those in Deleted Items are deleted for good.
     let target = match b.action.as_str() {
         "move" => Some(app.store.folder(b.target.ok_or_else(|| bad("target folder required"))?).map_err(internal)?.filter(|f| f.user_id == user.id).ok_or_else(not_found)?.id),
-        _ => None,
+        _ => Some(role_folder(app, user, "deleteditems")?.id).filter(|trash| *trash != folder.id),
     };
-    let trash = app.store.folder_by_role(user.id, "deleteditems").map_err(internal)?;
+    let ids = app.store.mail_from(folder.id, std::slice::from_ref(&from)).map_err(internal)?;
     let mut done = 0;
-    for id in ids {
-        let r = match (b.action.as_str(), target) {
-            ("move", Some(t)) => app.store.move_item(id, t, WRITER),
-            _ => match &trash {
-                Some(tr) if folder.id != tr.id => app.store.move_item(id, tr.id, WRITER),
-                _ => app.store.delete_item(id, WRITER),
-            },
+    for id in ids.into_iter().skip(usize::from(b.action == "keepLatest")) {
+        let r = match target {
+            Some(t) => app.store.move_item(id, t, WRITER),
+            None => app.store.delete_item(id, WRITER),
         };
         if r.is_ok() {
             done += 1;
@@ -1308,9 +1295,35 @@ impl NativeScheduled {
 
 impl crate::store::Store {
     pub fn schedule_mail(&self, user_id: i64, send_at: i64, subject: &str, recipients: &str, body: &str) -> anyhow::Result<i64> {
+        self.keep_mail(user_id, send_at, subject, recipients, body, 0)
+    }
+
+    /// Schedule messages (when, subject, recipients, stored request): all of
+    /// them or, when there is something wrong with one, none.
+    pub fn schedule_mails(&self, user_id: i64, messages: impl Iterator<Item = anyhow::Result<(i64, String, String, String)>>) -> anyhow::Result<()> {
+        let mut ids = Vec::new();
+        // Together they can be large, so others get to write in between.
+        // Until the last one is there they count as being sent.
+        let all_there = messages
+            .map(|m| m.and_then(|(at, subject, to, body)| self.keep_mail(user_id, at, &subject, &to, &body, started(true))))
+            .try_for_each(|id| {
+                ids.push(id?);
+                anyhow::Ok(())
+            })
+            .and_then(|()| self.db().execute(&format!("UPDATE scheduled_mail SET started = 0 WHERE id IN ({})", crate::store::sql_list(&ids)), crate::db::params![]));
+        if let Err(e) = all_there {
+            if !ids.is_empty() {
+                self.db().execute(&format!("DELETE FROM scheduled_mail WHERE id IN ({})", crate::store::sql_list(&ids)), crate::db::params![])?;
+            }
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    fn keep_mail(&self, user_id: i64, send_at: i64, subject: &str, recipients: &str, body: &str, started: i64) -> anyhow::Result<i64> {
         self.db().query_row(
-            "INSERT INTO scheduled_mail (user_id, send_at, subject, recipients, body, created) VALUES (?1, ?2, ?3, ?4, ?5, ?6) RETURNING id",
-            crate::db::params![user_id, send_at, subject, recipients, body, crate::store::now()],
+            "INSERT INTO scheduled_mail (user_id, send_at, subject, recipients, body, created, started) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) RETURNING id",
+            crate::db::params![user_id, send_at, subject, recipients, body, crate::store::now(), started],
             |r| r.get(0),
         )
     }
@@ -1570,8 +1583,12 @@ impl crate::store::Store {
 
 // ------------------------------------------------------------- mail merge
 
-/// Most recipients of one mail merge.
+/// Most recipients of one mail merge, and the size of all its messages
+/// together.
 const MAX_MERGE: usize = 500;
+const MAX_MERGED: usize = if cfg!(test) { 1 << 20 } else { 2 << 30 };
+/// Longest value of a field: a text can name it any number of times.
+const MAX_FIELD: usize = 500;
 
 /// What a placeholder can stand for, per recipient.
 #[derive(Debug, Default, Clone, PartialEq)]
@@ -1584,37 +1601,60 @@ pub(crate) struct MergeFields {
     pub email: String,
 }
 
+/// What the account's contacts say about these recipients, by their address
+/// in lower case.
+fn merge_contacts(app: &Shared, user: &User, recipients: &[Person]) -> anyhow::Result<HashMap<String, MergeFields>> {
+    let wanted: HashSet<String> = recipients.iter().map(|p| p.email.to_lowercase()).collect();
+    let mut found = HashMap::new();
+    for f in app.store.folders(user.id)?.iter().filter(|f| matches!(f.class, crate::model::FolderClass::Contacts)) {
+        for item in app.store.items_of_kind(f.id, crate::model::ItemKind::Contact, 5000)? {
+            let Some(c) = item?.contact() else { continue };
+            for email in c.emails.iter().map(|e| e.to_lowercase()).filter(|e| wanted.contains(e)) {
+                found.entry(email).or_insert_with(|| {
+                    let name = if !c.display_name.is_empty() { c.display_name.clone() } else { format!("{} {}", c.first_name, c.last_name).trim().to_string() };
+                    MergeFields { first_name: c.first_name.clone(), last_name: c.last_name.clone(), name, company: c.company.clone(), job_title: c.job_title.clone(), email: String::new() }
+                });
+            }
+        }
+    }
+    Ok(found)
+}
+
 /// The fields of a recipient: from the caller's contacts, else from the
 /// directory (accounts on this server), else from the address itself.
-fn merge_fields(app: &Shared, user: &User, person: &Person, contacts: &[crate::model::Contact]) -> MergeFields {
+fn merge_fields(app: &Shared, person: &Person, contacts: &HashMap<String, MergeFields>) -> anyhow::Result<MergeFields> {
     let email = person.email.trim().to_string();
-    if let Some(c) = contacts.iter().find(|c| c.emails.iter().any(|e| e.eq_ignore_ascii_case(&email))) {
-        let name = if !c.display_name.is_empty() { c.display_name.clone() } else { format!("{} {}", c.first_name, c.last_name).trim().to_string() };
-        return MergeFields { first_name: c.first_name.clone(), last_name: c.last_name.clone(), name, company: c.company.clone(), job_title: c.job_title.clone(), email };
+    let named = |name: &str, job_title: String| {
+        let (first, last) = name.trim().split_once(char::is_whitespace).unwrap_or((name.trim(), ""));
+        MergeFields { first_name: first.into(), last_name: last.trim().into(), name: name.into(), job_title, ..Default::default() }
+    };
+    let mut f = if let Some(known) = contacts.get(&email.to_lowercase()) {
+        known.clone()
+    } else {
+        let account = match app.store.resolve_address(&email)? {
+            Some((id, _)) => app.store.user(id)?.filter(|u| u.kind == "user"),
+            None => None,
+        };
+        match account {
+            Some(u) => named(&u.name, app.store.profile(u.id)?.title),
+            None => named(&person.name, String::new()),
+        }
+    };
+    f.email = email;
+    for v in [&mut f.first_name, &mut f.last_name, &mut f.name, &mut f.company, &mut f.job_title] {
+        *v = v.chars().take(MAX_FIELD).collect();
     }
-    if let Ok(Some((id, _))) = app.store.resolve_address(&email)
-        && let Ok(Some(u)) = app.store.user(id)
-        && u.kind == "user"
-    {
-        let profile = app.store.profile(id).unwrap_or_default();
-        let mut parts = u.name.split_whitespace();
-        let first = parts.next().unwrap_or_default().to_string();
-        let last = parts.collect::<Vec<_>>().join(" ");
-        return MergeFields { first_name: first, last_name: last, name: u.name.clone(), company: String::new(), job_title: profile.title, email };
-    }
-    let _ = user;
-    let mut parts = person.name.split_whitespace();
-    let first = parts.next().unwrap_or_default().to_string();
-    let last = parts.collect::<Vec<_>>().join(" ");
-    MergeFields { first_name: first, last_name: last, name: person.name.clone(), company: String::new(), job_title: String::new(), email }
+    Ok(f)
 }
 
 /// Replace `{{placeholders}}` (German or English names, any case) with a
-/// recipient's fields; `escape` for HTML. Unknown placeholders stay.
+/// recipient's fields; `escape` for HTML. Unknown placeholders stay, and so
+/// does what would make more than a very long message of it.
 pub(crate) fn fill_placeholders(template: &str, f: &MergeFields, escape: bool) -> String {
     let mut out = String::with_capacity(template.len());
     let mut rest = template;
-    while let Some(i) = rest.find("{{") {
+    let most = template.len() + (4 << 20);
+    while let Some(i) = rest.find("{{").filter(|_| out.len() < most) {
         out.push_str(&rest[..i]);
         let after = &rest[i + 2..];
         let Some(j) = after.find("}}").filter(|j| *j <= 40) else {
@@ -1643,6 +1683,15 @@ pub(crate) fn fill_placeholders(template: &str, f: &MergeFields, escape: bool) -
     out
 }
 
+/// What is different in each message of a mail merge.
+#[derive(serde::Serialize)]
+struct Personal {
+    to: String,
+    subject: String,
+    text: String,
+    html: Option<String>,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Merge {
@@ -1662,12 +1711,15 @@ struct Merge {
 /// queue, a few seconds apart; `sendAt` starts them later. Cc and Bcc are
 /// not allowed (every message would carry them).
 pub fn merge(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
-    let m: Merge = parse(body)?;
+    let mut m: Merge = parse(body)?;
+    // The files go into the queue as they came.
+    let mut rest: serde_json::Map<String, Value> = if m.preview.is_some() { Default::default() } else { parse(body)? };
+    let files = std::mem::take(&mut m.compose.attachments);
     let c = &m.compose;
     if !c.cc.trim().is_empty() || !c.bcc.trim().is_empty() {
         return Err(bad("A mail merge has no Cc or Bcc."));
     }
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     let recipients: Vec<Person> = parse_addresses(&c.to).into_iter().filter(|p| seen.insert(p.email.to_ascii_lowercase())).collect();
     if recipients.is_empty() {
         return Err(bad("at least one recipient is required"));
@@ -1675,52 +1727,57 @@ pub fn merge(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if recipients.len() > MAX_MERGE {
         return Err(bad(format!("A mail merge goes to at most {MAX_MERGE} recipients.")));
     }
-    let contacts: Vec<crate::model::Contact> = app
-        .store
-        .folders(user.id)
-        .map_err(internal)?
-        .iter()
-        .filter(|f| matches!(f.class, crate::model::FolderClass::Contacts))
-        .filter_map(|f| app.store.items_of_kind(f.id, crate::model::ItemKind::Contact, 5000).ok())
-        .flat_map(|items| items.flatten().filter_map(|i| i.contact()))
-        .collect();
-    let render = |p: &Person| -> serde_json::Value {
-        let f = merge_fields(app, user, p, &contacts);
-        let mut v: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
-        for k in ["preview", "test", "draftId", "hold", "sendAt", "answering", "inReplyTo"] {
-            v.as_object_mut().map(|o| o.remove(k));
-        }
-        v["to"] = json!(if p.name.is_empty() { p.email.clone() } else { format!("\"{}\" <{}>", p.name.replace('"', ""), p.email) });
-        v["subject"] = json!(fill_placeholders(&c.subject, &f, false));
-        v["text"] = json!(fill_placeholders(&c.text, &f, false));
-        if let Some(h) = &c.html {
-            v["html"] = json!(fill_placeholders(h, &f, true));
-        }
-        v
+    let contacts = merge_contacts(app, user, &recipients).map_err(internal)?;
+    let render = |p: &Person| -> anyhow::Result<Personal> {
+        let f = merge_fields(app, p, &contacts)?;
+        Ok(Personal {
+            to: if p.name.is_empty() { p.email.clone() } else { format!("\"{}\" <{}>", p.name.replace('"', ""), p.email) },
+            subject: fill_placeholders(&c.subject, &f, false),
+            text: fill_placeholders(&c.text, &f, false),
+            html: c.html.as_ref().map(|h| fill_placeholders(h, &f, true)),
+        })
     };
     if let Some(addr) = &m.preview {
         let p = recipients.iter().find(|p| p.email.eq_ignore_ascii_case(addr)).unwrap_or(&recipients[0]);
-        let v = render(p);
-        return Ok(json!({ "to": v["to"], "subject": v["subject"], "text": v["text"], "html": v["html"], "count": recipients.len() }));
+        let mut v = json!(render(p).map_err(internal)?);
+        v["count"] = json!(recipients.len());
+        return Ok(v);
     }
-    // Every message must be one the account may send (From address etc.).
-    let first = render(&recipients[0]);
-    let check: Compose = serde_json::from_value(first.clone()).map_err(|e| bad(e.to_string()))?;
-    build_outgoing(app, user, &check)?;
+    // Every message must be one the account may send (From address etc.), with
+    // files that can be read.
+    files_of(&files)?;
+    drop(files);
+    build_outgoing(app, user, c)?;
+    for k in ["to", "subject", "text", "html", "preview", "test", "draftId", "hold", "sendAt", "answering", "inReplyTo"] {
+        rest.remove(k);
+    }
+    let rest = Value::Object(rest).to_string();
+    // A message as the queue keeps it: its own part and the rest.
+    let whole = |own: &Personal| {
+        let own = json!(own).to_string();
+        let join = if rest.len() > 2 { "," } else { "" };
+        [&own[..own.len() - 1], join, &rest[1..]].concat()
+    };
     let start = c.send_at.filter(|t| *t > crate::store::now()).unwrap_or_else(crate::store::now);
     if m.test {
-        let mut v = first;
-        v["to"] = json!(user.email);
-        v["subject"] = json!(format!("[Test] {}", v["subject"].as_str().unwrap_or_default()));
-        app.store.schedule_mail(user.id, crate::store::now(), v["subject"].as_str().unwrap_or_default(), &user.email, &v.to_string()).map_err(internal)?;
+        let mut v = render(&recipients[0]).map_err(internal)?;
+        v.to = user.email.clone();
+        v.subject = format!("[Test] {}", v.subject);
+        app.store.schedule_mail(user.id, crate::store::now(), &v.subject, &user.email, &whole(&v)).map_err(internal)?;
         return Ok(json!({ "ok": true, "test": true }));
     }
-    for (i, p) in recipients.iter().enumerate() {
-        let v = render(p);
+    let mut size = 0;
+    let messages = recipients.iter().enumerate().map(|(i, p)| {
+        let own = render(p)?;
+        let body = whole(&own);
+        size += body.len();
+        if size > MAX_MERGED {
+            anyhow::bail!("The messages of this mail merge are too large together. Send it to fewer people at once, or leave out attachments.");
+        }
         // Two seconds apart, so a large merge doesn't arrive as one burst.
-        let at = start + (i as i64) * 2;
-        app.store.schedule_mail(user.id, at, v["subject"].as_str().unwrap_or_default(), &p.email, &v.to_string()).map_err(internal)?;
-    }
+        Ok((start + (i as i64) * 2, own.subject, p.email.clone(), body))
+    });
+    app.store.schedule_mails(user.id, messages).map_err(internal)?;
     if let Some(did) = c.draft_id
         && let Ok(item) = own_item(app, user, did)
     {

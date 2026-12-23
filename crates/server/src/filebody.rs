@@ -36,6 +36,14 @@ pub fn answer(path: &Path) -> Option<Response> {
     Some(r)
 }
 
+/// `Content-Disposition` of a download with this name: plain ASCII for old
+/// programs, and the name itself as RFC 6266 writes it.
+pub fn attachment_name(name: &str) -> HeaderValue {
+    let plain: String = name.chars().map(|c| if c == ' ' || c.is_ascii_graphic() && c != '"' && c != '\\' { c } else { '_' }).collect();
+    let full: String = name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    HeaderValue::from_str(&format!("attachment; filename=\"{plain}\"; filename*=UTF-8''{full}")).unwrap_or(HeaderValue::from_static("attachment"))
+}
+
 /// What all answers share: a part of the program, a page made once. Such an
 /// answer takes no memory of its own, however many people ask for it and
 /// however slowly they fetch it.
@@ -352,6 +360,11 @@ mod tests {
 
     async fn read(body: Body) -> Result<Vec<u8>, axum::Error> {
         axum::body::to_bytes(body, usize::MAX).await.map(|b| b.to_vec())
+    }
+
+    #[test]
+    fn downloads_have_a_name() {
+        assert_eq!(attachment_name("Umfrage für \"alle\"\r\n.csv"), "attachment; filename=\"Umfrage f_r _alle___.csv\"; filename*=UTF-8''Umfrage%20f%C3%BCr%20%22alle%22%0D%0A.csv");
     }
 
     /// A folder of its own for one test, removed when the test is over.

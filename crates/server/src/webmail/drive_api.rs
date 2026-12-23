@@ -450,7 +450,7 @@ fn tree_text(app: &Shared, user: &User, query: &str) -> Result<Vec<u8>, (StatusC
         out.extend_from_slice(format!("],\"seq\":{seq}}}").as_bytes());
         anyhow::Ok(out)
     };
-    make().map_err(|e| if e.is::<crate::drive_view::NoRoom>() { (StatusCode::SERVICE_UNAVAILABLE, e.to_string()) } else { internal(e) })
+    make().map_err(internal)
 }
 
 /// GET /cloud/wait?drives=1,2&known=1:<n>,2:<n> — waits (at most 50 s) until
@@ -2193,7 +2193,7 @@ pub fn unlock_link(app: &Shared, token: &str, body: &Bytes, secure: bool) -> Res
         password: String,
     }
     let err = |code: StatusCode, msg: &str| (code, axum::Json(json!({ "error": msg }))).into_response();
-    let Ok(b) = serde_json::from_slice::<B>(body) else { return err(StatusCode::BAD_REQUEST, "invalid request") };
+    let Ok(b) = crate::http::json::<B>(body) else { return err(StatusCode::BAD_REQUEST, "invalid request") };
     let Ok(Some(hash)) = app.store.link_password_hash(token) else { return err(StatusCode::NOT_FOUND, "not found") };
     {
         let mut g = UNLOCK_FAILURES.lock().unwrap_or_else(|e| e.into_inner());

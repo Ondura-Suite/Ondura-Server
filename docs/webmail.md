@@ -300,8 +300,10 @@ directory, otherwise from the name typed in *To*; in the formatted message the
 values are escaped. *Preview* shows the message for the first recipient, *Test
 to me* sends that message to yourself. The messages go through the
 scheduled-mail queue two seconds apart (with *Send later*, starting then) and
-show under *Scheduled* until they are out; at most 500 recipients. Endpoint:
-`POST /mail/api/merge` (the fields of `/send` plus `preview` or `test`).
+show under *Scheduled* until they are out; at most 500 recipients, and at most
+2 GB for all messages together, attachments included. Either all of them are
+put into the queue or none. Endpoint: `POST /mail/api/merge` (the fields of
+`/send` plus `preview` or `test`).
 
 **Undo send** — with *Undo send* set in Settings (5, 10 or 30 seconds), a sent
 message is held on the server for that long and a "Sending… Undo" notice
@@ -1420,7 +1422,9 @@ German, formula-like cells neutralised; rankings as `A > B > C`, Likert as
 `statement: level; …`, files by name). Answers are checked on the server
 against the questions (options, ranges, dates, rankings complete, uploads
 of this form and question, required ones on the path). Up to 500 forms per
-person, 100 questions per form, 20,000 answers per form; a person's forms
+person, 100 questions per form, 20,000 answers per form (an answer up to
+256 KB, all answers of a form up to 50 MB, their files up to 20 GB; after
+that the form takes no more until some are deleted); a person's forms
 go with the account. Tables `forms` (spec as JSON), `form_responses` and
 `form_files` (`forms.rs`). Endpoints: `GET /mail/api/forms`, `POST
 /mail/api/forms` (`{ "id"?, "title", "spec" }`), `POST …/forms/delete` (`{

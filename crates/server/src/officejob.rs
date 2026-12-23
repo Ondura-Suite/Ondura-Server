@@ -540,6 +540,7 @@ fn ask(mut c: std::process::Command, job: &Job, files: &[&[u8]]) -> anyhow::Resu
     let most = files.iter().map(|f| f.len() as u64).sum::<u64>() * 2 + (128 << 20);
     let mut child = c.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().context("starting office-job")?;
     let (Some(mut stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else { anyhow::bail!("office-job without pipes") };
+    crate::netlimit::give_back();
     let (got, said) = std::thread::scope(|s| {
         s.spawn(move || send(&mut stdin, job, files));
         let said = s.spawn(move || {

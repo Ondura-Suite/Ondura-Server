@@ -1080,7 +1080,7 @@ pub async fn handle(app: &Shared, method: &axum::http::Method, path: &str, heade
     if now().abs_diff(time) > MAX_SKEW as u64 {
         return refuse(401, "the call is too old or the clocks differ");
     }
-    let Ok(v) = serde_json::from_slice::<Value>(body) else { return refuse(400, "invalid JSON") };
+    let Ok(v) = crate::http::json::<Value>(body) else { return refuse(400, "invalid JSON") };
     let Some(from) = v["from"].as_str().and_then(|f| crate::store::normalize_address(f).ok()) else { return refuse(400, "from missing") };
     let domain = domain_of(&from);
     let acc = match access_for(app, &domain) {

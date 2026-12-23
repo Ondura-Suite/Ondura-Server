@@ -798,10 +798,11 @@ fn run_command(cfg: &Config, command: Command) -> Result<()> {
             let s = open_store(&cfg)?;
             match cmd {
                 QueueCmd::List => {
-                    for m in s.queue()? {
+                    s.each_queued(|m, _| {
                         let when = chrono::DateTime::from_timestamp(m.next_attempt, 0).unwrap_or_default();
                         println!("#{:<6} {:<35} -> {}  attempts {}  next {}  {}", m.id, m.sender, m.recipients.join(", "), m.attempts, when.format("%Y-%m-%d %H:%M"), m.last_error);
-                    }
+                        true
+                    })?;
                 }
                 QueueCmd::Retry { id } => s.retry_now(id)?,
                 QueueCmd::Delete { id } => s.dequeue(id)?,

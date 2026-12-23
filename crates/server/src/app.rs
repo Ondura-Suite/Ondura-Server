@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use crate::config::Config;
-use crate::netlimit::Pool;
+use crate::netlimit::{Pool, Turns};
 use crate::store::Store;
 
 /// Operational settings an admin can change at runtime from the Admin Center.
@@ -292,11 +292,19 @@ pub struct App {
 pub struct Rooms {
     mail: Arc<Pool>,
     web: Arc<Pool>,
+    /// Who is worked for: mail programs and servers, requests to the web
+    /// server, and what comes over WebSockets.
+    pub mail_turns: Turns,
+    pub web_turns: Turns,
+    pub socket_turns: Turns,
 }
 
 impl Default for Rooms {
     fn default() -> Rooms {
-        Rooms { mail: Pool::memory(), web: Pool::memory() }
+        // Whatever one account asks for, one connection for reading the
+        // database is left for the others.
+        let web_turns = Turns::new(64, crate::store::reader_count() - 1);
+        Rooms { mail: Pool::memory(), web: Pool::memory(), mail_turns: web_turns.beside(64), socket_turns: web_turns.beside(32), web_turns }
     }
 }
 

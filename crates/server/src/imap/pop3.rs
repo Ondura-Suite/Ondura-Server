@@ -29,7 +29,7 @@ pub async fn serve(app: Shared, addr: SocketAddr, implicit_tls: bool) -> anyhow:
         };
         let app = app.clone();
         tokio::spawn(async move {
-            if let Err(e) = hold.unless_ended(session(app, tcp, implicit_tls, peer.ip(), &hold)).await {
+            if let Err(e) = hold.unless_ended(app.rooms.mail_turns.run(Some(&hold), session(app.clone(), tcp, implicit_tls, peer.ip(), &hold))).await {
                 debug!(%peer, "POP3 session ended: {e}");
             }
         });

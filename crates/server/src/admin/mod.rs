@@ -352,7 +352,7 @@ struct LoginBody {
 }
 
 async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> Response {
-    let Ok(req) = serde_json::from_slice::<LoginBody>(body) else { return json_response(Err(bad("invalid request"))) };
+    let Ok(req) = parse::<LoginBody>(body) else { return json_response(Err(bad("invalid request"))) };
     let store = app.store.clone();
     let email = req.email.clone();
     let res = tokio::task::spawn_blocking(move || auth::login(&store, &req.email, &req.password, Some(ip))).await;
@@ -417,7 +417,7 @@ fn admin_session(app: &Shared, user: &User, ip: IpAddr, headers: &HeaderMap, act
 }
 
 fn parse<T: for<'de> Deserialize<'de>>(body: &Bytes) -> Result<T, (StatusCode, String)> {
-    serde_json::from_slice(body).map_err(|e| bad(format!("invalid request: {e}")))
+    crate::http::json(body)
 }
 
 fn user_json(app: &Shared, u: &User, stats: Option<(i64, i64)>) -> Value {
@@ -617,7 +617,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             let stats = store.user_stats().map_err(internal)?;
             let used: i64 = stats.values().map(|s| s.1).sum();
             let devices = store.devices(None).map_err(internal)?;
-            let queue = store.queue().map_err(internal)?;
+            let (queued, deferred) = store.queue_length().map_err(internal)?;
             let active_devices = devices.iter().filter(|d| crate::store::now() - d.last_seen < 7 * 86_400).count();
             Ok(json!({
                 "hostname": app.cfg.hostname,
@@ -632,8 +632,8 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 "storage": used,
                 "devices": devices.len(),
                 "activeDevices": active_devices,
-                "queue": queue.len(),
-                "queueDeferred": queue.iter().filter(|q| q.attempts > 0).count(),
+                "queue": queued,
+                "queueDeferred": deferred,
                 "spamFilter": app.spam().rspamd.is_some(),
                 "spamBuiltin": app.spam().rspamd.is_none() && app.spam().builtin,
                 "refusedLists": crate::antispam::refused_lists(),
@@ -1365,16 +1365,16 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         }
         ("GET", ["queue"]) => {
             let scope = scope("queue");
-            let list: Vec<Value> = store
-                .queue()
-                .map_err(internal)?
-                .into_iter()
-                .filter(|m| queued_in_scope(&scope, m))
-                .map(|m| {
-                    let meta = crate::mime::parse_meta(&m.mime);
-                    json!({ "id": m.id, "sender": m.sender, "recipients": m.recipients, "subject": meta.subject, "size": m.mime.len(), "attempts": m.attempts, "nextAttempt": m.next_attempt, "created": m.created, "lastError": m.last_error })
+            let mut list: Vec<Value> = Vec::new();
+            store
+                .each_queued(|m, size| {
+                    if queued_in_scope(&scope, &m) {
+                        let meta = crate::mime::parse_meta(&m.mime).for_lists();
+                        list.push(json!({ "id": m.id, "sender": m.sender, "recipients": m.recipients, "subject": meta.subject, "size": size, "attempts": m.attempts, "nextAttempt": m.next_attempt, "created": m.created, "lastError": m.last_error }));
+                    }
+                    list.len() < MAX_QUEUE_SHOWN
                 })
-                .collect();
+                .map_err(internal)?;
             Ok(json!(list))
         }
         ("POST", ["queue", id, "retry"]) => {
@@ -1668,7 +1668,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 gifs: p.gifs,
             };
             // The client secret stays out of the audit log.
-            let logged = match serde_json::from_slice::<Value>(body) {
+            let logged = match parse::<Value>(body) {
                 Ok(mut v) => {
                     if let Some(o) = v.get_mut("oidc").and_then(|o| o.as_object_mut()) {
                         o.remove("clientSecret");
@@ -1843,6 +1843,9 @@ fn firewall(app: &Shared) -> Vec<Value> {
     out
 }
 
+/// How many messages of the queue the page shows, the oldest first.
+const MAX_QUEUE_SHOWN: usize = 2000;
+
 /// Whether a queued message's sender or a recipient is in `scope`.
 fn queued_in_scope(scope: &Option<Vec<String>>, m: &crate::store::QueuedMessage) -> bool {
     in_scope(scope, domain_of(&m.sender)) || m.recipients.iter().any(|r| in_scope(scope, domain_of(r)))
@@ -1869,7 +1872,7 @@ fn keep_ldap_password(new: &mut crate::dirsync::LdapSettings, stored: &crate::di
 }
 
 fn check_queued(store: &crate::store::Store, access: &Access, id: i64) -> Result<(), (StatusCode, String)> {
-    let m = store.queue().map_err(internal)?.into_iter().find(|m| m.id == id).ok_or_else(not_found)?;
+    let m = store.queued(id).map_err(internal)?.ok_or_else(not_found)?;
     if queued_in_scope(&access.domains("queue", Level::Edit), &m) { Ok(()) } else { Err(forbidden()) }
 }
 
@@ -2134,6 +2137,43 @@ mod tests {
         req(&app, "DELETE", &format!("/admin/api/roles/{id}"), org, Value::Null).await;
         let (s, _, _) = req(&app, "GET", "/admin/api/me", c, Value::Null).await;
         assert_eq!(s, StatusCode::UNAUTHORIZED);
+    }
+
+    #[tokio::test]
+    async fn the_queue_lists_what_waits() {
+        let (app, user) = crate::app::App::test();
+        app.store.update_user(user.id, None, None, Some(true), None).unwrap();
+        let (_, _, cookie) = sign_in(&app, "niklas@example.com", "secret").await;
+        let org = cookie.unwrap();
+        let org = Some(org.as_str());
+        req(&app, "POST", "/admin/api/domains", org, json!({ "name": "other.org" })).await;
+        app.store.create_user("anna@example.com", "Anna", "pw-anna", "user").unwrap();
+        let raw = |n: usize| format!("Subject: Nr. {n}\r\n\r\n{}", "x".repeat(100_000 * n)).into_bytes();
+        let ids: Vec<i64> = [("niklas@example.com", "a@far.example"), ("max@other.org", "b@far.example"), ("c@far.example", "max@other.org")]
+            .into_iter()
+            .enumerate()
+            .map(|(n, (from, to))| app.store.enqueue(from, &[to.to_string()], &raw(n)).unwrap())
+            .collect();
+        app.store.start_attempt(ids[1], |_| 60).unwrap();
+        app.store.defer(ids[1], &["b@far.example".into()], 1, "not now").unwrap();
+        let (_, v, _) = req(&app, "GET", "/admin/api/overview", org, Value::Null).await;
+        assert_eq!((v["queue"].as_i64(), v["queueDeferred"].as_i64()), (Some(3), Some(1)));
+        let (_, v, _) = req(&app, "GET", "/admin/api/queue", org, Value::Null).await;
+        let listed: Vec<_> = v.as_array().unwrap().iter().map(|m| (m["id"].as_i64().unwrap(), m["subject"].as_str().unwrap().to_string(), m["size"].as_u64().unwrap() as usize)).collect();
+        assert_eq!(listed, (0..3).map(|n| (ids[n], format!("Nr. {n}"), raw(n).len())).collect::<Vec<_>>());
+        assert_eq!((v[1]["lastError"].as_str(), v[1]["attempts"].as_i64()), (Some("not now"), Some(1)));
+        // Whoever looks after one domain sees and changes only its mail.
+        let (s, role, _) = req(&app, "POST", "/admin/api/roles", org, json!({ "name": "Other", "domains": ["other.org"], "members": ["anna@example.com"], "permissions": { "queue": "edit" } })).await;
+        assert_eq!(s, StatusCode::OK, "{role}");
+        let (_, _, cookie) = sign_in(&app, "anna@example.com", "pw-anna").await;
+        let anna = cookie.unwrap();
+        let anna = Some(anna.as_str());
+        let (_, v, _) = req(&app, "GET", "/admin/api/queue", anna, Value::Null).await;
+        assert_eq!(v.as_array().unwrap().iter().map(|m| m["id"].as_i64().unwrap()).collect::<Vec<_>>(), ids[1..]);
+        for (id, code) in [(ids[0], StatusCode::FORBIDDEN), (ids[2], StatusCode::OK), (ids[2], StatusCode::NOT_FOUND)] {
+            assert_eq!(req(&app, "DELETE", &format!("/admin/api/queue/{id}"), anna, Value::Null).await.0, code);
+        }
+        assert_eq!(app.store.queue().unwrap().len(), 2);
     }
 
     /// Held mail is someone's mail: a role that only looks at mailboxes

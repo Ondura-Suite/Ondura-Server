@@ -9,6 +9,8 @@
 //! /form/<token>/upload?q=<question>&name=<file name>` (the file as the
 //! body; answers `{ f, name, size }`, and `{ f }` goes into the answers).
 
+use std::collections::{HashMap, HashSet};
+
 use axum::body::Bytes;
 use axum::http::{Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -18,15 +20,15 @@ use serde_json::{Value, json};
 use super::drive_api::not_stored;
 use super::{ApiResult, bad, internal, not_found, parse};
 use crate::app::Shared;
-use crate::forms::{Form, clean_answers, is_open, responses_csv};
+use crate::filebody::attachment_name;
+use crate::forms::{Form, Response as Answer, clean_answers, is_open, responses_csv};
+use crate::http::room_for_list;
 use crate::store::User;
 
-fn form_json(app: &Shared, f: &Form) -> Value {
+fn form_json(app: &Shared, f: Form, responses: i64) -> Value {
     json!({
-        "id": f.id, "title": f.title, "spec": f.spec, "token": f.token,
-        "url": format!("https://{}/forms/f/{}", app.hostname(), f.token),
-        "responses": app.store.form_response_count(f.id).unwrap_or(0),
-        "created": f.created, "updated": f.updated,
+        "id": f.id, "title": f.title, "url": format!("https://{}/forms/f/{}", app.hostname(), f.token), "spec": f.spec, "token": f.token,
+        "responses": responses, "created": f.created, "updated": f.updated,
     })
 }
 
@@ -35,8 +37,11 @@ fn own(app: &Shared, user: &User, id: i64) -> Result<Form, (StatusCode, String)>
 }
 
 pub fn list(app: &Shared, user: &User) -> ApiResult {
+    let _room = app.store.forms_size(user.id).and_then(room_for_list).map_err(internal)?;
     let forms = app.store.forms_of(user.id).map_err(internal)?;
-    Ok(json!({ "forms": forms.iter().map(|f| form_json(app, f)).collect::<Vec<_>>() }))
+    let counts = app.store.form_response_counts(user.id).map_err(internal)?;
+    let forms: Vec<Value> = forms.into_iter().map(|f| { let n = counts.get(&f.id).copied().unwrap_or(0); form_json(app, f, n) }).collect();
+    Ok(json!({ "forms": forms }))
 }
 
 pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
@@ -55,7 +60,8 @@ pub fn save(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         }
         None => app.store.add_form(user.id, &b.title, &b.spec).map_err(internal)?,
     };
-    Ok(form_json(app, &f))
+    let (answers, _) = app.store.form_answers_size(f.id).map_err(internal)?;
+    Ok(form_json(app, f, answers))
 }
 
 pub fn delete(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
@@ -134,53 +140,54 @@ pub fn upload(app: &Shared, user: Option<User>, method: &Method, token: &str, qu
 }
 
 /// A file sent with an answer, for the form's owner.
-pub fn file(app: &Shared, user: &User, id: i64, token: &str) -> Response {
-    let Ok(f) = own(app, user, id) else { return StatusCode::NOT_FOUND.into_response() };
-    let Ok(Some(ff)) = app.store.form_file(f.id, token) else { return StatusCode::NOT_FOUND.into_response() };
-    if ff.response_id == 0 || !token.chars().all(|c| c.is_ascii_hexdigit()) {
-        return StatusCode::NOT_FOUND.into_response();
-    }
-    let Some(mut r) = crate::filebody::answer(&files_dir(app, f.id).join(&ff.token)) else { return StatusCode::NOT_FOUND.into_response() };
+pub fn file(app: &Shared, user: &User, id: i64, token: &str) -> Result<Response, (StatusCode, String)> {
+    let f = own(app, user, id)?;
+    let ff = app.store.form_file(f.id, token).map_err(internal)?.filter(|x| x.response_id != 0 && x.token.chars().all(|c| c.is_ascii_hexdigit())).ok_or_else(not_found)?;
+    let mut r = crate::filebody::answer(&files_dir(app, f.id).join(&ff.token)).ok_or_else(not_found)?;
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, "application/octet-stream".parse().expect("header"));
     h.insert(header::CONTENT_SECURITY_POLICY, "sandbox; default-src 'none'".parse().expect("header"));
-    let ascii: String = ff.name.chars().map(|c| if c.is_ascii_graphic() && c != '"' && c != '\\' || c == ' ' { c } else { '_' }).collect();
-    let encoded: String = ff.name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect();
-    if let Ok(v) = format!("attachment; filename=\"{ascii}\"; filename*=UTF-8''{encoded}").parse() {
-        h.insert(header::CONTENT_DISPOSITION, v);
-    }
-    r
+    h.insert(header::CONTENT_DISPOSITION, attachment_name(&ff.name));
+    Ok(r)
 }
 
-fn name_of(app: &Shared, id: i64) -> String {
-    app.store.user(id).ok().flatten().map(|u| if u.name.is_empty() { u.email } else { format!("{} <{}>", u.name, u.email) }).unwrap_or_default()
+/// The answers of a form, with who gave each of them, and the room they take.
+#[allow(clippy::type_complexity)]
+fn answers(app: &Shared, id: i64) -> anyhow::Result<(Vec<Answer>, HashMap<i64, String>, crate::http::Taken)> {
+    let (count, size) = app.store.form_answers_size(id)?;
+    let room = room_for_list(size + 200 * count)?;
+    let given = app.store.form_responses(id)?;
+    let ids: HashSet<i64> = given.iter().map(|r| r.user_id).filter(|id| *id > 0).collect();
+    let people = app.store.names_of(&ids.into_iter().collect::<Vec<_>>())?;
+    let people = people.into_iter().map(|(id, (email, name))| (id, if name.is_empty() || name == email { email } else { format!("{name} <{email}>") })).collect();
+    Ok((given, people, room))
 }
 
 pub fn responses(app: &Shared, user: &User, id: i64) -> ApiResult {
     let f = own(app, user, id)?;
-    let rs = app.store.form_responses(id).map_err(internal)?;
-    let list: Vec<Value> = rs
-        .iter()
+    let (given, people, _room) = answers(app, id).map_err(internal)?;
+    let count = given.len() as i64;
+    let list: Vec<Value> = given
+        .into_iter()
         .map(|r| {
             let quiz = crate::forms::score(&f.spec, &r.answers).map(|(got, max, each)| json!({ "score": got, "max": max, "each": each }));
-            json!({ "id": r.id, "who": if r.user_id > 0 { name_of(app, r.user_id) } else { r.name.clone() }, "answers": r.answers, "created": r.created, "quiz": quiz })
+            let who = if r.user_id > 0 { people.get(&r.user_id).cloned().unwrap_or_default() } else { r.name };
+            json!({ "id": r.id, "who": who, "answers": r.answers, "created": r.created, "quiz": quiz })
         })
         .collect();
-    Ok(json!({ "form": form_json(app, &f), "responses": list }))
+    Ok(json!({ "form": form_json(app, f, count), "responses": list }))
 }
 
-pub fn csv(app: &Shared, user: &User, id: i64, query: &str) -> Response {
-    let Ok(f) = own(app, user, id) else { return StatusCode::NOT_FOUND.into_response() };
-    let Ok(rs) = app.store.form_responses(id) else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
+pub fn csv(app: &Shared, user: &User, id: i64, query: &str) -> Result<Response, (StatusCode, String)> {
+    let f = own(app, user, id)?;
+    let (given, people, _room) = answers(app, id).map_err(internal)?;
     let german = super::mail_api::query_param(query, "lang") == Some("de");
-    let body = responses_csv(&f, &rs, &|u| name_of(app, u), german);
+    let body = responses_csv(&f, &given, &|u| people.get(&u).cloned().unwrap_or_default(), german);
     let name: String = f.title.chars().map(|c| if c.is_alphanumeric() || c == ' ' || c == '-' { c } else { '_' }).collect();
     let mut r = (StatusCode::OK, body).into_response();
     r.headers_mut().insert(header::CONTENT_TYPE, "text/csv; charset=utf-8".parse().expect("header"));
-    if let Ok(v) = format!("attachment; filename=\"{}.csv\"", name.trim()).parse() {
-        r.headers_mut().insert(header::CONTENT_DISPOSITION, v);
-    }
-    r
+    r.headers_mut().insert(header::CONTENT_DISPOSITION, attachment_name(&format!("{}.csv", name.trim())));
+    Ok(r)
 }
 
 pub fn delete_responses(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
@@ -233,12 +240,6 @@ pub fn handle_public(app: &Shared, user: Option<User>, method: &Method, token: &
             if (org || once) && user.is_none() {
                 return Err((StatusCode::UNAUTHORIZED, "Please sign in to answer this form.".into()));
             }
-            if let Some(u) = &user
-                && once
-                && app.store.form_answered_by(f.id, u.id).map_err(internal)?
-            {
-                return Err(bad("You have answered this form already."));
-            }
             let mut answers = clean_answers(&f.spec, &b.answers).map_err(internal)?;
             // Uploads named in the answers: this form's, for that question, not used yet.
             let mut files = Vec::new();
@@ -251,9 +252,9 @@ pub fn handle_public(app: &Shared, user: Option<User>, method: &Method, token: &
                 }
             }
             let uid = user.as_ref().map_or(0, |u| u.id);
-            app.store.add_form_response_with_files(f.id, uid, &b.name, &answers, &files).map_err(internal)?;
+            app.store.add_form_response(&f, uid, &b.name, &answers, &files).map_err(internal)?;
             if f.spec.get("notify").and_then(Value::as_bool) == Some(true) {
-                let who = user.as_ref().map(|u| u.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| if b.name.trim().is_empty() { "?".into() } else { b.name.trim().to_string() });
+                let who = user.as_ref().map(|u| u.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| Some(crate::store::shown_name(&b.name)).filter(|n| !n.is_empty()).unwrap_or_else(|| "?".into()));
                 let _ = app.store.add_activity(f.owner_id, (uid, &who), "form_response", &f.title, "", &format!("/forms/{}", f.id));
             }
             Ok(json!({ "ok": true, "thanks": f.spec.get("thanks").cloned().unwrap_or(Value::from("")), "quiz": crate::forms::quiz_result(&f.spec, &answers) }))

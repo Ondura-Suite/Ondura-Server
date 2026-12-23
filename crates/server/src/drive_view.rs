@@ -25,7 +25,7 @@ use anyhow::Result;
 use crate::cloud::{item_from_row, Item, Role, Way, ITEM_COLUMNS, MARK};
 use crate::db::{params, Row};
 use crate::drive_changes::wait_now;
-use crate::http::Taken;
+use crate::http::{NoRoom, Taken};
 use crate::store::Store;
 
 /// About what an item of a list takes in memory with its name, without it, and
@@ -33,18 +33,6 @@ use crate::store::Store;
 const ITEM_SIZE: i64 = 400;
 const SLIM_SIZE: i64 = 200;
 const TOLD_SIZE: i64 = 2000;
-
-/// There is no memory for a list right now (see [`crate::http::Taken`]).
-#[derive(Debug)]
-pub struct NoRoom;
-
-impl std::fmt::Display for NoRoom {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("Too many large requests at once. Please try again shortly.")
-    }
-}
-
-impl std::error::Error for NoRoom {}
 
 /// Room for `count` items of `each` bytes.
 fn room_for(count: i64, each: i64) -> Result<Taken> {

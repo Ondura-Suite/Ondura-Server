@@ -102,6 +102,7 @@ pub(crate) fn for_people(e: &anyhow::Error) -> Option<String> {
 pub(crate) fn internal(e: anyhow::Error) -> (StatusCode, String) {
     match for_people(&e) {
         Some(why) => bad(why),
+        None if e.is::<crate::http::NoRoom>() => (StatusCode::SERVICE_UNAVAILABLE, e.to_string()),
         None => {
             tracing::warn!("a request failed: {e:#}");
             (StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong on the server. Please try again later.".into())
@@ -110,7 +111,7 @@ pub(crate) fn internal(e: anyhow::Error) -> (StatusCode, String) {
 }
 
 pub(crate) fn parse<T: for<'de> Deserialize<'de>>(body: &Bytes) -> Result<T, (StatusCode, String)> {
-    serde_json::from_slice(body).map_err(|e| bad(format!("invalid request: {e}")))
+    crate::http::json(body)
 }
 
 /// Attachment download, shared with the client API.
@@ -565,9 +566,9 @@ pub(crate) async fn signed_in(app: Shared, user: User, method: &Method, api: &st
         && let Ok(id) = id.parse::<i64>()
     {
         return match what {
-            "csv" => security_headers(forms_api::csv(&app, &user, id, query)),
+            "csv" => security_headers(forms_api::csv(&app, &user, id, query).unwrap_or_else(|e| json_response(Err(e)))),
             "responses" => security_headers(json_response(forms_api::responses(&app, &user, id))),
-            w if w.starts_with("file/") => security_headers(forms_api::file(&app, &user, id, &w[5..])),
+            w if w.starts_with("file/") => security_headers(forms_api::file(&app, &user, id, &w[5..]).unwrap_or_else(|e| json_response(Err(e)))),
             _ => json_response(Err(not_found())),
         };
     }
@@ -1149,7 +1150,7 @@ pub(crate) fn second_step(app: &Shared, user: &User, code: Option<&str>, surface
 }
 
 async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> Response {
-    let Ok(req) = serde_json::from_slice::<LoginBody>(body) else { return json_response(Err(bad("invalid request"))) };
+    let Ok(req) = parse::<LoginBody>(body) else { return json_response(Err(bad("invalid request"))) };
     let store = app.store.clone();
     let email = req.email.clone();
     let res = tokio::task::spawn_blocking(move || auth::login(&store, &req.email, &req.password, Some(ip))).await;
@@ -1208,7 +1209,7 @@ fn own_sessions(app: &Shared, user: &User, method: &Method, api: &str, headers: 
             Ok(json!({ "sessions": sessions, "devices": app.store.devices(Some(user.id)).map_err(internal)? }))
         }
         (&Method::POST, "/security/session/end") => {
-            let b: Value = serde_json::from_slice(body).map_err(|_| bad("invalid request"))?;
+            let b: Value = parse(body)?;
             let id = b["id"].as_str().unwrap_or_default();
             if !app.store.end_session(user.id, id).map_err(internal)? {
                 return Err(not_found());
@@ -1223,7 +1224,7 @@ fn own_sessions(app: &Shared, user: &User, method: &Method, api: &str, headers: 
             Ok(json!({ "ended": n }))
         }
         (&Method::POST, "/security/device/remove") => {
-            let b: Value = serde_json::from_slice(body).map_err(|_| bad("invalid request"))?;
+            let b: Value = parse(body)?;
             let id = b["deviceId"].as_str().unwrap_or_default();
             let d = app.store.device(user.id, id).map_err(internal)?.ok_or_else(not_found)?;
             // Forgotten, it would come back as a new one that may sync.
