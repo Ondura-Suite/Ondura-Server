@@ -123,7 +123,7 @@ pub async fn check_client(app: &Shared, ip: IpAddr) -> Client {
     let ptr = async {
         let names: Vec<String> = match resolver.reverse_lookup(ip).await {
             Ok(r) => r.answers().iter().filter_map(|a| match &a.data {
-                hickory_resolver::proto::rr::RData::PTR(p) => Some(p.to_utf8().trim_end_matches('.').to_ascii_lowercase()),
+                hickory_resolver::proto::rr::RData::PTR(p) => Some(p.to_ascii().trim_end_matches('.').to_ascii_lowercase()),
                 _ => None,
             }).collect(),
             Err(_) => vec![],

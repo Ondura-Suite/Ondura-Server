@@ -2,6 +2,7 @@
 //! relay), retries with back-off, bounces.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::net::{IpAddr, SocketAddr};
 use std::panic::AssertUnwindSafe;
 use std::time::Duration;
 
@@ -179,7 +180,7 @@ async fn mx_hosts(app: &Shared, domain: &str) -> std::result::Result<Vec<String>
     let Some(dns) = &app.dns else { return Ok(vec![domain.to_string()]) };
     match dns.0.mx_lookup(format!("{domain}.")).await {
         Ok(lookup) => {
-            let mut mx: Vec<(u16, String)> = lookup.answers().iter().filter_map(|r| match &r.data { hickory_resolver::proto::rr::RData::MX(m) => Some((m.preference, m.exchange.to_utf8())), _ => None }).collect();
+            let mut mx: Vec<(u16, String)> = lookup.answers().iter().filter_map(|r| match &r.data { hickory_resolver::proto::rr::RData::MX(m) => Some((m.preference, m.exchange.to_ascii())), _ => None }).collect();
             mx.sort();
             if mx.len() == 1 && (mx[0].1 == "." || mx[0].1.is_empty()) {
                 return Err(Outcome::Permanent("556 5.1.10 Domain does not accept mail (null MX)".into()));
@@ -209,7 +210,7 @@ async fn deliver_domain(app: &Shared, domain: &str, sender: &str, rcpts: &[Strin
         Err(o) => return all(o),
     };
     // MTA-STS: an enforce policy requires verified TLS to a policy-listed MX.
-    let sts = super::mtasts::policy(domain).await;
+    let sts = super::mtasts::policy(&app.store, domain).await;
     let secure = matches!(&sts, Some(p) if p.mode == super::mtasts::Mode::Enforce);
     if secure {
         let policy = sts.as_ref().unwrap();
@@ -239,12 +240,42 @@ fn expect(code: u16, lines: &[String], ok: u16) -> Result<()> {
     }
 }
 
+/// Where a mail server found in the DNS may be. Who owns the domain writes
+/// its records, also one that leads back to this machine or to nobody in
+/// particular; a server on the local network is fine.
+fn may_be_mail_server(ip: IpAddr) -> bool {
+    match ip.to_canonical() {
+        IpAddr::V4(a) => !(a.octets()[0] == 0 || a.is_loopback() || a.is_link_local() || a.is_multicast() || a.is_broadcast()),
+        IpAddr::V6(a) => !(a.is_unspecified() || a.is_loopback() || a.is_unicast_link_local() || a.is_multicast()),
+    }
+}
+
+/// Connects to one of a mail server's addresses. Each has its own time: a
+/// dead one, often the IPv6 address, must not use up that of the next.
+async fn connect(host: &str, port: u16, from_dns: bool) -> Result<TcpStream> {
+    let wait = Duration::from_secs(30);
+    let found = tokio::time::timeout(wait, tokio::net::lookup_host((host, port))).await.map_err(|_| anyhow!("DNS lookup timeout"))??;
+    let addrs: Vec<SocketAddr> = found.filter(|a| !from_dns || may_be_mail_server(a.ip())).take(6).collect();
+    connect_first(&addrs, wait).await
+}
+
+async fn connect_first(addrs: &[SocketAddr], wait: Duration) -> Result<TcpStream> {
+    let mut last = anyhow!("no address of a mail server");
+    for a in addrs {
+        match tokio::time::timeout(wait, TcpStream::connect(a)).await {
+            Ok(Ok(tcp)) => return Ok(tcp),
+            Ok(Err(e)) => last = anyhow!("{}: {e}", a.ip()),
+            Err(_) => last = anyhow!("{}: connect timeout", a.ip()),
+        }
+    }
+    Err(last)
+}
+
 /// One SMTP transaction. `Err` means the whole attempt failed temporarily
 /// (connection problems); per-recipient results otherwise.
 #[allow(clippy::too_many_arguments)]
 async fn transmit(app: &Shared, host: &str, port: u16, relay: bool, secure: bool, sender: &str, rcpts: &[String], raw: &[u8]) -> Result<Vec<(String, Outcome)>> {
-    let tcp = tokio::time::timeout(Duration::from_secs(30), TcpStream::connect((host, port))).await.map_err(|_| anyhow!("connect timeout"))??;
-    let mut c = Conn::new(Stream::Plain(tcp));
+    let mut c = Conn::new(Stream::Plain(connect(host, port, !relay && port == 25).await?));
     c.timeout = Duration::from_secs(300);
     if relay && port == 465 {
         c.connect_tls(tls::client_config(true), host).await?;
@@ -419,6 +450,32 @@ mod tests {
         assert_eq!(dot_stuff(b"a\r.\rb\n.\nc\r\n.\r\nd\r\n"), b"a\r\n..\r\nb\r\n..\r\nc\r\n..\r\nd\r\n.\r\n".to_vec());
         assert_eq!(backoff(0), 300);
         assert_eq!(backoff(99), 28_800);
+    }
+
+    #[test]
+    fn mail_servers_are_somewhere_else() {
+        for ip in ["127.0.0.1", "127.0.1.1", "0.0.0.0", "0.1.2.3", "169.254.169.254", "224.0.0.1", "255.255.255.255", "::1", "::", "fe80::1", "ff02::1", "::ffff:127.0.0.1"] {
+            assert!(!may_be_mail_server(ip.parse().unwrap()), "{ip}");
+        }
+        for ip in ["10.0.0.5", "192.168.1.9", "88.198.1.1", "fd00::5", "2a01:4f8::1", "::ffff:10.0.0.5"] {
+            assert!(may_be_mail_server(ip.parse().unwrap()), "{ip}");
+        }
+    }
+
+    /// The next address is tried when one doesn't answer.
+    #[tokio::test]
+    async fn a_dead_address_is_skipped() {
+        let l = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let good = l.local_addr().unwrap();
+        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap();
+        let wait = Duration::from_millis(300);
+        // The second is an address for examples, which nobody has.
+        let tcp = connect_first(&[closed, "192.0.2.1:25".parse().unwrap(), good], wait).await.unwrap();
+        assert_eq!(tcp.peer_addr().unwrap(), good);
+        assert!(connect_first(&[closed], wait).await.unwrap_err().to_string().contains("127.0.0.1"));
+        assert!(connect_first(&[], wait).await.is_err());
+        assert!(connect("127.0.0.1", good.port(), true).await.is_err());
+        assert!(connect("127.0.0.1", good.port(), false).await.is_ok());
     }
 
     /// A mail server that takes one message and keeps every byte it got.

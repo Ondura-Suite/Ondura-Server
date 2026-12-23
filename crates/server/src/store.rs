@@ -883,6 +883,12 @@ CREATE TABLE IF NOT EXISTS chat_notes (
     updated INTEGER NOT NULL,
     updated_by TEXT NOT NULL DEFAULT ''
 );
+-- MTA-STS policies that ask for TLS (see smtp::mtasts): host patterns, one per line.
+CREATE TABLE IF NOT EXISTS mta_sts (
+    domain TEXT PRIMARY KEY,
+    mx TEXT NOT NULL,
+    valid_until INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS link_previews (
     url TEXT PRIMARY KEY,
     data TEXT NOT NULL,
