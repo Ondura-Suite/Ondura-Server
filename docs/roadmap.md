@@ -11,8 +11,6 @@ data.
   (needs a WebRTC stack on the server: a crate exception, or an external
   SFU such as LiveKit or mediasoup; webinars already take 100 watching)
 - [ ] DANE (TLSA) for outbound delivery, once the resolver validates DNSSEC
-- [ ] `mail-auth` 0.15 with a newer Rust toolchain (clears the `rsa` and
-  `zip` advisories, see [SECURITY.md](../SECURITY.md))
 
 ## Tested with stand-ins only
 

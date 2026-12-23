@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
+use rustls::pki_types::{CertificateDer, pem::PemObject};
 
 use crate::smime::asn1::{self, Node};
 
@@ -68,7 +69,7 @@ fn tls_config(t: &Target) -> Result<Arc<rustls::ClientConfig>> {
         return Ok(crate::tls::client_config(true));
     }
     let mut roots = rustls::RootCertStore::empty();
-    for c in rustls_pemfile::certs(&mut t.ca_pem.as_bytes()) {
+    for c in CertificateDer::pem_slice_iter(t.ca_pem.as_bytes()) {
         roots.add(c.context("CA certificate")?).context("CA certificate")?;
     }
     if roots.is_empty() {

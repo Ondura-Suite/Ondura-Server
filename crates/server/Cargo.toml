@@ -13,6 +13,7 @@ repository.workspace = true
 libc = "0.2"
 anyhow = "1.0.104"
 argon2 = "0.6.0"
+aws-lc-rs = "1"
 axum = { version = "0.8.9", features = ["ws"] }
 base64 = "0.23.1"
 chrono = { version = "0.4.45", features = ["serde"] }
@@ -23,7 +24,8 @@ hex = "0.4.3"
 hickory-resolver = { version = "0.26.3", features = ["tokio"] }
 hyper = { version = "1.12.0", features = ["http1", "http2", "server"] }
 hyper-util = { version = "0.1.21", features = ["tokio", "server-auto", "service"] }
-mail-auth = { version = "0.13", features = ["generate"] }
+# Without its reports: they bring a ZIP library that Ondura has no use for.
+mail-auth = { version = "0.13", default-features = false, features = ["aws-lc-rs"] }
 mail-parser = "0.11.9"
 ondura-wbxml = { path = "../wbxml" }
 postgres = "0.19"
@@ -33,7 +35,6 @@ ring = "0.17"
 rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }
-rustls-pemfile = "2.2.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"

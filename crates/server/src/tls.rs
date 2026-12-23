@@ -8,6 +8,7 @@ use std::time::{Duration, SystemTime};
 use anyhow::{Context, Result, anyhow};
 use rustls::ServerConfig;
 use rustls::crypto::ring::sign::any_supported_type;
+use rustls::pki_types::pem::{self, PemObject};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
@@ -68,19 +69,18 @@ fn write_private_key(path: &Path, pem: &str) -> Result<()> {
 }
 
 fn load(cert: &Path, key: &Path) -> Result<CertifiedKey> {
-    let certs: Vec<CertificateDer<'static>> = rustls_pemfile::certs(&mut std::io::BufReader::new(
-        std::fs::File::open(cert).with_context(|| format!("open {}", cert.display()))?,
-    ))
-    .collect::<std::result::Result<_, _>>()
-    .with_context(|| format!("read certificates from {}", cert.display()))?;
+    let pem = std::fs::read(cert).with_context(|| format!("open {}", cert.display()))?;
+    let certs: Vec<CertificateDer<'static>> = CertificateDer::pem_slice_iter(&pem)
+        .collect::<std::result::Result<_, _>>()
+        .with_context(|| format!("read certificates from {}", cert.display()))?;
     if certs.is_empty() {
         return Err(anyhow!("no certificate in {}", cert.display()));
     }
-    let key: PrivateKeyDer<'static> = rustls_pemfile::private_key(&mut std::io::BufReader::new(
-        std::fs::File::open(key).with_context(|| format!("open {}", key.display()))?,
-    ))
-    .with_context(|| format!("read private key from {}", key.display()))?
-    .ok_or_else(|| anyhow!("no private key in {}", key.display()))?;
+    let pem = std::fs::read(key).with_context(|| format!("open {}", key.display()))?;
+    let key = match PrivateKeyDer::from_pem_slice(&pem) {
+        Err(pem::Error::NoItemsFound) => return Err(anyhow!("no private key in {}", key.display())),
+        k => k.with_context(|| format!("read private key from {}", key.display()))?,
+    };
     let signing = any_supported_type(&key).map_err(|e| anyhow!("unsupported private key: {e}"))?;
     Ok(CertifiedKey::new(certs, signing))
 }

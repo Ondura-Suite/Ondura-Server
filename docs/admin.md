@@ -397,6 +397,7 @@ Notes:
 - With the `autodiscover` CNAME the certificate must also cover `autodiscover.example.com` (`certbot … -d mail.example.com -d autodiscover.example.com`). The SRV record works without that.
 - Start DMARC with `p=none` if you are not sure all senders of the domain sign correctly, and tighten it later.
 - Long DKIM records: most DNS providers split them automatically. At Hetzner DNS, enter the value as one string.
+- **DKIM records from version 1.1.100 or older** (the value starts with `p=MIIBCgKCAQEA`) should be replaced with the one shown now (`p=MIIBIjANBgkqhkiG9w0`). It is the same key in the form everybody uses. OpenDKIM and SpamAssassin can't read the old one and report the signature as broken; nothing else has to change, and mail already signed stays valid.
 
 ## Accounts and mailboxes
 

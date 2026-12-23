@@ -8,6 +8,7 @@
 //! the Admin Center's texts; the texts themselves live in the Admin Center so
 //! they follow its language.
 
+use rustls::pki_types::{CertificateDer, pem::PemObject};
 use serde_json::{Value, json};
 use std::net::IpAddr;
 use std::path::Path;
@@ -155,7 +156,7 @@ fn tls_check(app: &App) -> Value {
         Ok(p) => p,
         Err(e) => return check("tls", "error", json!({ "path": file, "problem": "unreadable", "error": e.to_string() })),
     };
-    let Some(der) = rustls_pemfile::certs(&mut pem.as_slice()).filter_map(|c| c.ok()).next() else {
+    let Some(der) = CertificateDer::pem_slice_iter(&pem).find_map(|c| c.ok()) else {
         return check("tls", "error", json!({ "path": file, "problem": "unreadable", "error": "no certificate in the file" }));
     };
     let cert = match crate::smime::cert::Cert::parse(der.as_ref()) {

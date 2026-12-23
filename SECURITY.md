@@ -351,17 +351,12 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 
 ### Dependency advisories (`cargo audit`)
 
-- `rsa 0.9` — RUSTSEC-2023-0071 (Marvin timing side-channel), through
-  `mail-auth` for DKIM signing. Recovering a signing key over network timing is
-  impractical.
-- `zip` — advisories that all concern extracting archives to disk
-  (`ZipArchive::extract`), through `mail-auth`. Ondura Server never extracts
-  archives that way, so no code path reaches them.
-- `chrono`, `chrono-tz`, `rustls-pemfile` — flagged *unmaintained*, no fixed
-  version available. Informational.
+No known vulnerability applies (December 2026). `chrono` and `chrono-tz` are
+flagged *unmaintained*, without a problem in them.
 
-Both advisories go away with `mail-auth` 0.15, which needs a newer Rust
-toolchain than the build uses today.
+`mail-auth` is built without its report reader and its key generation, which
+would bring `zip` and `rsa` along: DKIM keys are made and used with
+`aws-lc-rs`, archives are read by Ondura's own `zipread.rs`.
 
 ## Deployment hardening checklist
 
