@@ -503,13 +503,15 @@ pub fn resolve_recipients(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> 
     let mut root = Element::new("ResolveRecipients:ResolveRecipients").with_text("ResolveRecipients:Status", "1");
     let Some(d) = doc else { return Ok(wbxml(&root)) };
     let options = d.child("ResolveRecipients:Options");
-    let max = options.and_then(|o| o.text_of("ResolveRecipients:MaxAmbiguousRecipients")).and_then(|v| v.trim().parse().ok()).unwrap_or(20usize).max(1);
+    let max = options.and_then(|o| o.text_of("ResolveRecipients:MaxAmbiguousRecipients")).and_then(|v| v.trim().parse().ok()).unwrap_or(20usize).clamp(1, 100);
     let availability = options.and_then(|o| o.child("ResolveRecipients:Availability")).and_then(|a| {
         let s = convert::parse_date(&a.text_of("ResolveRecipients:StartTime")?)?;
         let e = convert::parse_date(&a.text_of("ResolveRecipients:EndTime")?)?;
-        Some((s, e))
+        (s < e && e.saturating_sub(s) <= 62 * 86_400).then_some((s, e))
     });
-    for to in d.children_named("ResolveRecipients:To") {
+    let mut asked = 0;
+    // As many as the protocol allows.
+    for to in d.children_named("ResolveRecipients:To").take(1000) {
         let query = to.content();
         let mut users = match directory::resolve(&ctx.app, &query) {
             Some(u) => vec![u],
@@ -530,12 +532,15 @@ pub fn resolve_recipients(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> 
                 .with_text("ResolveRecipients:DisplayName", if u.name.is_empty() { u.email.clone() } else { u.name.clone() })
                 .with_text("ResolveRecipients:EmailAddress", u.email.clone());
             if let Some((s, e)) = availability {
-                let busy = calendar::busy_times(&ctx.app, u.id, s, e).unwrap_or_default();
-                rec.push(
-                    Element::new("ResolveRecipients:Availability")
-                        .with_text("ResolveRecipients:Status", "1")
-                        .with_text("ResolveRecipients:MergedFreeBusy", calendar::merged_free_busy(&busy, s, e, 30)),
-                );
+                asked += 1;
+                let answer = Element::new("ResolveRecipients:Availability");
+                rec.push(if asked > 100 {
+                    // More people than one request may ask about.
+                    answer.with_text("ResolveRecipients:Status", "160")
+                } else {
+                    let busy = calendar::busy_times(&ctx.app, u.id, s, e).unwrap_or_default();
+                    answer.with_text("ResolveRecipients:Status", "1").with_text("ResolveRecipients:MergedFreeBusy", calendar::merged_free_busy(&busy, s, e, 30))
+                });
             }
             r.push(rec);
         }

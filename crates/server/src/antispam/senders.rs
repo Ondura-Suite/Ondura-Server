@@ -63,6 +63,17 @@ impl Store {
         Ok(())
     }
 
+    /// Put who sent a message on the list. `false` when the message names no
+    /// complete address: "From: example.com" would stand for a whole domain,
+    /// chosen by whoever wrote the message.
+    pub fn junk_sender_of_mail(&self, user_id: i64, address: &str, blocked: bool) -> Result<bool> {
+        let complete = normalize(address).is_some_and(|e| e.contains('@'));
+        if complete {
+            self.junk_sender_set(user_id, address, blocked)?;
+        }
+        Ok(complete)
+    }
+
     pub fn junk_sender_remove(&self, user_id: i64, entry: &str) -> Result<()> {
         let e = normalize(entry).unwrap_or_else(|| entry.trim().to_ascii_lowercase());
         self.db().execute("DELETE FROM junk_senders WHERE user_id = ?1 AND entry = ?2", params![user_id, e])?;
@@ -116,5 +127,12 @@ mod tests {
         store.junk_sender_remove(1, "news.example.com").unwrap();
         assert_eq!(store.junk_senders(1).unwrap().len(), 1);
         assert!(store.junk_sender_set(1, "nonsense", true).is_err());
+        // The sender of a message is one address, never a domain.
+        assert!(store.junk_sender_of_mail(1, "New@Shop.example.com", true).unwrap());
+        assert_eq!(store.junk_listed(1, "new@shop.example.com").unwrap(), Listed::Blocked);
+        for odd in ["example.com", "@example.com", "", "x@", "a b@example.com"] {
+            assert!(!store.junk_sender_of_mail(1, odd, true).unwrap(), "{odd}");
+        }
+        assert_eq!(store.junk_listed(1, "anyone@example.com").unwrap(), Listed::No);
     }
 }

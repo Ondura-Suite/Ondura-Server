@@ -44,7 +44,8 @@ fn summary(item: &crate::store::Item) -> Value {
         "folder": item.folder_id,
         "subject": item.subject,
         "from": item.sender.as_ref().map(person_json),
-        "to": item.recipients.to.iter().map(person_json).collect::<Vec<_>>(),
+        // The list names the first one; the message itself has them all.
+        "to": item.recipients.to.iter().take(20).map(person_json).collect::<Vec<_>>(),
         "date": item.received,
         "preview": item.preview,
         "size": item.size,

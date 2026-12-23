@@ -1758,8 +1758,9 @@ async fn hidden_recipients_of_encrypted_mail() {
     let queued = |from: usize| -> Vec<(String, Vec<&str>)> {
         let sent: Vec<_> = app.store.queue().unwrap().into_iter().skip(from).collect();
         for q in &sent {
-            let text = String::from_utf8_lossy(&q.mime).to_ascii_lowercase();
-            assert!(!text.contains("bcc") && !text.contains("bert") && !text.contains("clara"), "{text}");
+            // Only the headers: any letters can follow each other in what is encrypted.
+            let head = String::from_utf8_lossy(&q.mime[..mime::find_header_end(&q.mime)]).to_ascii_lowercase();
+            assert!(!head.contains("bcc") && !head.contains("bert") && !head.contains("clara"), "{head}");
         }
         sent.iter().map(|q| (q.recipients.join(","), readers(&q.mime))).collect()
     };

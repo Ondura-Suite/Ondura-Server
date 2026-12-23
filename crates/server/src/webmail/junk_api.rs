@@ -26,10 +26,9 @@ pub fn mark(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if let Some(what) = b.sender.as_deref() {
         let raw = app.store.mime(item.id).map_err(internal)?.unwrap_or_default();
         let from = crate::mime::parse_meta(&raw).from.map(|p| p.email).unwrap_or_default();
-        if from.is_empty() {
+        if !app.store.junk_sender_of_mail(user.id, &from, what == "block").map_err(internal)? {
             return Err(bad("The message has no sender."));
         }
-        app.store.junk_sender_set(user.id, &from, what == "block").map_err(internal)?;
     }
     app.store.move_item(item.id, target.id, WRITER).map_err(internal)?;
     Ok(json!({ "ok": true, "folder": target.id }))

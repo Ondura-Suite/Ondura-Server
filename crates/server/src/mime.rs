@@ -34,6 +34,57 @@ pub struct MailMeta {
     pub calendar: Option<String>,
 }
 
+impl MailMeta {
+    /// As it is kept beside the message for lists of messages. A sender can
+    /// put megabytes into a header, and each of these is read again for every
+    /// row, whenever a folder is opened; the message itself keeps all of it.
+    pub fn for_lists(mut self) -> MailMeta {
+        const TEXT: usize = 2_000;
+        const ADDRESSES: usize = 400_000;
+        let cut = |s: &mut String, most: usize| {
+            if let Some((i, _)) = s.char_indices().nth(most) {
+                s.truncate(i);
+            }
+        };
+        cut(&mut self.subject, TEXT);
+        let mut room = ADDRESSES;
+        for p in self.from.iter_mut().chain(&mut self.to).chain(&mut self.cc).chain(&mut self.bcc).chain(&mut self.reply_to) {
+            cut(&mut p.name, 300);
+        }
+        for list in [&mut self.reply_to, &mut self.to, &mut self.cc, &mut self.bcc] {
+            let mut n = 0;
+            list.retain(|p| {
+                let takes = p.name.len() + p.email.len() + 30;
+                let fits = n < 5_000 && p.email.len() <= 1_000 && takes <= room;
+                if fits {
+                    n += 1;
+                    room -= takes;
+                }
+                fits
+            });
+        }
+        for id in [&mut self.message_id, &mut self.in_reply_to].into_iter().flatten() {
+            cut(id, TEXT);
+        }
+        // The message that began the thread, and the last ones.
+        if let Some(refs) = self.references.as_mut().filter(|r| r.len() > 16_000) {
+            let ids: Vec<&str> = refs.split(' ').filter(|id| id.len() <= TEXT).collect();
+            let mut room = 12_000usize;
+            let last = ids.iter().rev().take_while(|id| {
+                room = room.saturating_sub(id.len() + 1);
+                room > 0
+            });
+            let last = last.count();
+            *refs = ids.first().into_iter().chain(&ids[(ids.len() - last).max(1).min(ids.len())..]).copied().collect::<Vec<_>>().join(" ");
+        }
+        self.calendar = self.calendar.and_then(crate::ical::condensed);
+        if self.calendar.is_none() && self.message_class.starts_with("IPM.Schedule.") {
+            self.message_class = "IPM.Note".into();
+        }
+        self
+    }
+}
+
 /// A header's text as one line. An encoded word can decode to anything,
 /// line breaks included, and what is kept here is later written into
 /// protocol answers (IMAP, XML) and headers of replies, where a line break
@@ -286,37 +337,53 @@ pub struct AttachmentInfo {
     pub inline: bool,
 }
 
+/// The attachments of a message with their content, one after the other
+/// until `f` has seen enough (`false`). Whoever needs several of them takes
+/// this: a message can hold a hundred thousand, and `attachment_data` reads
+/// all of it for each.
+pub fn each_attachment(raw: &[u8], mut f: impl FnMut(AttachmentInfo, &[u8]) -> bool) {
+    let Some(msg) = parse(raw) else { return };
+    for (index, p) in msg.attachments().enumerate().filter(|(_, p)| !p.is_content_type("text", "calendar")) {
+        let content_type = p
+            .content_type()
+            .map(|c| format!("{}/{}", c.ctype(), c.subtype().unwrap_or("octet-stream")))
+            .unwrap_or_else(|| "application/octet-stream".into());
+        let info = AttachmentInfo {
+            index,
+            name: p.attachment_name().map(str::to_string).unwrap_or_else(|| format!("attachment-{}", index + 1)),
+            content_type,
+            size: p.contents().len(),
+            content_id: p.content_id().map(|c| c.trim_matches(['<', '>']).to_string()),
+            inline: is_inline_image(p),
+        };
+        let data = match &p.body {
+            PartType::Message(m) => &m.raw_message,
+            _ => p.contents(),
+        };
+        if !f(info, data) {
+            return;
+        }
+    }
+}
+
 pub fn attachments(raw: &[u8]) -> Vec<AttachmentInfo> {
-    let Some(msg) = parse(raw) else { return vec![] };
-    msg.attachments()
-        .enumerate()
-        .filter(|(_, p)| !p.is_content_type("text", "calendar"))
-        .map(|(index, p)| {
-            let content_type = p
-                .content_type()
-                .map(|c| format!("{}/{}", c.ctype(), c.subtype().unwrap_or("octet-stream")))
-                .unwrap_or_else(|| "application/octet-stream".into());
-            AttachmentInfo {
-                index,
-                name: p.attachment_name().map(str::to_string).unwrap_or_else(|| format!("attachment-{}", index + 1)),
-                content_type,
-                size: p.contents().len(),
-                content_id: p.content_id().map(|c| c.trim_matches(['<', '>']).to_string()),
-                inline: is_inline_image(p),
-            }
-        })
-        .collect()
+    let mut out = Vec::new();
+    each_attachment(raw, |info, _| {
+        out.push(info);
+        true
+    });
+    out
 }
 
 pub fn attachment_data(raw: &[u8], index: usize) -> Option<(AttachmentInfo, Vec<u8>)> {
-    let info = attachments(raw).into_iter().find(|a| a.index == index)?;
-    let msg = parse(raw)?;
-    let part = msg.attachments().nth(index)?;
-    let data = match &part.body {
-        PartType::Message(m) => m.raw_message.to_vec(),
-        _ => part.contents().to_vec(),
-    };
-    Some((info, data))
+    let mut found = None;
+    each_attachment(raw, |info, data| {
+        if info.index == index {
+            found = Some((info, data.to_vec()));
+        }
+        found.is_none()
+    });
+    found
 }
 
 /// Very small HTML → text conversion for previews and plain-text bodies.
@@ -598,11 +665,12 @@ impl Outgoing {
 
 /// Attachments of a message as files (to rebuild it).
 pub fn files_of(raw: &[u8]) -> Vec<File> {
-    attachments(raw)
-        .into_iter()
-        .filter_map(|a| attachment_data(raw, a.index))
-        .map(|(info, data)| File { name: info.name, content_type: info.content_type, data, content_id: info.content_id, inline: info.inline })
-        .collect()
+    let mut out = Vec::new();
+    each_attachment(raw, |info, data| {
+        out.push(File { name: info.name, content_type: info.content_type, data: data.to_vec(), content_id: info.content_id, inline: info.inline });
+        true
+    });
+    out
 }
 
 /// The same message with a different set of attachments.
@@ -795,14 +863,9 @@ pub fn without_fields(raw: &[u8], drop: impl Fn(&str, &str) -> bool) -> Cow<'_, 
 /// All recipient addresses (To, Cc, Bcc) of a message.
 pub fn recipients(raw: &[u8]) -> Vec<String> {
     let meta = parse_meta(raw);
-    let mut out: Vec<String> = Vec::new();
-    for p in meta.to.iter().chain(&meta.cc).chain(&meta.bcc) {
-        let e = p.email.to_ascii_lowercase();
-        if e.contains('@') && !out.contains(&e) {
-            out.push(e);
-        }
-    }
-    out
+    let mut seen = std::collections::HashSet::new();
+    let all = meta.to.iter().chain(&meta.cc).chain(&meta.bcc).map(|p| p.email.to_ascii_lowercase());
+    all.filter(|e| e.contains('@') && seen.insert(e.clone())).collect()
 }
 
 /// Wrap the original message for a reply/forward created by the server

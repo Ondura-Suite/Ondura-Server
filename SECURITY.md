@@ -122,6 +122,17 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   certificates and documents.
   The parsers run in randomised smoke tests on every CI run and in
   coverage-guided fuzzers; see [docs/fuzzing.md](docs/fuzzing.md).
+- **Large invitations and headers.** What anyone can send by mail costs the
+  server about as much as it is long. Of a calendar text at most 50,000
+  events are read, with 5,000 people and 10,000 changed dates each; the
+  dates of a series are calculated and not counted up from its start, so one
+  that began in the year 1 opens as fast as a new one. A message brings at
+  most 100 meetings into the calendar, a room answers ten and looks at its
+  calendar once for each. Lists of messages carry the subject, recipients and
+  references shortened (2,000 characters, 5,000 people), as they are loaded
+  for every row; the message itself keeps everything. `hostile_text.rs` tries
+  such texts with a limit on the time. Free/busy times and calendars are given
+  for at most two years at once.
 - **Text from senders in what the server writes.** A subject, a name or
   an address can decode to anything, line breaks and zero bytes included,
   and a message's bytes need not be text at all. None of it can end the

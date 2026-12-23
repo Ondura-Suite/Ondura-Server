@@ -1586,7 +1586,7 @@ Install the new package over the old one (`apt install ./ondura-server_<new>.deb
 | Exchange ActiveSync | Versions 12.0–14.1: Provision (security policy, remote wipe), FolderSync and folder commands, Sync (mail, calendar, contacts, tasks, notes; windowing, filters, long polling), Ping (push), GetItemEstimate, SendMail, SmartReply, SmartForward, MoveItems, ItemOperations (fetch, attachments, empty folder), MeetingResponse, Settings (automatic replies, device and user information), ResolveRecipients (with free/busy), Search (address book and mailbox), ValidateCert |
 | Exchange Web Services | Folders (get, find, create, update, move, delete, empty, hierarchy sync), items (find with paging, restrictions, sorting and search; calendar view with recurring series; get with MIME content; create, update, delete, move, copy, send; item sync), meeting requests, replies and cancellations, attachments, ResolveNames, automatic replies, free/busy (GetUserAvailability), room lists, streaming and pull notifications, mail tips |
 | Autodiscover | POX (`/autodiscover/autodiscover.xml`, Outlook and mobile schema) and JSON (`/autodiscover/autodiscover.json`) |
-| iCalendar (iTIP) | Invitations, replies and cancellations by mail with other systems |
+| iCalendar (iTIP) | Invitations, replies and cancellations by mail with other systems. A message brings at most 100 meetings into the calendar (a room answers 10); calendars with more events are imported as a file |
 
 **Notes over EWS and ActiveSync.** A note's notebook and section appear as
 the categories `Notebook: <name>` and `Section: <name>`; changing or adding

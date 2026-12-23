@@ -58,7 +58,8 @@ fn writable_event(app: &Shared, user: &User, id: i64) -> Result<(crate::store::I
 }
 
 /// `times` is (start, end, original_start) in UTC seconds.
-fn occurrence_json(item_id: i64, folder: i64, e: &Event, times: (i64, i64, i64), is_recurring: bool, ex: Option<&crate::model::Exception>) -> Value {
+/// `meet` is the link to its call, looked up once for all of a series.
+fn occurrence_json(item_id: i64, folder: i64, e: &Event, meet: Option<&str>, times: (i64, i64, i64), ex: Option<&crate::model::Exception>) -> Value {
     let (start, end, original) = times;
     let subject = ex.and_then(|x| x.subject.clone()).unwrap_or_else(|| e.subject.clone());
     let location = ex.and_then(|x| x.location.clone()).unwrap_or_else(|| e.location.clone());
@@ -74,7 +75,7 @@ fn occurrence_json(item_id: i64, folder: i64, e: &Event, times: (i64, i64, i64),
         "end": end,
         "allDay": all_day,
         "tz": e.tz,
-        "isRecurring": is_recurring,
+        "isRecurring": e.recurrence.is_some(),
         "occurrenceStart": original,
         "busy": format!("{:?}", e.busy).to_ascii_lowercase(),
         "organizer": e.organizer.as_ref().map(|p| json!({ "name": p.name, "email": p.email })),
@@ -82,7 +83,7 @@ fn occurrence_json(item_id: i64, folder: i64, e: &Event, times: (i64, i64, i64),
         "response": format!("{:?}", e.response).to_ascii_lowercase(),
         "cancelled": e.cancelled,
         "reminder": reminder,
-        "meetUrl": meeting_link(&e.body),
+        "meetUrl": meet,
     })
 }
 
@@ -107,6 +108,9 @@ pub fn list(app: &Shared, user: &User, query: &str) -> ApiResult {
     if to <= from {
         return Err(bad("to must be after from"));
     }
+    if to.saturating_sub(from) > crate::calendar::MOST_DAYS * 86_400 {
+        return Err(bad("At most two years at once."));
+    }
     let (owner, access) = calendar_owner(app, user, get("owner"))?;
     let mut out = Vec::new();
     for folder in calendar_folders(app, owner)? {
@@ -118,14 +122,14 @@ pub fn list(app: &Shared, user: &User, query: &str) -> ApiResult {
                 continue;
             }
             let editable = may_edit(user, &item, &e, access);
-            let recurring = e.recurrence.is_some();
-            let occurrences: Vec<_> = if recurring {
+            let meet = meeting_link(&e.body);
+            let occurrences: Vec<_> = if e.recurrence.is_some() {
                 e.occurrences(from, to).into_iter().map(|o| (o.start, o.end, o.original_start, o.exception)).collect()
             } else {
                 vec![(e.start, e.end, e.start, None)]
             };
             for (start, end, original, ex) in occurrences {
-                let mut v = occurrence_json(item.id, folder, &e, (start, end, original), recurring, ex.as_ref());
+                let mut v = occurrence_json(item.id, folder, &e, meet.as_deref(), (start, end, original), ex.as_ref());
                 v["owner"] = json!(owner);
                 v["canEdit"] = json!(editable);
                 if blocks_only {
@@ -258,7 +262,7 @@ pub async fn freebusy(app: &Shared, user: &User, query: &str) -> ApiResult {
     let num = |k: &str| param(k).and_then(|v| v.parse::<i64>().ok());
     let from = num("from").ok_or_else(|| bad("from required"))?;
     let to = num("to").ok_or_else(|| bad("to required"))?;
-    if to <= from || to - from > 62 * 86_400 {
+    if to <= from || to.saturating_sub(from) > 62 * 86_400 {
         return Err(bad("invalid range"));
     }
     let emails = param("emails").map(|v| super::mail_api::decode(&v)).unwrap_or_default();
@@ -584,7 +588,7 @@ pub fn rooms(app: &Shared, user: &User, query: &str) -> ApiResult {
     let param = |k: &str| query.split('&').filter_map(|p| p.split_once('=')).find(|(x, _)| *x == k).map(|(_, v)| super::mail_api::decode(v));
     let from: i64 = param("from").and_then(|v| v.parse().ok()).ok_or_else(|| bad("from required"))?;
     let to: i64 = param("to").and_then(|v| v.parse().ok()).ok_or_else(|| bad("to required"))?;
-    if to <= from || to - from > 62 * 86_400 {
+    if to <= from || to.saturating_sub(from) > 62 * 86_400 {
         return Err(bad("invalid range"));
     }
     let uid = param("uid").unwrap_or_default();
@@ -785,17 +789,19 @@ pub fn unsubscribe(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 pub fn subscription_events(app: &Shared, user: &User, query: &str) -> ApiResult {
     let get = |k: &str| query.split('&').filter_map(|p| p.split_once('=')).find(|(x, _)| *x == k).and_then(|(_, v)| v.parse::<i64>().ok());
     let (id, from, to) = (get("id").ok_or_else(|| bad("id required"))?, get("from").ok_or_else(|| bad("from required"))?, get("to").ok_or_else(|| bad("to required"))?);
-    if to <= from || to - from > 62 * 86_400 {
+    if to <= from || to.saturating_sub(from) > 62 * 86_400 {
         return Err(bad("invalid range"));
     }
     let data = app.store.subscription_data(user.id, id).map_err(internal)?.ok_or_else(super::not_found)?;
     let cal = crate::ical::parse(&data);
     let mut out = Vec::new();
     for e in &cal.events {
+        let meet = meeting_link(&e.body);
+        let description: String = e.body.chars().take(20_000).collect();
         for o in e.occurrences(from, to) {
-            let mut v = occurrence_json(0, 0, e, (o.start, o.end, o.original_start), e.recurrence.is_some(), o.exception.as_ref());
+            let mut v = occurrence_json(0, 0, e, meet.as_deref(), (o.start, o.end, o.original_start), o.exception.as_ref());
             v["subscription"] = json!(id);
-            v["description"] = json!(e.body);
+            v["description"] = json!(description);
             out.push(v);
         }
     }

@@ -274,3 +274,97 @@ fn certificates() {
         let _ = (cert::pem_blocks(t, "CERTIFICATE"), cert::Cert::all_from_pem(t), crl::Crl::parse(t.as_bytes()).is_ok(), ocsp::Response::parse(t.as_bytes()).is_ok());
     });
 }
+
+/// Text made to cost far more than its length. The work may grow with a
+/// text but not with its square: what is tried here took minutes before, so
+/// the limit leaves plenty of room for slow machines.
+fn quick<T>(what: &str, f: impl FnOnce() -> T) -> T {
+    let begun = std::time::Instant::now();
+    let out = f();
+    assert!(begun.elapsed().as_secs() < 20, "{what} took {:?}", begun.elapsed());
+    out
+}
+
+fn stamp(at: i64) -> String {
+    chrono::DateTime::from_timestamp(at, 0).unwrap().format("%Y%m%dT%H%M%SZ").to_string()
+}
+
+#[test]
+fn large_invitations() {
+    let start = 1_577_869_200;
+    let invitation = |lines: &str| format!("BEGIN:VCALENDAR\nMETHOD:REQUEST\nBEGIN:VEVENT\nUID:a\nDTSTART:{}\nDTEND:{}\n{lines}END:VEVENT\nEND:VCALENDAR\n", stamp(start), stamp(start + 3600));
+
+    // Excluded dates, in one line and in many.
+    let dates: Vec<String> = (0..200_000).map(|i| stamp(start + i * 3600)).collect();
+    for lines in [format!("RRULE:FREQ=DAILY\nEXDATE:{}\n", dates.join(",")), format!("RRULE:FREQ=DAILY\nEXDATE:{}\n", dates.join("\nEXDATE:"))] {
+        let text = invitation(&lines);
+        quick("excluded dates", || {
+            let e = crate::ical::parse(&text).events.remove(0);
+            assert_eq!(e.exceptions.len(), 10_000);
+            assert_eq!(e.occurrences(start + 420 * 86_400, start + 427 * 86_400).len(), 7);
+        });
+    }
+
+    // Changed dates of many series, and parts nested without end.
+    let mut text = String::from("BEGIN:VCALENDAR\n");
+    for i in 0..40_000 {
+        text.push_str(&format!("BEGIN:VEVENT\nUID:u{}\nDTSTART:{}\nRRULE:FREQ=DAILY\nEND:VEVENT\n", i % 20_000, stamp(start)));
+        text.push_str(&format!("BEGIN:VEVENT\nUID:u{}\nDTSTART:{}\nRECURRENCE-ID:{}\nEND:VEVENT\n", i % 20_000, stamp(start), stamp(start + i)));
+    }
+    assert!(quick("changed dates", || crate::ical::parse(&text).events.len()) <= crate::ical::MAX_EVENTS);
+    let text = format!("{}{}", "BEGIN:VEVENT\nBEGIN:VALARM\n".repeat(100_000), "TRIGGER:-PT5M\nDTSTART:1\n".repeat(100_000));
+    assert!(quick("nested parts", || crate::ical::parse(&text).events.len()) <= crate::ical::MAX_EVENTS);
+
+    // Very many people are cut off, and aren't written once more for every
+    // changed date.
+    let people: String = (0..20_000).map(|i| format!("ATTENDEE:mailto:person{i}@example.com\n")).collect();
+    let mut text = invitation(&format!("RRULE:FREQ=DAILY\nDESCRIPTION:{}\n{people}", "x".repeat(100_000))).replace("END:VCALENDAR\n", "");
+    for i in 0..2_000 {
+        let day = stamp(start + i * 86_400);
+        text.push_str(&format!("BEGIN:VEVENT\nUID:a\nDTSTART:{day}\nRECURRENCE-ID:{day}\nSUMMARY:Another title\nEND:VEVENT\n"));
+    }
+    let e = crate::ical::parse(&text).events.remove(0);
+    assert_eq!((e.attendees.len(), e.exceptions.len()), (5_000, 2_000));
+    let written = quick("writing", || crate::ical::write(&e, &crate::ical::WriteOptions { method: "PUBLISH", reply_from: None, occurrence: None }));
+    assert!(written.len() < 30_000_000, "{}", written.len());
+    assert_eq!(written.matches("SUMMARY:Another title").count(), 2_000);
+}
+
+/// What is read again for every row of a list of messages has an end, and
+/// the message is still found by it.
+#[test]
+fn large_mails_in_lists() {
+    let calendar = |text: String| format!("From: a@example.com\r\nContent-Type: text/calendar; method=REQUEST\r\n\r\nBEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\nBEGIN:VEVENT\r\nUID:a\r\nDTSTART:20261201T090000Z\r\n{text}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n");
+    let people: String = (0..100_000).map(|i| format!("Person {i} <p{i}@example.com>,\r\n ")).collect();
+    let raw = format!(
+        "From: {long} <a@example.com>\r\nTo: {people}x@example.com\r\nCc: {people}y@example.com\r\nSubject: {long}\r\nMessage-ID: <{long}@example.com>\r\nReferences: <first@example.com> {}<last@example.com>\r\n\r\nHello",
+        "<between@example.com>\r\n ".repeat(100_000),
+        long = "ä".repeat(200_000),
+    );
+    let m = quick("headers", || crate::mime::parse_meta(raw.as_bytes()).for_lists());
+    let row = serde_json::to_string(&(&m.subject, &m.from, &m.to, &m.cc, &m.message_id, &m.references)).unwrap();
+    assert!(row.len() < 1_000_000, "{}", row.len());
+    assert_eq!((m.subject.chars().count(), m.to.len()), (2_000, 5_000));
+    assert_eq!((m.to[0].email.as_str(), m.preview.as_str()), ("p0@example.com", "Hello"));
+    let refs = m.references.unwrap();
+    assert!(refs.starts_with("<first@example.com> ") && refs.ends_with(" <last@example.com>") && refs.len() <= 16_000);
+    assert_eq!(crate::mime::recipients(raw.as_bytes()).len(), 100_002);
+
+    // The lines nothing here reads go first, then the calendar as a whole.
+    let m = crate::mime::parse_meta(calendar(format!("SUMMARY:Planning\r\nX-ALT-DESC:{}", "y".repeat(3_000_000))).as_bytes()).for_lists();
+    assert_eq!(m.message_class, "IPM.Schedule.Meeting.Request");
+    let kept = m.calendar.unwrap();
+    assert!(kept.len() < 1_000 && crate::ical::parse(&kept).events[0].subject == "Planning");
+    let m = crate::mime::parse_meta(calendar("ATTENDEE:mailto:someone@example.com\r\n".repeat(100_000)).as_bytes()).for_lists();
+    assert_eq!((m.message_class.as_str(), m.calendar), ("IPM.Note", None));
+
+    // Each attachment is read once.
+    let mut raw = String::from("From: a@example.com\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n");
+    for i in 0..20_000 {
+        raw.push_str(&format!("--b\r\nContent-Type: text/plain; name=a{i}.txt\r\nContent-Disposition: attachment; filename=a{i}.txt\r\n\r\n{i}\r\n"));
+    }
+    raw.push_str("--b--\r\n");
+    let files = quick("attachments", || crate::mime::files_of(raw.as_bytes()));
+    assert_eq!((files.len(), files[777].name.as_str(), files[777].data.as_slice()), (20_000, "a777.txt", &b"777"[..]));
+    quick("text of attachments", || crate::dlp::attachments_text(raw.as_bytes()));
+}

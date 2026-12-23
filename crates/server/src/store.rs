@@ -1776,9 +1776,12 @@ fn rule_matches(rule: &Rule, item: &Item) -> bool {
     }
 }
 
-/// The item columns with a table alias, for joins.
-pub(crate) fn item_columns(alias: &str) -> String {
-    ITEM_COLUMNS.split(", ").map(|c| format!("{alias}.{c}")).collect::<Vec<_>>().join(", ")
+/// The item columns for a list, of the table named `i`. The calendar text of
+/// a meeting message stays out, since it can be long and a list is loaded as
+/// a whole; `Store::meeting_text` gets it for the message that needs it.
+pub(crate) fn list_columns() -> String {
+    let column = |c: &str| if c == "data" { "CASE WHEN i.kind = 'mail' THEN NULL ELSE i.data END".to_string() } else { format!("i.{c}") };
+    ITEM_COLUMNS.split(", ").map(column).collect::<Vec<_>>().join(", ")
 }
 
 pub(crate) fn item_row(r: &Row) -> Result<Item> {
@@ -3214,7 +3217,7 @@ impl Store {
     // -------------------------------------------------------------- items
 
     pub fn insert_mail(&self, m: NewMail<'_>) -> Result<i64> {
-        let meta = mime::parse_meta(m.mime);
+        let meta = mime::parse_meta(m.mime).for_lists();
         let recipients = Recipients { to: meta.to.clone(), cc: meta.cc.clone(), bcc: meta.bcc.clone(), reply_to: meta.reply_to.clone() };
         let id = {
             let mut db = self.db();
@@ -3329,7 +3332,7 @@ impl Store {
     /// unless it was a draft.
     pub fn replace_mime(&self, id: i64, raw: &[u8], writer: &str) -> Result<()> {
         let item = self.item(id)?.ok_or_else(|| anyhow!("item not found"))?;
-        let meta = mime::parse_meta(raw);
+        let meta = mime::parse_meta(raw).for_lists();
         let recipients = Recipients { to: meta.to.clone(), cc: meta.cc.clone(), bcc: meta.bcc.clone(), reply_to: meta.reply_to.clone() };
         {
             let mut db = self.db();
@@ -3437,6 +3440,11 @@ impl Store {
         self.db_read().query_row(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE id = ?1"), [id], item_from_row).optional()
     }
 
+    /// The calendar text of a meeting message, which lists leave out.
+    pub fn meeting_text(&self, item: &Item) -> Option<String> {
+        item.data.clone().or_else(|| self.item(item.id).ok().flatten()?.data)
+    }
+
     pub fn mime(&self, id: i64) -> Result<Option<Vec<u8>>> {
         Ok(self.db_read().query_row("SELECT mime FROM items WHERE id = ?1", [id], |r| r.get::<_, Option<Vec<u8>>>(0)).optional()?.flatten())
     }
@@ -3444,7 +3452,7 @@ impl Store {
     /// Items of a folder, newest first.
     pub fn items(&self, folder_id: i64, offset: i64, limit: i64) -> Result<Vec<Item>> {
         let db = self.db_read();
-        let st = db.prepare(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE folder_id = ?1 ORDER BY received DESC, id DESC LIMIT ?2 OFFSET ?3"))?;
+        let st = db.prepare(&format!("SELECT {} FROM items i WHERE i.folder_id = ?1 ORDER BY i.received DESC, i.id DESC LIMIT ?2 OFFSET ?3", list_columns()))?;
         let rows = st.query_map(params![folder_id, limit, offset], item_from_row)?;
         Ok(rows)
     }
@@ -3453,7 +3461,7 @@ impl Store {
     /// sequence an IMAP client sees. (Backs SELECT/FETCH/SEARCH.)
     pub fn mailbox_items(&self, folder_id: i64) -> Result<Vec<Item>> {
         let db = self.db_read();
-        let st = db.prepare(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE folder_id = ?1 AND kind = 'mail' ORDER BY imap_uid"))?;
+        let st = db.prepare(&format!("SELECT {} FROM items i WHERE i.folder_id = ?1 AND i.kind = 'mail' ORDER BY i.imap_uid", list_columns()))?;
         st.query_map([folder_id], item_from_row)
     }
 
@@ -3493,7 +3501,7 @@ impl Store {
     /// Mail items with this `Message-ID` in every mailbox (for recall).
     pub fn mail_by_message_id(&self, message_id: &str) -> Result<Vec<Item>> {
         let db = self.db_read();
-        let st = db.prepare(&format!("SELECT {ITEM_COLUMNS} FROM items WHERE kind = 'mail' AND message_id = ?1 ORDER BY user_id, id"))?;
+        let st = db.prepare(&format!("SELECT {} FROM items i WHERE i.kind = 'mail' AND i.message_id = ?1 ORDER BY i.user_id, i.id", list_columns()))?;
         let rows = st.query_map([message_id], item_from_row)?;
         Ok(rows)
     }
@@ -3512,17 +3520,17 @@ impl Store {
     pub fn search(&self, user_id: i64, folder_ids: &[i64], query: &str, limit: i64) -> Result<Vec<Item>> {
         let words: Vec<String> = query.split_whitespace().map(|w| format!("%{}%", w.replace(['%', '_'], ""))).filter(|w| w.len() > 2).collect();
         let db = self.db_read();
-        let mut sql = format!("SELECT {ITEM_COLUMNS} FROM items WHERE user_id = ?1");
+        let mut sql = format!("SELECT {} FROM items i WHERE i.user_id = ?1", list_columns());
         if !folder_ids.is_empty() {
-            sql.push_str(&format!(" AND folder_id IN ({})", folder_ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",")));
+            sql.push_str(&format!(" AND i.folder_id IN ({})", folder_ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",")));
         }
         for i in 0..words.len() {
             let p = i + 2;
             sql.push_str(&format!(
-                " AND (subject LIKE ?{p} OR COALESCE(sender, '') LIKE ?{p} OR recipients LIKE ?{p} OR preview LIKE ?{p} OR COALESCE(body_text, '') LIKE ?{p} OR COALESCE(data, '') LIKE ?{p})"
+                " AND (i.subject LIKE ?{p} OR COALESCE(i.sender, '') LIKE ?{p} OR i.recipients LIKE ?{p} OR i.preview LIKE ?{p} OR COALESCE(i.body_text, '') LIKE ?{p} OR COALESCE(i.data, '') LIKE ?{p})"
             ));
         }
-        sql.push_str(&format!(" ORDER BY received DESC LIMIT {}", limit.max(1)));
+        sql.push_str(&format!(" ORDER BY i.received DESC LIMIT {}", limit.max(1)));
         let st = db.prepare(&sql)?;
         let mut values: Vec<crate::db::Val> = vec![user_id.into()];
         values.extend(words.into_iter().map(crate::db::Val::from));
@@ -3540,7 +3548,7 @@ impl Store {
         let filter = if exclude_writer.is_some() { " AND writer != ?3" } else { "" };
         let mut out = Vec::new();
         {
-            let sql = format!("SELECT {ITEM_COLUMNS} FROM items WHERE folder_id = ?1 AND modseq > ?2{filter} ORDER BY modseq");
+            let sql = format!("SELECT {} FROM items i WHERE i.folder_id = ?1 AND i.modseq > ?2{filter} ORDER BY i.modseq", list_columns());
             let mut p: Vec<crate::db::Val> = vec![folder_id.into(), since.into()];
             if let Some(w) = exclude_writer {
                 p.push(w.into());

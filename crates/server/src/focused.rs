@@ -148,7 +148,7 @@ impl Store {
 
     /// Messages of a folder in the Focused (`other == false`) or Other view.
     pub fn items_split(&self, folder_id: i64, other: bool, offset: i64, limit: i64) -> Result<Vec<Item>> {
-        let cols = crate::store::item_columns("i");
+        let cols = crate::store::list_columns();
         let cond = if other { "EXISTS" } else { "NOT EXISTS" };
         let db = self.db_read();
         let st = db.prepare(&format!(

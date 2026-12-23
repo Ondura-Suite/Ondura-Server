@@ -428,7 +428,7 @@ fn free_busy(app: &Shared, body: &Bytes) -> Response {
         }
     }
     let (Some(from), Some(to)) = (from, to) else { return status(StatusCode::BAD_REQUEST) };
-    if to <= from || to - from > 62 * 86_400 || people.len() > 50 {
+    if to <= from || to.saturating_sub(from) > 62 * 86_400 || people.len() > 50 {
         return status(StatusCode::BAD_REQUEST);
     }
     let stamp = |t: i64| chrono_like(t);

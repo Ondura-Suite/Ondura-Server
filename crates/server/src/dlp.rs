@@ -358,17 +358,18 @@ fn zip_text(data: &[u8], depth: usize, effort: &Effort) -> Option<String> {
 pub fn attachments_text(raw: &[u8]) -> String {
     let effort = Effort::new();
     let mut out = String::new();
-    for a in crate::mime::attachments(raw).iter().filter(|a| !a.inline).take(50) {
-        if let Some((info, data)) = crate::mime::attachment_data(raw, a.index)
-            && let Some(t) = text_within(&info.name, &info.content_type, &data, &effort)
-        {
+    let mut left = 50;
+    crate::mime::each_attachment(raw, |info, data| {
+        if info.inline {
+            return true;
+        }
+        if let Some(t) = text_within(&info.name, &info.content_type, data, &effort) {
             out.push_str(&t);
             out.push('\n');
         }
-        if out.len() > MAX_TEXT {
-            break;
-        }
-    }
+        left -= 1;
+        left > 0 && out.len() <= MAX_TEXT
+    });
     out
 }
 

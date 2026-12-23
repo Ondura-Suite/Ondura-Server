@@ -11,7 +11,7 @@ use super::write::{event_xml, folder_xml, item_xml, utc};
 use super::{Ctx, EwsError, EwsResult, ItemRef, Shape, class_element, folder_in, item_id_xml, item_ref, load_item, message, resolve_folder, wrap};
 use crate::calendar;
 use crate::mime;
-use crate::model::{Event, FolderClass, ItemKind, Occurrence, Person, Response, flags};
+use crate::model::{Event, FolderClass, ItemKind, Person, Response, flags};
 use crate::smtp::submit;
 use crate::store::{Change, Folder, Item, NewMail, now};
 use crate::xml::Node;
@@ -377,7 +377,7 @@ pub fn find_item(ctx: &Ctx, op: &Node) -> EwsResult<String> {
 fn calendar_view(ctx: &Ctx, folder: &Folder, view: &Node, shape: &Shape) -> EwsResult<String> {
     let from = view.attr("StartDate").and_then(|s| parse_time(s, ctx.tz)).ok_or_else(|| EwsError::new("ErrorInvalidRequest", "CalendarView needs StartDate"))?;
     let to = view.attr("EndDate").and_then(|s| parse_time(s, ctx.tz)).ok_or_else(|| EwsError::new("ErrorInvalidRequest", "CalendarView needs EndDate"))?;
-    if to - from > 2 * 366 * 86_400 {
+    if to.saturating_sub(from) > 2 * 366 * 86_400 {
         return Err(EwsError::new("ErrorCalendarViewRangeTooBig", "The time range of a calendar view may be at most two years."));
     }
     let max: usize = view.attr("MaxEntriesReturned").and_then(|m| m.parse().ok()).unwrap_or(1000);
@@ -400,17 +400,12 @@ fn calendar_view(ctx: &Ctx, folder: &Folder, view: &Node, shape: &Shape) -> EwsR
 
 // --------------------------------------------------------------- GetItem
 
-fn occurrence_of(e: &Event, original: i64) -> Option<Occurrence> {
-    let span = (e.end - e.start).max(0);
-    e.occurrences(original - 400 * 86_400, original + span + 400 * 86_400).into_iter().find(|o| o.original_start == original)
-}
-
 pub fn render_ref(ctx: &Ctx, r: ItemRef, shape: &Shape) -> EwsResult<String> {
     let item = load_item(ctx, r)?;
     match r {
         ItemRef::Occurrence(_, original) => {
             let e = item.event().ok_or_else(EwsError::not_found)?;
-            let o = occurrence_of(&e, original).ok_or_else(|| EwsError::new("ErrorItemNotFound", "The occurrence does not exist."))?;
+            let o = e.occurrence(original).ok_or_else(|| EwsError::new("ErrorItemNotFound", "The occurrence does not exist."))?;
             Ok(event_xml(ctx, &item, &e, Some(&o), shape, false))
         }
         ItemRef::Item(_) => Ok(item_xml(ctx, &item, shape, false)),
@@ -716,7 +711,7 @@ async fn update_one(ctx: &Ctx, op: &Node, change: &Node) -> EwsResult<String> {
             let mut e = item.event().ok_or_else(EwsError::not_found)?;
             let occurrence = match r {
                 ItemRef::Occurrence(_, original) => {
-                    let o = occurrence_of(&e, original).ok_or_else(EwsError::not_found)?;
+                    let o = e.occurrence(original).ok_or_else(EwsError::not_found)?;
                     // Apply onto a single event shaped like the occurrence, then store the differences.
                     let mut one = e.clone();
                     one.recurrence = None;
@@ -806,11 +801,7 @@ fn rebuild_draft(ctx: &Ctx, item: &Item, merged: &Node) -> EwsResult<Vec<u8>> {
     let meta = mime::parse_meta(&raw);
     let (text, html) = mime::bodies(&raw);
     let fields = read::outgoing_from_fields(merged, meta.from.clone().unwrap_or_else(|| ctx.user.person()));
-    let files = mime::attachments(&raw)
-        .into_iter()
-        .filter_map(|a| mime::attachment_data(&raw, a.index))
-        .map(|(info, data)| mime::File { name: info.name, content_type: info.content_type, data, content_id: info.content_id, inline: info.inline })
-        .collect();
+    let files = mime::files_of(&raw);
     let mut headers = fields.headers.clone();
     if merged.child("BccRecipients").is_none() && !meta.bcc.is_empty() {
         headers.push(("Bcc".into(), mime::format_list(&meta.bcc)));
@@ -929,7 +920,7 @@ pub fn mark_as_junk(ctx: &Ctx, op: &Node) -> EwsResult<String> {
             let item = load_item(ctx, item_ref(ctx, r)?)?;
             let raw = store.mime(item.id)?.unwrap_or_default();
             if let Some(from) = crate::mime::parse_meta(&raw).from.filter(|p| !p.email.is_empty()) {
-                store.junk_sender_set(item.user_id, &from.email, junk)?;
+                store.junk_sender_of_mail(item.user_id, &from.email, junk)?;
             }
             if !move_item {
                 return Ok(String::new());

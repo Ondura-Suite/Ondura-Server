@@ -2,6 +2,8 @@
 //! expansion of recurring events. All protocol front ends (ActiveSync, EWS)
 //! convert from and to these types.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Weekday};
 use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
@@ -566,6 +568,157 @@ fn to_utc(tz: Tz, local: NaiveDateTime) -> i64 {
         .unwrap_or_else(|| local.and_utc().timestamp())
 }
 
+/// The dates of a series. They come in periods (a day, a week, a month),
+/// and each period after the first holds the same number of them, so the
+/// ones long ago are skipped by counting: a series is opened as fast in its
+/// thousandth year as in its first.
+struct Pattern {
+    r: Recurrence,
+    first: NaiveDate,
+    /// Where the first period begins; for months the first of the month.
+    origin: NaiveDate,
+    /// Dates in the first period, from `first` on, and in each other one.
+    head: u64,
+    each: u64,
+    count: u64,
+    until: NaiveDate,
+}
+
+impl Pattern {
+    /// `None` for a pattern without dates.
+    fn of(e: &Event) -> Option<Pattern> {
+        let start = e.start_local();
+        let mut r = e.recurrence.clone()?;
+        r.normalize(start);
+        let first = start.date();
+        let days = u64::from((r.days & 0x7f).count_ones());
+        let (origin, each) = match r.freq {
+            Frequency::Daily if r.days != 0 => (first, days),
+            Frequency::Daily => (first, 1),
+            Frequency::Weekly => {
+                let fdow = i64::from(r.first_day_of_week % 7);
+                let offset = (7 + i64::from(first.weekday().num_days_from_sunday()) - fdow) % 7;
+                (first.checked_sub_signed(Duration::days(offset))?, days)
+            }
+            Frequency::Monthly => (first.with_day(1)?, 1),
+            Frequency::MonthlyNth => (first.with_day(1)?, u64::from(days > 0)),
+            Frequency::Yearly => (NaiveDate::from_ymd_opt(first.year(), r.month.clamp(1, 12), 1)?, 1),
+            Frequency::YearlyNth => (NaiveDate::from_ymd_opt(first.year(), r.month.clamp(1, 12), 1)?, u64::from(days > 0)),
+        };
+        if each == 0 {
+            return None;
+        }
+        let mut p = Pattern {
+            first,
+            origin,
+            head: 0,
+            each,
+            count: r.count.map_or(u64::MAX, u64::from),
+            until: r.until.map_or(NaiveDate::MAX, |u| e.day_of(u)),
+            r,
+        };
+        p.head = p.period(0).into_iter().flatten().flatten().count() as u64;
+        Some(p)
+    }
+
+    /// Days, or months, from one period to the next.
+    fn step(&self) -> i64 {
+        let interval = i64::from(self.r.interval);
+        match self.r.freq {
+            // "Every weekday" style daily patterns go by weeks.
+            Frequency::Daily if self.r.days != 0 => 7,
+            Frequency::Daily => interval,
+            Frequency::Weekly => 7 * interval,
+            Frequency::Monthly | Frequency::MonthlyNth => interval,
+            Frequency::Yearly | Frequency::YearlyNth => 12 * interval,
+        }
+    }
+
+    /// The dates in the `k`th period; `None` after the end of all calendars.
+    fn period(&self, k: i64) -> Option<[Option<NaiveDate>; 7]> {
+        let mut out = [None; 7];
+        let along = k.checked_mul(self.step())?;
+        let from = |days: i64| Duration::try_days(days).and_then(|d| self.origin.checked_add_signed(d)).filter(|d| d.year() <= 9999);
+        match self.r.freq {
+            Frequency::Daily if self.r.days == 0 => out[0] = Some(from(along)?),
+            Frequency::Daily | Frequency::Weekly => {
+                let week = from(along)?;
+                for (i, slot) in out.iter_mut().enumerate() {
+                    *slot = week.checked_add_signed(Duration::days(i as i64)).filter(|d| self.r.days & day_bit(d.weekday()) != 0);
+                }
+            }
+            _ => {
+                let (y, m) = add_months(self.origin.year(), self.origin.month(), along)?;
+                out[0] = match self.r.freq {
+                    Frequency::Monthly | Frequency::Yearly => NaiveDate::from_ymd_opt(y, m, self.r.day_of_month.clamp(1, 31).min(last_day_of_month(y, m))),
+                    _ => nth_day(y, m, self.r.week_of_month, self.r.days),
+                };
+            }
+        }
+        Some(out.map(|d| d.filter(|d| *d >= self.first)))
+    }
+
+    /// The last period that begins on `d` or before.
+    fn index(&self, d: NaiveDate) -> i64 {
+        let along = match self.r.freq {
+            Frequency::Daily | Frequency::Weekly => (d - self.origin).num_days(),
+            _ => i64::from(d.year() - self.origin.year()) * 12 + i64::from(d.month()) - i64::from(self.origin.month()),
+        };
+        along.div_euclid(self.step()).max(0)
+    }
+
+    /// Dates before the `k`th period.
+    fn before(&self, k: i64) -> u64 {
+        if k <= 0 { 0 } else { self.head.saturating_add((k as u64 - 1).saturating_mul(self.each)) }
+    }
+
+    /// The dates from `from` to `to`, both included, ascending.
+    fn dates(&self, from: NaiveDate, to: NaiveDate) -> Vec<NaiveDate> {
+        const MOST: usize = 200_000;
+        let to = to.min(self.until);
+        let mut out = Vec::new();
+        let mut k = self.index(from);
+        let mut n = self.before(k);
+        while let Some(dates) = self.period(k).filter(|_| out.len() < MOST) {
+            for d in dates.into_iter().flatten() {
+                if d > to || n >= self.count {
+                    return out;
+                }
+                n += 1;
+                if d >= from {
+                    out.push(d);
+                }
+            }
+            k += 1;
+        }
+        out
+    }
+
+    fn has(&self, d: NaiveDate) -> bool {
+        !self.dates(d, d).is_empty()
+    }
+
+    fn nth(&self, n: u64) -> Option<NaiveDate> {
+        if n >= self.count {
+            return None;
+        }
+        let (k, i) = if n < self.head { (0, n) } else { (1 + (n - self.head) / self.each, (n - self.head) % self.each) };
+        self.period(i64::try_from(k).ok()?)?.into_iter().flatten().nth(i as usize).filter(|d| *d <= self.until)
+    }
+
+    fn last(&self) -> Option<NaiveDate> {
+        if self.count == u64::MAX && self.until == NaiveDate::MAX {
+            return None;
+        }
+        self.count.checked_sub(1).and_then(|n| self.nth(n)).or_else(|| {
+            // Ended by `until`, in its period or the one before.
+            let k = self.index(self.until.min(NaiveDate::from_ymd_opt(9999, 12, 31)?));
+            let start = self.first.max(self.period(k - 1).filter(|_| k > 0).and_then(|p| p.into_iter().flatten().next()).unwrap_or(self.first));
+            self.dates(start, self.until).last().copied()
+        })
+    }
+}
+
 impl Event {
     pub fn zone(&self) -> Tz {
         tz_or_default(&self.tz)
@@ -576,145 +729,136 @@ impl Event {
     }
 
 
-    /// Start dates (local) generated by the pattern, ascending, up to
-    /// `until_local` (inclusive), honouring count and until.
-    fn pattern_dates(&self, until_local: NaiveDate) -> Vec<NaiveDate> {
-        let Some(r) = &self.recurrence else { return vec![self.start_local().date()] };
-        let mut r = r.clone();
-        let start = self.start_local();
-        r.normalize(start);
-        let first = start.date();
-        let tz = self.zone();
-        let until = r.until.map(|u| DateTime::from_timestamp(u, 0).unwrap_or_default().with_timezone(&tz).date_naive());
-        let limit = until.map_or(until_local, |u| u.min(until_local));
-        let count = r.count.map(|c| c as usize).unwrap_or(usize::MAX);
-        let interval = r.interval.max(1) as i64;
-        let mut out = Vec::new();
-        let push = |d: NaiveDate, out: &mut Vec<NaiveDate>| -> bool {
-            // false = stop
-            if d < first {
-                return true;
-            }
-            if d > limit || out.len() >= count {
-                return false;
-            }
-            out.push(d);
-            true
+    fn day_of(&self, at: i64) -> NaiveDate {
+        let at = at.clamp(*TIMES.start(), *TIMES.end());
+        DateTime::from_timestamp(at, 0).unwrap_or_default().with_timezone(&self.zone()).date_naive()
+    }
+
+    /// How long an occurrence of a series lasts. One that goes on for much
+    /// longer than the next is away would be there hundreds of times a day.
+    fn lasts(&self, r: &Recurrence) -> i64 {
+        let period = match r.freq {
+            Frequency::Daily => 1,
+            Frequency::Weekly => 7,
+            Frequency::Monthly | Frequency::MonthlyNth => 31,
+            Frequency::Yearly | Frequency::YearlyNth => 366,
         };
-        const MAX_STEPS: i64 = 200_000;
-        match r.freq {
-            Frequency::Daily if r.days != 0 => {
-                // "Every weekday" style daily patterns.
-                let mut d = first;
-                for _ in 0..MAX_STEPS {
-                    if r.days & day_bit(d.weekday()) != 0 && !push(d, &mut out) {
-                        break;
-                    }
-                    if d > limit {
-                        break;
-                    }
-                    d = d.succ_opt().unwrap_or(d);
-                }
-            }
-            Frequency::Daily => {
-                let mut d = first;
-                for _ in 0..MAX_STEPS {
-                    if !push(d, &mut out) {
-                        break;
-                    }
-                    let Some(next) = d.checked_add_signed(Duration::days(interval)) else { break };
-                    d = next;
-                }
-            }
-            Frequency::Weekly => {
-                let fdow = WEEKDAYS[(r.first_day_of_week % 7) as usize];
-                let offset = (7 + first.weekday().num_days_from_sunday() as i64 - fdow.num_days_from_sunday() as i64) % 7;
-                let mut week_start = first - Duration::days(offset);
-                'outer: for _ in 0..MAX_STEPS {
-                    for i in 0..7 {
-                        let Some(d) = week_start.checked_add_signed(Duration::days(i)) else { break 'outer };
-                        if r.days & day_bit(d.weekday()) != 0 && !push(d, &mut out) {
-                            break 'outer;
-                        }
-                    }
-                    let Some(next) = week_start.checked_add_signed(Duration::days(7 * interval)).filter(|w| *w <= limit) else { break };
-                    week_start = next;
-                }
-            }
-            Frequency::Monthly | Frequency::MonthlyNth | Frequency::Yearly | Frequency::YearlyNth => {
-                let yearly = matches!(r.freq, Frequency::Yearly | Frequency::YearlyNth);
-                let step = if yearly { 12 * interval } else { interval };
-                let (y0, m0) = if yearly { (first.year(), r.month.clamp(1, 12)) } else { (first.year(), first.month()) };
-                // Yearly series whose month lies before the start month begin next year.
-                for k in 0..MAX_STEPS {
-                    let Some((y, m)) = add_months(y0, m0, k * step) else { break };
-                    let d = match r.freq {
-                        Frequency::Monthly | Frequency::Yearly => {
-                            let day = r.day_of_month.clamp(1, 31).min(last_day_of_month(y, m));
-                            NaiveDate::from_ymd_opt(y, m, day)
-                        }
-                        _ => nth_day(y, m, r.week_of_month, r.days),
-                    };
-                    let Some(d) = d else { continue };
-                    if d > limit {
-                        break;
-                    }
-                    if !push(d, &mut out) {
-                        break;
-                    }
-                }
-            }
-        }
-        out
+        let longest = (i64::from(r.interval.max(1)) * period).clamp(31, 400 * 366) * 86_400;
+        (self.end - self.start).clamp(0, longest)
     }
 
     /// Occurrences overlapping `[from, to)` (UTC timestamps), exceptions applied.
     pub fn occurrences(&self, from: i64, to: i64) -> Vec<Occurrence> {
-        let duration = (self.end - self.start).max(0);
-        if self.recurrence.is_none() {
+        let Some(r) = &self.recurrence else {
             if self.start < to && (self.end > from || (self.end == self.start && self.start >= from)) {
                 return vec![Occurrence { original_start: self.start, start: self.start, end: self.end, exception: None }];
             }
             return vec![];
-        }
+        };
         // Year 9000 at most: far enough for "never ending" and representable.
-        let to = to.min(220_898_000_000);
+        let (from, to) = (from.max(*TIMES.start()), to.min(220_898_000_000));
+        let Some(pattern) = Pattern::of(self).filter(|_| from < to) else { return vec![] };
         let tz = self.zone();
         let time: NaiveTime = self.start_local().time();
-        // Moved exceptions may land in the window although their pattern date does not.
-        let max_shift = self
-            .exceptions
-            .iter()
-            .filter_map(|e| e.start.map(|s| (s - e.original_start).abs()))
-            .max()
-            .unwrap_or(0);
-        let until_local = DateTime::from_timestamp(to + max_shift + 86_400, 0).unwrap_or_default().with_timezone(&tz).date_naive();
+        let duration = self.lasts(r);
+        let at = |d: NaiveDate| to_utc(tz, d.and_time(time));
+
         let mut out = Vec::new();
-        for d in self.pattern_dates(until_local) {
-            let original = to_utc(tz, d.and_time(time));
-            let exception = self.exceptions.iter().find(|e| e.original_start == original).cloned();
-            if exception.as_ref().is_some_and(|e| e.deleted) {
-                continue;
+        let mut take = |original: i64, x: Option<&Exception>| {
+            let start = x.and_then(|x| x.start).unwrap_or(original);
+            let end = x.and_then(|x| x.end).unwrap_or(start + duration);
+            if start < to && end > from && !x.is_some_and(|x| x.deleted) {
+                out.push(Occurrence { original_start: original, start, end, exception: x.cloned() });
             }
-            let start = exception.as_ref().and_then(|e| e.start).unwrap_or(original);
-            let end = exception.as_ref().and_then(|e| e.end).unwrap_or(start + duration);
-            if start < to && end > from {
-                out.push(Occurrence { original_start: original, start, end, exception });
+        };
+        let changed: HashMap<i64, &Exception> = self.exceptions.iter().rev().map(|x| (x.original_start, x)).collect();
+        let day = Duration::days(1);
+        let (first, last) = (self.day_of(from - duration) - day, self.day_of(to) + day);
+        for d in pattern.dates(first, last) {
+            let original = at(d);
+            take(original, changed.get(&original).copied());
+        }
+        // Those moved here from another time.
+        for x in changed.values().filter(|x| x.start.is_some() || x.end.is_some()) {
+            let d = self.day_of(x.original_start);
+            if (d < first || d > last) && pattern.has(d) && at(d) == x.original_start {
+                take(x.original_start, Some(x));
             }
         }
+        out.sort_by_key(|o| o.original_start);
         out
     }
 
+    fn start_on(&self, d: NaiveDate) -> i64 {
+        to_utc(self.zone(), d.and_time(self.start_local().time()))
+    }
 
-    /// End of the last occurrence (`None` = series without end), for the
-    /// range index of the store.
+    /// Start of the `n`th occurrence of a series (from 0) as the pattern
+    /// gives it, whether it was changed or deleted since.
+    pub fn nth_start(&self, n: u64) -> Option<i64> {
+        Some(self.start_on(Pattern::of(self)?.nth(n)?))
+    }
+
+    /// Start of the last occurrence as the pattern gives it; `None` when the
+    /// series has none or no end.
+    fn last_start(&self) -> Option<i64> {
+        Some(self.start_on(Pattern::of(self)?.last()?))
+    }
+
+    /// The occurrence the pattern puts at `original`, unless it is deleted.
+    pub fn occurrence(&self, original: i64) -> Option<Occurrence> {
+        let r = self.recurrence.as_ref()?;
+        let d = self.day_of(original);
+        if !Pattern::of(self)?.has(d) || self.start_on(d) != original {
+            return None;
+        }
+        let exception = self.exceptions.iter().find(|x| x.original_start == original).cloned();
+        let start = exception.as_ref().and_then(|x| x.start).unwrap_or(original);
+        let end = exception.as_ref().and_then(|x| x.end).unwrap_or(start + self.lasts(r));
+        (!exception.as_ref().is_some_and(|x| x.deleted)).then_some(Occurrence { original_start: original, start, end, exception })
+    }
+
+    /// The first and the last occurrence that aren't deleted.
+    pub fn first_occurrence(&self) -> Option<Occurrence> {
+        (0..=self.exceptions.len() as u64).find_map(|n| self.occurrence(self.nth_start(n)?))
+    }
+
+    pub fn last_occurrence(&self) -> Option<Occurrence> {
+        let p = Pattern::of(self)?;
+        let last = p.last()?;
+        let k = p.index(last);
+        let n = p.before(k) + p.period(k)?.into_iter().flatten().position(|d| d == last)? as u64;
+        (0..=self.exceptions.len() as u64).find_map(|back| self.occurrence(self.start_on(p.nth(n.checked_sub(back)?)?)))
+    }
+
+    /// The occurrences that were changed, by their place in the series.
+    pub fn changed_occurrences(&self) -> Vec<Occurrence> {
+        let changed: std::collections::BTreeSet<i64> = self.exceptions.iter().filter(|x| !x.deleted).map(|x| x.original_start).collect();
+        changed.into_iter().filter_map(|at| self.occurrence(at)).collect()
+    }
+
+    /// When the last occurrence is over at the latest (`None` = series
+    /// without end), for the range index of the store.
     pub fn last_end(&self) -> Option<i64> {
         let Some(r) = &self.recurrence else { return Some(self.end) };
         if r.until.is_none() && r.count.is_none() {
             return None;
         }
-        let far = self.start + 400 * 366 * 86_400;
-        self.occurrences(self.start, far).iter().map(|o| o.end).max().or(Some(self.end))
+        let duration = self.lasts(r);
+        let moved = self.exceptions.iter().filter(|x| !x.deleted).filter_map(|x| x.end.or(x.start.map(|s| s + duration)));
+        self.last_start().map(|s| s + duration).into_iter().chain(moved).max().or(Some(self.end))
+    }
+
+    /// Marks these occurrences as deleted.
+    pub fn delete_occurrences(&mut self, starts: impl Iterator<Item = i64>) {
+        let mut known: HashMap<i64, usize> = self.exceptions.iter().enumerate().rev().map(|(i, x)| (x.original_start, i)).collect();
+        for original_start in starts {
+            let i = *known.entry(original_start).or_insert(self.exceptions.len());
+            if i == self.exceptions.len() {
+                self.exceptions.push(Exception { original_start, ..Default::default() });
+            }
+            self.exceptions[i].deleted = true;
+        }
     }
 
     pub fn exception_mut(&mut self, original_start: i64) -> &mut Exception {
@@ -1087,6 +1231,143 @@ mod tests {
         let occ = e.occurrences(berlin(2026, 11, 1, 0), berlin(2027, 2, 1, 0));
         assert_eq!(occ.len(), 3);
         assert_eq!(occ[1].start, berlin(2026, 12, 25, 15));
+    }
+
+    /// The dates of a series as its rule reads, asked of one day after the
+    /// other.
+    fn by_the_rule(e: &Event, to: NaiveDate) -> Vec<NaiveDate> {
+        let mut r = e.recurrence.clone().unwrap();
+        r.normalize(e.start_local());
+        let first = e.start_local().date();
+        let every = i64::from(r.interval);
+        let on = |d: NaiveDate| r.days & day_bit(d.weekday()) != 0;
+        let week = |d: NaiveDate| d - Duration::days((7 + i64::from(d.weekday().num_days_from_sunday()) - i64::from(r.first_day_of_week)) % 7);
+        let last = |d: NaiveDate| last_day_of_month(d.year(), d.month());
+        let months = |d: NaiveDate| i64::from(d.year() - first.year()) * 12 + i64::from(d.month()) - i64::from(first.month());
+        let nth = |d: NaiveDate| {
+            let days: Vec<u32> = (1..=last(d)).filter(|n| on(d.with_day(*n).unwrap())).collect();
+            let day = if r.week_of_month >= 5 { days.last() } else { days.get(r.week_of_month as usize - 1) };
+            day == Some(&d.day())
+        };
+        let until = r.until.map(|u| utc(u).with_timezone(&e.zone()).date_naive());
+        first
+            .iter_days()
+            .take_while(|d| *d <= to && until.is_none_or(|u| *d <= u))
+            .filter(|&d| match r.freq {
+                Frequency::Daily if r.days != 0 => on(d),
+                Frequency::Daily => (d - first).num_days() % every == 0,
+                Frequency::Weekly => on(d) && (week(d) - week(first)).num_days() / 7 % every == 0,
+                Frequency::Monthly => months(d) % every == 0 && d.day() == r.day_of_month.min(last(d)),
+                Frequency::MonthlyNth => months(d) % every == 0 && nth(d),
+                Frequency::Yearly => d.month() == r.month && i64::from(d.year() - first.year()) % every == 0 && d.day() == r.day_of_month.min(last(d)),
+                Frequency::YearlyNth => d.month() == r.month && i64::from(d.year() - first.year()) % every == 0 && nth(d),
+            })
+            .take(r.count.map_or(usize::MAX, |c| c as usize))
+            .collect()
+    }
+
+    /// A series gives the same dates wherever it is entered, and the same
+    /// ones as its rule asked day by day.
+    #[test]
+    fn a_series_is_entered_anywhere() {
+        let zone = chrono_tz::Europe::Berlin;
+        let far = NaiveDate::from_ymd_opt(2033, 1, 1).unwrap();
+        let weekend = day_bit(Weekday::Sat) | day_bit(Weekday::Sun);
+        // Days, week of the month, day of the month, month.
+        let rules = |freq| match freq {
+            Frequency::Daily => vec![(0, 0, 0, 0), (weekend, 0, 0, 0), (0b11_1110, 0, 0, 0)],
+            Frequency::Weekly => vec![(0, 0, 0, 0), (weekend, 0, 0, 0), (0b111_1111, 0, 0, 0), (day_bit(Weekday::Wed), 0, 0, 0)],
+            Frequency::Monthly => vec![(0, 0, 0, 0), (0, 0, 31, 0), (0, 0, 1, 0)],
+            Frequency::MonthlyNth | Frequency::YearlyNth => vec![(0, 0, 0, 0), (weekend, 2, 0, 2), (day_bit(Weekday::Thu), 5, 0, 7)],
+            Frequency::Yearly => vec![(0, 0, 0, 0), (0, 0, 29, 2), (0, 0, 31, 11)],
+        };
+        let ends = [(None, None), (Some(1), None), (Some(9), None), (None, Some(berlin(2027, 6, 30, 23))), (Some(20), Some(berlin(2028, 2, 29, 9)))];
+        for start in [berlin(2024, 2, 29, 9), berlin(2023, 12, 31, 9), berlin(2026, 8, 5, 9)] {
+            for freq in [Frequency::Daily, Frequency::Weekly, Frequency::Monthly, Frequency::MonthlyNth, Frequency::Yearly, Frequency::YearlyNth] {
+                for (days, week_of_month, day_of_month, month) in rules(freq) {
+                    for interval in [1, 2, 5] {
+                        for (count, until) in ends {
+                            for first_day_of_week in if freq == Frequency::Weekly { 0..3 } else { 1..2 } {
+                                let r = Recurrence { freq, interval, days, day_of_month, week_of_month, month, until, count, first_day_of_week };
+                                let what = format!("{r:?} from {}", utc(start));
+                                let e = event(start, r);
+                                let all: Vec<i64> = by_the_rule(&e, far).iter().map(|d| to_utc(zone, d.and_hms_opt(9, 0, 0).unwrap())).collect();
+                                for (from, to) in [
+                                    (start, start + 1),
+                                    (start - 400 * 86_400, start + 800 * 86_400),
+                                    (berlin(2027, 2, 28, 0), berlin(2027, 3, 1, 9)),
+                                    (berlin(2030, 1, 1, 0), berlin(2032, 1, 1, 0)),
+                                ] {
+                                    let want: Vec<i64> = all.iter().copied().filter(|s| *s < to && *s + 3600 > from).collect();
+                                    let got: Vec<i64> = e.occurrences(from, to).iter().map(|o| o.start).collect();
+                                    assert_eq!(got, want, "{what}, {} to {}", utc(from), utc(to));
+                                }
+                                let ended = until.is_some() || count.is_some_and(|c| all.len() == c as usize);
+                                for n in [0, 1, 7, 8, 9, 30].into_iter().filter(|n| ended || *n < all.len()) {
+                                    assert_eq!(e.nth_start(n as u64), all.get(n).copied(), "{what}, number {n}");
+                                }
+                                if ended {
+                                    assert_eq!(e.last_occurrence().map(|o| o.start), all.last().copied(), "{what}");
+                                    assert_eq!(e.last_end(), Some(all.last().map_or(e.end, |s| s + 3600)), "{what}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn changed_dates_of_a_series() {
+        let day = |d| berlin(2026, 11, d, 9);
+        let mut r = rec(Frequency::Daily);
+        r.count = Some(20);
+        let mut e = event(day(2), r);
+        // The first two and the last one are gone, one is moved far away and
+        // another before the start of the series.
+        e.delete_occurrences([day(2), day(3), day(21), day(3)].into_iter());
+        assert_eq!(e.exceptions.len(), 3);
+        e.exception_mut(day(10)).start = Some(berlin(2027, 5, 1, 9));
+        e.exception_mut(day(12)).start = Some(berlin(2026, 1, 1, 9));
+        // Not a date of the series.
+        e.exception_mut(day(12) + 60).start = Some(berlin(2027, 5, 1, 9));
+        assert_eq!(e.first_occurrence().map(|o| o.original_start), Some(day(4)));
+        assert_eq!(e.last_occurrence().map(|o| o.original_start), Some(day(20)));
+        assert_eq!(e.changed_occurrences().iter().map(|o| (o.original_start, o.start, o.end - o.start)).collect::<Vec<_>>(), [
+            (day(10), berlin(2027, 5, 1, 9), 3600),
+            (day(12), berlin(2026, 1, 1, 9), 3600)
+        ]);
+        assert_eq!(e.last_end(), Some(berlin(2027, 5, 1, 10)));
+        let on = |from, to| e.occurrences(from, to).iter().map(|o| o.original_start).collect::<Vec<_>>();
+        assert_eq!(on(berlin(2027, 4, 30, 0), berlin(2027, 5, 2, 0)), [day(10)]);
+        assert_eq!(on(berlin(2026, 1, 1, 0), berlin(2026, 1, 2, 0)), [day(12)]);
+        assert_eq!(on(day(9), day(14)), [day(9), day(11), day(13)]);
+        assert!(e.occurrence(day(3)).is_none() && e.occurrence(day(4) + 1).is_none() && e.occurrence(day(22)).is_none());
+    }
+
+    /// Series and dates only someone up to no good would write.
+    #[test]
+    fn endless_and_ancient_series() {
+        let mut r = rec(Frequency::Daily);
+        let old = local_midnight(chrono_tz::UTC, NaiveDate::from_ymd_opt(1, 1, 2).unwrap());
+        let now = berlin(2026, 11, 2, 0);
+        r.count = Some(u32::MAX);
+        let mut e = event(old, r);
+        assert_eq!(e.occurrences(now, now + 7 * 86_400).len(), 7);
+        // The end of all calendars comes first.
+        assert_eq!(e.last_end().map(|t| utc(t).year()), Some(9999));
+        // An occurrence that lasts for centuries is there once a day, not
+        // once for every day since.
+        e.end = now + 86_400;
+        assert!(e.occurrences(now, now + 86_400).len() <= 33);
+        // Asked for everything at once.
+        assert!(e.occurrences(i64::MIN, i64::MAX).len() <= 200_000);
+        // Deleted dates without end are found in no time.
+        let mut e = event(old, rec(Frequency::Daily));
+        e.delete_occurrences((0..100_000).map(|i| old + i * 86_400));
+        assert_eq!(e.exceptions.len(), 100_000);
+        assert_eq!(e.occurrences(now, now + 7 * 86_400).len(), 7);
     }
 
     #[test]

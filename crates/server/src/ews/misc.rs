@@ -306,15 +306,19 @@ pub fn availability(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let window = opts.and_then(|o| o.child("TimeWindow"));
     let from = window.and_then(|w| w.text_of("StartTime")).and_then(|t| local_time(t, tz)).ok_or_else(|| EwsError::new("ErrorInvalidTimeInterval", "TimeWindow missing"))?;
     let to = window.and_then(|w| w.text_of("EndTime")).and_then(|t| local_time(t, tz)).ok_or_else(|| EwsError::new("ErrorInvalidTimeInterval", "TimeWindow missing"))?;
-    if to <= from || to - from > 62 * 86_400 {
+    if to <= from || to.saturating_sub(from) > 62 * 86_400 {
         return Err(EwsError::new("ErrorInvalidTimeInterval", "The time window must be between one minute and 62 days."));
     }
     let interval: i64 = opts.and_then(|o| o.text_of("MergedFreeBusyIntervalInMinutes")).and_then(|m| m.parse().ok()).unwrap_or(30);
     let view = opts.and_then(|o| o.text_of("RequestedView")).unwrap_or("Detailed");
     let merged = view.contains("Merged");
     let detailed = view.starts_with("Detailed");
+    let mailboxes = op.child("MailboxDataArray").map(|a| a.children.as_slice()).unwrap_or_default();
+    if mailboxes.len() > 100 {
+        return Err(EwsError::new("ErrorInvalidRequest", "The free/busy times of at most 100 mailboxes can be asked for at once."));
+    }
     let mut out = String::new();
-    for md in op.child("MailboxDataArray").map(|a| a.children.as_slice()).unwrap_or_default() {
+    for md in mailboxes {
         let address = md.find("Address").map(|a| a.text.trim().to_string()).unwrap_or_default();
         let Some(user) = directory::resolve(&ctx.app, &address) else {
             let _ = write!(

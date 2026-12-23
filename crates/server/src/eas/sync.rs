@@ -215,8 +215,9 @@ pub fn render(ctx: &Ctx, item: &Item, prefs: &BodyPrefs, full: bool) -> Element 
         ItemKind::Mail => {
             if full {
                 let raw = ctx.app.store.mime(item.id).ok().flatten();
-                let me = ctx.user.email.clone();
-                convert::email(item, raw.as_deref(), prefs, ctx.version, &me)
+                let meeting = ["IPM.Schedule.Meeting.Request", "IPM.Schedule.Meeting.Canceled"].iter().any(|c| item.message_class.starts_with(c));
+                let meeting = if meeting { ctx.app.store.meeting_text(item) } else { None };
+                convert::email(item, raw.as_deref(), meeting.as_deref(), prefs, ctx.version, &ctx.user.email)
             } else {
                 convert::email_flags(item, ctx.version)
             }

@@ -336,7 +336,7 @@ fn mail_xml(ctx: &Ctx, item: &Item, shape: &Shape, find: bool) -> String {
         s.push_str(&recipients("ReplyTo", &item.recipients.reply_to));
     }
     if (el == "MeetingRequest" || el == "MeetingCancellation")
-        && let Some(e) = item.data.as_deref().map(crate::ical::parse).and_then(|c| c.events.into_iter().next()) {
+        && let Some(e) = ctx.app.store.meeting_text(item).and_then(|t| crate::ical::parse(&t).events.into_iter().next()) {
             let own = crate::calendar::find_by_uid(&ctx.app, item.user_id, &e.uid).ok().flatten();
             if let Some(o) = &own {
                 let _ = write!(s, r#"<t:AssociatedCalendarItemId Id="I.{}" ChangeKey="C{}"/>"#, o.id, o.modseq);
@@ -653,21 +653,20 @@ pub fn event_xml(ctx: &Ctx, item: &Item, e: &Event, occ: Option<&Occurrence>, sh
         if shape.wants("calendar:Recurrence", !find) {
             s.push_str(&recurrence_xml(r, e.start, tz));
         }
-        let all = e.occurrences(e.start, e.start + 400 * 366 * 86_400);
         if shape.wants("calendar:FirstOccurrence", !find)
-            && let Some(f) = all.first()
+            && let Some(f) = e.first_occurrence()
         {
-            let _ = write!(s, "<t:FirstOccurrence>{}</t:FirstOccurrence>", occurrence_info(e, item, f));
+            let _ = write!(s, "<t:FirstOccurrence>{}</t:FirstOccurrence>", occurrence_info(e, item, &f));
         }
         if shape.wants("calendar:LastOccurrence", !find)
-            && let Some(l) = all.last().filter(|_| r.count.is_some() || r.until.is_some())
+            && let Some(l) = e.last_occurrence()
         {
-            let _ = write!(s, "<t:LastOccurrence>{}</t:LastOccurrence>", occurrence_info(e, item, l));
+            let _ = write!(s, "<t:LastOccurrence>{}</t:LastOccurrence>", occurrence_info(e, item, &l));
         }
-        let modified: Vec<&Occurrence> = all.iter().filter(|o| o.exception.is_some()).collect();
-        if shape.wants("calendar:ModifiedOccurrences", !find) && !modified.is_empty() {
+        let modified = if shape.wants("calendar:ModifiedOccurrences", !find) { e.changed_occurrences() } else { vec![] };
+        if !modified.is_empty() {
             s.push_str("<t:ModifiedOccurrences>");
-            for o in modified {
+            for o in &modified {
                 let _ = write!(s, "<t:Occurrence>{}</t:Occurrence>", occurrence_info(e, item, o));
             }
             s.push_str("</t:ModifiedOccurrences>");

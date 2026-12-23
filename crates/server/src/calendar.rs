@@ -147,12 +147,22 @@ fn take_request(app: &Shared, user: &User, incoming: &Event, existing: Option<&I
     }
 }
 
+/// Meetings taken from one message, and requests a room answers, each with a
+/// mail. An invitation is about one meeting (RFC 5546, 3.2.2); a published
+/// calendar with many events is a file to import.
+const MOST_MEETINGS: usize = 100;
+const MOST_ROOM_REQUESTS: usize = 10;
+
 /// Apply a meeting message (METHOD REQUEST/CANCEL/REPLY) to the calendar of
 /// `user`. `from` is who wrote it, `None` when that isn't sure.
 pub async fn process_incoming(app: &Shared, user: &User, ics: &str, from: Option<&Person>) -> Result<()> {
     let cal = ical::parse(ics);
     let by = from.map(|f| f.email.trim()).unwrap_or_default();
-    for mut incoming in cal.events {
+    let most = if user.kind == "room" { MOST_ROOM_REQUESTS } else { MOST_MEETINGS };
+    if cal.events.len() > most {
+        info!(user = %user.email, %by, events = cal.events.len(), "only the first {most} meetings of a message are taken");
+    }
+    for mut incoming in cal.events.into_iter().take(most) {
         if incoming.organizer.as_ref().is_some_and(|o| is_me(app, user, &o.email)) && cal.method != "REPLY" {
             continue;
         }
@@ -188,9 +198,7 @@ pub async fn process_incoming(app: &Shared, user: &User, ics: &str, from: Option
                 let mut e = item.event().ok_or_else(|| anyhow!("broken calendar item"))?;
                 let single_occurrence = incoming.recurrence.is_none() && incoming.exceptions.len() == 1 && !incoming.exceptions[0].deleted;
                 if single_occurrence || (!incoming.exceptions.is_empty() && incoming.recurrence.is_none() && e.recurrence.is_some()) {
-                    for x in &incoming.exceptions {
-                        e.exception_mut(x.original_start).deleted = true;
-                    }
+                    e.delete_occurrences(incoming.exceptions.iter().map(|x| x.original_start));
                 } else {
                     e.cancelled = true;
                 }
@@ -209,8 +217,8 @@ pub async fn process_incoming(app: &Shared, user: &User, ics: &str, from: Option
                 if by.is_empty() || !user_is_organizer(app, user, &e) {
                     continue;
                 }
-                for a in &incoming.attendees {
-                    // Everyone answers for themselves only.
+                // Everyone answers for themselves only, so there is one.
+                for a in incoming.attendees.iter().take(10) {
                     let email = if acts_for(app, by, &a.person.email) { a.person.email.clone() } else { by.to_string() };
                     match e.attendees.iter_mut().find(|x| x.person.email.eq_ignore_ascii_case(&email)) {
                         Some(x) => x.status = a.status,
@@ -235,7 +243,7 @@ fn reply_to_site_event(app: &Shared, user: &User, incoming: &Event, by: &str) ->
     if !app.store.site_event(id)?.is_some_and(|e| e.site_id == site) {
         return Ok(());
     }
-    for a in &incoming.attendees {
+    for a in incoming.attendees.iter().take(10) {
         let email = if a.person.email.is_empty() { by } else { a.person.email.as_str() };
         // Only the person answering may set their own answer.
         if !acts_for(app, by, email) {
@@ -248,14 +256,32 @@ fn reply_to_site_event(app: &Shared, user: &User, incoming: &Event, by: &str) ->
     Ok(())
 }
 
+/// Whether something else has the room at a time of the meeting `e` (the item
+/// `item_id`) within a year. `counts` says for another item if it does.
+fn is_taken(app: &Shared, room: i64, item_id: i64, e: &Event, counts: impl Fn(i64) -> bool) -> Result<bool> {
+    let wanted = e.occurrences(e.start, e.start + 366 * 86_400);
+    let (Some(from), Some(to)) = (wanted.iter().map(|o| o.start).min(), wanted.iter().map(|o| o.end).max()) else { return Ok(false) };
+    let busy = busy_times(app, room, from, to)?;
+    let mut others: Vec<i64> = busy.iter().map(|b| b.item_id).filter(|id| *id != item_id).collect();
+    others.sort_unstable();
+    others.dedup();
+    others.retain(|id| counts(*id));
+    // One after the other, those that overlap as one.
+    let mut taken: Vec<(i64, i64)> = Vec::new();
+    for b in busy.iter().filter(|b| others.binary_search(&b.item_id).is_ok()) {
+        match taken.last_mut() {
+            Some(last) if b.start <= last.1 => last.1 = last.1.max(b.end),
+            _ => taken.push((b.start, b.end)),
+        }
+    }
+    Ok(wanted.iter().any(|o| taken.get(taken.partition_point(|t| t.1 <= o.start)).is_some_and(|t| t.0 < o.end)))
+}
+
 /// Room mailboxes accept requests when free and decline conflicts.
 async fn auto_answer_room(app: &Shared, room: &User, item_id: i64) -> Result<()> {
     let item = app.store.item(item_id)?.ok_or_else(|| anyhow!("item vanished"))?;
     let e = item.event().ok_or_else(|| anyhow!("broken calendar item"))?;
-    let horizon = e.start + 366 * 86_400;
-    let conflict = e.occurrences(e.start, horizon).iter().any(|o| {
-        busy_times(app, room.id, o.start, o.end).map(|b| b.iter().any(|x| x.item_id != item_id)).unwrap_or(false)
-    });
+    let conflict = is_taken(app, room.id, item_id, &e, |_| true)?;
     let organizer = e.organizer.as_ref().map(|p| p.email.clone()).unwrap_or_default();
     let info = app.store.room_info(room.id)?;
     let refusal = info.refusal(&organizer, e.start, e.end, crate::store::now());
@@ -299,8 +325,7 @@ pub async fn decide_room_request(app: &Shared, user: &User, item_id: i64, approv
     let room = approver_rooms(app, user)?.into_iter().find(|r| r.id == req.room).ok_or_else(|| anyhow!("not a booking delegate of this room"))?;
     let item = app.store.item(item_id)?.ok_or_else(|| anyhow!("item vanished"))?;
     let e = item.event().ok_or_else(|| anyhow!("broken calendar item"))?;
-    let conflict = approve
-        && e.occurrences(e.start, e.start + 366 * 86_400).iter().any(|o| busy_times(app, room.id, o.start, o.end).map(|b| b.iter().any(|x| x.item_id != item_id && app.store.room_request(x.item_id).ok().flatten().is_none())).unwrap_or(false));
+    let conflict = approve && is_taken(app, room.id, item_id, &e, |other| app.store.room_request(other).ok().flatten().is_none())?;
     let answer = if approve && !conflict { Response::Accepted } else { Response::Declined };
     let note = if approve && conflict { "The room has been booked in the meantime." } else { comment };
     app.store.remove_room_request(item_id)?;
@@ -502,8 +527,8 @@ pub async fn decline_proposal(app: &Shared, user: &User, uid: &str, proposer: &P
 /// Calendar item for the meeting request in a mail item (creating it from
 /// the attached iCalendar data if needed).
 pub fn event_for_request(app: &Shared, user: &User, mail: &Item) -> Result<Item> {
-    let ics = mail.data.as_deref().ok_or_else(|| anyhow!("the message is not a meeting request"))?;
-    let cal = ical::parse(ics);
+    let ics = app.store.meeting_text(mail).ok_or_else(|| anyhow!("the message is not a meeting request"))?;
+    let cal = ical::parse(&ics);
     let e = cal.events.into_iter().next().ok_or_else(|| anyhow!("meeting request without event"))?;
     let existing = find_by_uid(app, user.id, &e.uid)?;
     if let Some(item) = &existing {
@@ -563,30 +588,34 @@ pub fn busy_times(app: &Shared, user_id: i64, from: i64, to: i64) -> Result<Vec<
     Ok(out)
 }
 
+/// The longest time asked for at once, in days: two years, as in Exchange.
+pub const MOST_DAYS: i64 = 2 * 366;
+
 /// Merged free/busy string (one digit per interval: 0 free, 1 tentative,
 /// 2 busy, 3 OOF, 4 working elsewhere) as used by EWS and ActiveSync.
 pub fn merged_free_busy(busy: &[Busy], from: i64, to: i64, interval_minutes: i64) -> String {
-    let step = interval_minutes.max(1) * 60;
-    let mut s = String::new();
-    let mut t = from;
-    while t < to {
-        let end = (t + step).min(to);
-        let level = busy
+    // Five minutes to a day, as in Exchange.
+    let step = interval_minutes.clamp(5, 1440) * 60;
+    let to = to.min(from.saturating_add(MOST_DAYS * 86_400));
+    let slots = (to.saturating_sub(from).max(0) + step - 1) / step;
+    let mut out = vec![b'0'; slots as usize];
+    // What counts more comes last, and each kind fills a time once.
+    for (level, status) in [(b'1', BusyStatus::Tentative), (b'2', BusyStatus::Busy), (b'3', BusyStatus::Oof), (b'4', BusyStatus::WorkingElsewhere)] {
+        let mut covered: Vec<(i64, i64)> = busy
             .iter()
-            .filter(|b| b.start < end && b.end > t)
-            .map(|b| match b.status {
-                BusyStatus::Free => 0,
-                BusyStatus::Tentative => 1,
-                BusyStatus::Busy => 2,
-                BusyStatus::Oof => 3,
-                BusyStatus::WorkingElsewhere => 4,
-            })
-            .max()
-            .unwrap_or(0);
-        s.push(char::from(b'0' + level));
-        t = end;
+            .filter(|b| b.status == status && b.start < to && b.end > from)
+            .map(|b| ((b.start - from).div_euclid(step).max(0), (b.end - from + step - 1).div_euclid(step).min(slots)))
+            .collect();
+        covered.sort_unstable();
+        let mut done = 0;
+        for (first, end) in covered {
+            for slot in first.max(done)..end {
+                out[slot as usize] = level;
+            }
+            done = done.max(end);
+        }
     }
-    s
+    out.into_iter().map(char::from).collect()
 }
 
 impl crate::store::Store {
@@ -869,5 +898,108 @@ mod tests {
         g.organizer = Some(anna.person());
         send_invitations(&app, &anna, &g, "REQUEST", None, None).await.unwrap();
         assert_eq!(find_by_uid(&app, room.id, "g").unwrap().unwrap().event().unwrap().response, Response::Accepted);
+    }
+
+    /// One message brings one meeting, or a few: a room doesn't answer
+    /// hundreds of requests somebody put into a mail.
+    #[tokio::test]
+    async fn a_message_brings_a_few_meetings() {
+        let (app, niklas) = crate::app::App::test();
+        let room = app.store.create_user("raum@example.com", "Raum Saar", "pw", "room").unwrap();
+        let mut ics = String::from("BEGIN:VCALENDAR\r\nMETHOD:REQUEST\r\n");
+        for i in 0..150 {
+            ics.push_str(&format!("BEGIN:VEVENT\r\nUID:m{i}\r\nDTSTART:20261201T{:02}0000Z\r\nDTEND:20261201T{:02}3000Z\r\nORGANIZER:mailto:boss@elsewhere.example\r\nATTENDEE:mailto:raum@example.com\r\nATTENDEE:mailto:{}\r\nEND:VEVENT\r\n", i % 24, i % 24, niklas.email));
+        }
+        ics.push_str("END:VCALENDAR\r\n");
+        let boss = Person::new("Boss", "boss@elsewhere.example");
+        for (user, kept) in [(&niklas, MOST_MEETINGS), (&room, MOST_ROOM_REQUESTS)] {
+            process_incoming(&app, user, &ics, Some(&boss)).await.unwrap();
+            let n = (0..150).filter(|i| find_by_uid(&app, user.id, &format!("m{i}")).unwrap().is_some()).count();
+            assert_eq!(n, kept, "{}", user.email);
+        }
+    }
+
+    /// A room is taken when anything it holds overlaps any date of the
+    /// meeting, found out in one look at its calendar.
+    #[test]
+    fn taken_rooms() {
+        let (app, _) = crate::app::App::test();
+        let room = app.store.create_user("raum@example.com", "Raum Saar", "pw", "room").unwrap();
+        let calendar = calendar_folders(&app, room.id).unwrap()[0].id;
+        let hour = |day: i64, h: i64| 1_795_996_800 + day * 86_400 + h * 3600;
+        let weekly = crate::model::Recurrence {
+            freq: crate::model::Frequency::Weekly,
+            interval: 1,
+            days: 0,
+            day_of_month: 0,
+            week_of_month: 0,
+            month: 0,
+            until: None,
+            count: None,
+            first_day_of_week: 1,
+        };
+        let event = |start: i64, end: i64, series: bool| Event { uid: format!("e{start}"), start, end, recurrence: series.then(|| weekly.clone()), ..Default::default() };
+        let add = |e: &Event| app.store.insert_pim(room.id, calendar, crate::model::ItemKind::Event, &serde_json::to_string(e).unwrap(), Some(&e.uid), "t").unwrap();
+        let single = add(&event(hour(8, 9), hour(8, 11), false));
+        let inside = add(&event(hour(8, 9) + 60, hour(8, 10), false));
+        let series = add(&event(hour(2, 14), hour(2, 15), true));
+        let taken = |e: &Event, item: i64, not: i64| is_taken(&app, room.id, item, e, |other| other != not).unwrap();
+        for (start, end, repeats, want) in [
+            (hour(8, 8), hour(8, 9), false, false),
+            (hour(8, 11), hour(8, 12), false, false),
+            (hour(8, 10), hour(8, 12), false, true),
+            (hour(8, 10), hour(8, 10), false, true),
+            (hour(8, 8), hour(8, 13), false, true),
+            // Its second date is the taken one.
+            (hour(1, 10), hour(1, 11), true, true),
+            (hour(1, 11), hour(1, 12), true, false),
+            // Against a series that goes on.
+            (hour(303, 14), hour(303, 15), false, true),
+            (hour(303, 15), hour(303, 16), false, false),
+        ] {
+            assert_eq!(taken(&event(start, end, repeats), 0, 0), want, "day {} from {} to {}", (start - hour(0, 0)) / 86_400, start % 86_400 / 3600, end % 86_400 / 3600);
+        }
+        // The meeting itself doesn't count, nor what the caller leaves out.
+        assert!(!taken(&event(hour(8, 10), hour(8, 11), false), single, 0));
+        assert!(taken(&event(hour(8, 9), hour(8, 10), false), single, 0));
+        assert!(!taken(&event(hour(8, 9), hour(8, 10), false), single, inside));
+        assert!(!taken(&event(hour(9, 14), hour(9, 15), false), 0, series));
+    }
+
+    #[test]
+    fn merged_free_busy_strings() {
+        // One time after the other, asked of every appointment.
+        let simple = |busy: &[Busy], from: i64, to: i64, step: i64| -> String {
+            let level = |b: &Busy| match b.status {
+                BusyStatus::Free => 0,
+                BusyStatus::Tentative => 1,
+                BusyStatus::Busy => 2,
+                BusyStatus::Oof => 3,
+                BusyStatus::WorkingElsewhere => 4,
+            };
+            let times = (0..).map(|i| from + i * step).take_while(|t| *t < to);
+            times.map(|t| busy.iter().filter(|b| b.start < (t + step).min(to) && b.end > t).map(level).max().unwrap_or(0).to_string()).collect()
+        };
+        let all = [BusyStatus::Tentative, BusyStatus::Busy, BusyStatus::Oof, BusyStatus::WorkingElsewhere, BusyStatus::Free];
+        let mut seed = 7u64;
+        let mut any = |n: u64| {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            ((seed >> 33) % n) as i64
+        };
+        let from = 1_795_000_000;
+        for round in 0..500 {
+            let (step, to) = ([300, 900, 1800, 3600, 86_400][any(5) as usize], from + 60 * (1 + any(6_000)));
+            let busy: Vec<Busy> = (0..any(12))
+                .map(|_| {
+                    let start = from - 100_000 + 60 * any(8_000);
+                    Busy { item_id: 1, start, end: start + 60 * any(700), status: all[any(5) as usize], subject: String::new(), location: String::new(), private: false, recurring: false }
+                })
+                .collect();
+            assert_eq!(merged_free_busy(&busy, from, to, step / 60), simple(&busy, from, to, step), "round {round}: {step} {to} {busy:?}");
+        }
+        // Whatever is asked for, the answer has an end.
+        for (from, to, minutes) in [(0, i64::MAX, 1), (i64::MIN, 0, 0), (i64::MIN, i64::MAX, -5), (10, 5, 30), (0, 86_400, i64::MAX)] {
+            assert!(merged_free_busy(&[], from, to, minutes).len() <= 2 * 366 * 288);
+        }
     }
 }

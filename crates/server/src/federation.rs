@@ -1150,7 +1150,7 @@ fn in_free_busy(app: &Shared, acc: Access, from: &str, v: &Value) -> In {
         return Err((403, "free/busy isn't shared".into()));
     }
     let (start, end) = (v["start"].as_i64().unwrap_or(0), v["end"].as_i64().unwrap_or(0));
-    if end <= start || end - start > 62 * 86_400 {
+    if end <= start || end.saturating_sub(start) > 62 * 86_400 {
         return Err((400, "invalid range".into()));
     }
     let mut people = Vec::new();

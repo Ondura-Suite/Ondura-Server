@@ -540,7 +540,7 @@ pub fn delete_view(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 pub fn events(app: &Shared, user: &User, query: &str) -> ApiResult {
     let get = |k: &str| query.split('&').filter_map(|p| p.split_once('=')).find(|(x, _)| *x == k).and_then(|(_, v)| v.parse::<i64>().ok());
     let (site, from, to) = (get("site").ok_or_else(|| bad("site required"))?, get("from").ok_or_else(|| bad("from required"))?, get("to").ok_or_else(|| bad("to required"))?);
-    if to <= from || to - from > 62 * 86_400 {
+    if to <= from || to.saturating_sub(from) > 62 * 86_400 {
         return Err(bad("invalid range"));
     }
     let role = site_role(app, user, site)?;

@@ -184,8 +184,9 @@ fn addr_list(list: &[Person]) -> String {
     mime::format_list(list)
 }
 
-/// Value of `Email:InternetCPID` etc. are fixed: UTF-8.
-pub fn email(item: &Item, raw: Option<&[u8]>, prefs: &BodyPrefs, version: f32, me: &str) -> Element {
+/// Value of `Email:InternetCPID` etc. are fixed: UTF-8. `meeting` is the
+/// calendar text of an invitation or cancellation.
+pub fn email(item: &Item, raw: Option<&[u8]>, meeting: Option<&str>, prefs: &BodyPrefs, version: f32, me: &str) -> Element {
     let mut d = Element::new("AirSync:ApplicationData");
     let r = &item.recipients;
     if !r.to.is_empty() {
@@ -231,10 +232,9 @@ pub fn email(item: &Item, raw: Option<&[u8]>, prefs: &BodyPrefs, version: f32, m
         d.push(body(prefs, text.as_deref().unwrap_or_default(), html.as_deref(), Some(raw), smime));
     }
     d.push_text("Email:MessageClass", if item.message_class.is_empty() { "IPM.Note".to_string() } else { item.message_class.clone() });
-    if (item.message_class.starts_with("IPM.Schedule.Meeting.Request") || item.message_class.starts_with("IPM.Schedule.Meeting.Canceled"))
-        && let Some(e) = item.data.as_deref().map(crate::ical::parse).and_then(|c| c.events.into_iter().next()) {
-            d.push(meeting_request(&e, me));
-        }
+    if let Some(e) = meeting.map(crate::ical::parse).and_then(|c| c.events.into_iter().next()) {
+        d.push(meeting_request(&e, me));
+    }
     d.push_text("Email:InternetCPID", "65001");
     let mut flag = Element::new("Email:Flag");
     if item.flags & flags::FLAGGED != 0 {

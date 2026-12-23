@@ -1,5 +1,8 @@
 //! iCalendar (RFC 5545) reading and writing for meeting messages (iTIP).
 
+use std::borrow::Cow;
+use std::collections::HashMap;
+
 use chrono::{DateTime, Datelike, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use chrono_tz::Tz;
 
@@ -15,65 +18,85 @@ pub struct Calendar {
     pub events: Vec<Event>,
 }
 
+/// Most events read from one text, and people and changed dates of one event.
+/// What someone else wrote can hold any number of them, and it is gone
+/// through again whenever the calendar is shown.
+pub const MAX_EVENTS: usize = 50_000;
+const MAX_PEOPLE: usize = 5_000;
+const MAX_CHANGES: usize = 10_000;
+
+/// Characters kept of a description, and of any other text.
+const MAX_BODY: usize = 1_000_000;
+const MAX_TEXT: usize = 2_000;
+
+/// The first `most` characters.
+fn cut(s: &str, most: usize) -> &str {
+    s.char_indices().nth(most).map_or(s, |(i, _)| &s[..i])
+}
+
+/// A property this server reads.
 #[derive(Debug, Clone)]
 struct Prop {
-    name: String,
-    params: Vec<(String, String)>,
+    name: &'static str,
+    params: Vec<(&'static str, String)>,
     value: String,
 }
 
 impl Prop {
     fn param(&self, name: &str) -> Option<&str> {
-        self.params.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v.as_str())
+        self.params.iter().find(|(k, _)| *k == name).map(|(_, v)| v.as_str())
     }
 }
 
-fn unfold(text: &str) -> Vec<String> {
-    let mut lines: Vec<String> = Vec::new();
-    for raw in text.split('\n') {
-        let raw = raw.strip_suffix('\r').unwrap_or(raw);
-        if (raw.starts_with(' ') || raw.starts_with('\t')) && !lines.is_empty() {
-            lines.last_mut().expect("not empty").push_str(&raw[1..]);
-        } else if !raw.is_empty() {
-            lines.push(raw.to_string());
+/// The properties, and their parameters, that mean something here.
+const PROPS: [&str; 29] = [
+    "BEGIN", "END", "METHOD", "UID", "DTSTART", "DTEND", "DUE", "DURATION", "SUMMARY", "LOCATION", "DESCRIPTION", "SEQUENCE", "STATUS", "DTSTAMP", "CLASS",
+    "X-MICROSOFT-CDO-BUSYSTATUS", "TRANSP", "CATEGORIES", "ORGANIZER", "ATTENDEE", "URL", "X-MICROSOFT-SKYPETEAMSMEETINGURL", "RECURRENCE-ID", "RRULE", "EXDATE",
+    "TRIGGER", "COMPLETED", "PERCENT-COMPLETE", "PRIORITY",
+];
+const PARAMS: [&str; 7] = ["TZID", "VALUE", "CN", "ROLE", "PARTSTAT", "CUTYPE", "RELATED"];
+
+/// The lines of a calendar text, long ones put together again.
+fn unfold(text: &str) -> impl Iterator<Item = Cow<'_, str>> {
+    let mut raw = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).filter(|l| !l.is_empty()).peekable();
+    std::iter::from_fn(move || {
+        let mut line = Cow::Borrowed(raw.next()?);
+        while let Some(more) = raw.next_if(|l| l.starts_with([' ', '\t'])) {
+            line.to_mut().push_str(&more[1..]);
         }
-    }
-    lines
+        Some(line)
+    })
 }
 
+/// A line as a property, if it is one that is read here.
 fn parse_line(line: &str) -> Option<Prop> {
-    // Split at the first ':' outside quotes.
-    let mut in_quotes = false;
-    let mut colon = None;
-    for (i, c) in line.char_indices() {
-        match c {
-            '"' => in_quotes = !in_quotes,
-            ':' if !in_quotes => {
-                colon = Some(i);
-                break;
-            }
-            _ => {}
-        }
-    }
-    let colon = colon?;
-    let (head, value) = (&line[..colon], &line[colon + 1..]);
-    let mut parts = Vec::new();
+    let name = line.split([':', ';', '"']).next()?;
+    let name = PROPS.into_iter().find(|p| p.eq_ignore_ascii_case(name))?;
+    // The value begins at the first ':' outside quotes.
+    let mut params = Vec::new();
     let mut cur = String::new();
-    let mut q = false;
-    for c in head.chars() {
+    let mut quoted = false;
+    let mut take = |cur: &mut String| {
+        if let Some((k, v)) = cur.split_once('=')
+            && let Some(k) = PARAMS.into_iter().find(|p| p.eq_ignore_ascii_case(k))
+            && !params.iter().any(|(known, _)| *known == k)
+        {
+            params.push((k, cut(v, MAX_TEXT).to_string()));
+        }
+        cur.clear();
+    };
+    for (i, c) in line.char_indices().skip(name.len()) {
         match c {
-            '"' => q = !q,
-            ';' if !q => parts.push(std::mem::take(&mut cur)),
+            '"' => quoted = !quoted,
+            ';' if !quoted => take(&mut cur),
+            ':' if !quoted => {
+                take(&mut cur);
+                return Some(Prop { name, params, value: line[i + 1..].to_string() });
+            }
             _ => cur.push(c),
         }
     }
-    parts.push(cur);
-    let name = parts.remove(0).to_ascii_uppercase();
-    let params = parts
-        .into_iter()
-        .filter_map(|p| p.split_once('=').map(|(k, v)| (k.to_ascii_uppercase(), v.to_string())))
-        .collect();
-    Some(Prop { name, params, value: value.to_string() })
+    None
 }
 
 fn unescape(s: &str) -> String {
@@ -163,7 +186,7 @@ fn parse_rrule(v: &str, start_local: NaiveDateTime, tz: Tz) -> Option<Recurrence
             "INTERVAL" => r.interval = val.parse().unwrap_or(1),
             "COUNT" => r.count = val.parse().ok(),
             "UNTIL" => {
-                let p = Prop { name: "UNTIL".into(), params: vec![], value: val.to_string() };
+                let p = Prop { name: "UNTIL", params: vec![], value: val.to_string() };
                 r.until = parse_time(&p).map(|(t, date_only, _)| if date_only { t + 86_399 } else { t });
                 let _ = tz;
             }
@@ -242,45 +265,97 @@ fn partstat_str(r: Response) -> &'static str {
     }
 }
 
+/// What surrounds a line.
+#[derive(Clone, Copy, PartialEq)]
+enum Part {
+    Event,
+    Todo,
+    Alarm,
+    Other,
+}
+
+impl Part {
+    fn of(name: &str) -> Part {
+        match name.trim().to_ascii_uppercase().as_str() {
+            "VEVENT" => Part::Event,
+            "VTODO" => Part::Todo,
+            "VALARM" => Part::Alarm,
+            _ => Part::Other,
+        }
+    }
+}
+
 #[derive(Default)]
 struct RawEvent {
+    /// Of each kind the first.
     props: Vec<Prop>,
+    attendees: Vec<Prop>,
+    exdates: Vec<Prop>,
     alarm_trigger: Option<String>,
+}
+
+impl RawEvent {
+    fn add(&mut self, p: Prop) {
+        match p.name {
+            "ATTENDEE" if self.attendees.len() < MAX_PEOPLE => self.attendees.push(p),
+            "EXDATE" if self.exdates.len() < MAX_CHANGES => self.exdates.push(p),
+            "ATTENDEE" | "EXDATE" => {}
+            _ if self.get(p.name).is_none() => self.props.push(p),
+            _ => {}
+        }
+    }
+
+    fn get(&self, name: &str) -> Option<&Prop> {
+        self.props.iter().find(|p| p.name == name)
+    }
+
+    fn text(&self, name: &str, most: usize) -> String {
+        self.get(name).map(|p| cut(&unescape(&p.value), most).to_string()).unwrap_or_default()
+    }
+}
+
+fn person(p: &Prop) -> Person {
+    Person::new(p.param("CN").map(|c| cut(c, 300).to_string()).unwrap_or_default(), cut(&mailto(&p.value), 500).to_string())
 }
 
 pub fn parse(text: &str) -> Calendar {
     let mut cal = Calendar::default();
     let mut raw_events: Vec<RawEvent> = Vec::new();
-    let mut depth: Vec<String> = Vec::new();
+    let mut inside: Vec<Part> = Vec::new();
+    let mut in_events = 0usize;
     for line in unfold(text) {
         let Some(p) = parse_line(&line) else { continue };
-        match p.name.as_str() {
+        match p.name {
             "BEGIN" => {
-                let c = p.value.trim().to_ascii_uppercase();
-                if c == "VEVENT" {
+                let part = Part::of(&p.value);
+                if part == Part::Event {
+                    if raw_events.len() == MAX_EVENTS {
+                        break;
+                    }
                     raw_events.push(RawEvent::default());
+                    in_events += 1;
                 }
-                depth.push(c);
+                inside.push(part);
             }
             "END" => {
-                depth.pop();
-            }
-            "METHOD" if depth.len() == 1 => cal.method = p.value.trim().to_ascii_uppercase(),
-            _ => match depth.last().map(String::as_str) {
-                Some("VEVENT") => raw_events.last_mut().expect("in VEVENT").props.push(p),
-                Some("VALARM") if depth.iter().any(|d| d == "VEVENT") && p.name == "TRIGGER" => {
-                    raw_events.last_mut().expect("in VEVENT").alarm_trigger = Some(p.value.clone());
+                if inside.pop() == Some(Part::Event) {
+                    in_events -= 1;
                 }
+            }
+            "METHOD" if inside.len() == 1 => cal.method = cut(p.value.trim(), 20).to_ascii_uppercase(),
+            _ => match (inside.last(), raw_events.last_mut()) {
+                (Some(Part::Event), Some(e)) => e.add(p),
+                (Some(Part::Alarm), Some(e)) if in_events > 0 && p.name == "TRIGGER" => e.alarm_trigger = Some(p.value),
                 _ => {}
             },
         }
     }
 
     let mut masters: Vec<Event> = Vec::new();
-    let mut overrides: Vec<(String, i64, Event)> = Vec::new();
+    let mut overrides: Vec<(i64, Event)> = Vec::new();
     for raw in raw_events {
-        let get = |n: &str| raw.props.iter().find(|p| p.name == n);
-        let Some(uid) = get("UID").map(|p| p.value.trim().to_string()) else { continue };
+        let get = |n: &str| raw.get(n);
+        let Some(uid) = get("UID").map(|p| cut(p.value.trim(), MAX_TEXT).to_string()) else { continue };
         let Some((start, all_day, tz)) = get("DTSTART").and_then(parse_time) else { continue };
         let end = get("DTEND")
             .and_then(parse_time)
@@ -288,10 +363,10 @@ pub fn parse(text: &str) -> Calendar {
             .or_else(|| get("DURATION").and_then(|d| parse_duration(&d.value)).map(|d| start + d))
             .unwrap_or(if all_day { start + 86_400 } else { start });
         let mut e = Event {
-            uid: uid.clone(),
-            subject: get("SUMMARY").map(|p| unescape(&p.value)).unwrap_or_default(),
-            location: get("LOCATION").map(|p| unescape(&p.value)).unwrap_or_default(),
-            body: get("DESCRIPTION").map(|p| unescape(&p.value)).unwrap_or_default(),
+            uid,
+            subject: raw.text("SUMMARY", MAX_TEXT),
+            location: raw.text("LOCATION", MAX_TEXT),
+            body: raw.text("DESCRIPTION", MAX_BODY),
             start,
             end,
             all_day,
@@ -316,12 +391,10 @@ pub fn parse(text: &str) -> Calendar {
             None => BusyStatus::Busy,
         };
         if let Some(cats) = get("CATEGORIES") {
-            e.categories = cats.value.split(',').map(|c| unescape(c.trim())).filter(|c| !c.is_empty()).collect();
+            e.categories = categories(cats);
         }
-        if let Some(o) = get("ORGANIZER") {
-            e.organizer = Some(Person::new(o.param("CN").map(|c| c.trim_matches('"').to_string()).unwrap_or_default(), mailto(&o.value)));
-        }
-        for a in raw.props.iter().filter(|p| p.name == "ATTENDEE") {
+        e.organizer = get("ORGANIZER").map(person);
+        for a in &raw.attendees {
             let kind = if a.param("CUTYPE").is_some_and(|c| c.eq_ignore_ascii_case("RESOURCE") || c.eq_ignore_ascii_case("ROOM")) {
                 AttendeeKind::Resource
             } else if a.param("ROLE").is_some_and(|r| r.eq_ignore_ascii_case("OPT-PARTICIPANT") || r.eq_ignore_ascii_case("NON-PARTICIPANT")) {
@@ -329,11 +402,7 @@ pub fn parse(text: &str) -> Calendar {
             } else {
                 AttendeeKind::Required
             };
-            e.attendees.push(Attendee {
-                person: Person::new(a.param("CN").map(|c| c.trim_matches('"').to_string()).unwrap_or_default(), mailto(&a.value)),
-                kind,
-                status: partstat(a.param("PARTSTAT")),
-            });
+            e.attendees.push(Attendee { person: person(a), kind, status: partstat(a.param("PARTSTAT")) });
         }
         if let Some(t) = &raw.alarm_trigger
             && let Some(d) = parse_duration(t)
@@ -341,18 +410,20 @@ pub fn parse(text: &str) -> Calendar {
             e.reminder = Some((-d / 60).max(0) as i32);
         }
         if let Some(u) = get("URL").or_else(|| get("X-MICROSOFT-SKYPETEAMSMEETINGURL")) {
-            e.online_meeting_url = Some(u.value.trim().to_string());
+            e.online_meeting_url = Some(cut(u.value.trim(), MAX_TEXT).to_string());
         }
         if let Some(rid) = get("RECURRENCE-ID").and_then(parse_time) {
-            overrides.push((uid, rid.0, e));
+            overrides.push((rid.0, e));
             continue;
         }
         if let Some(rr) = get("RRULE") {
             e.recurrence = parse_rrule(&rr.value, e.start_local(), tz);
         }
-        for ex in raw.props.iter().filter(|p| p.name == "EXDATE") {
-            for v in ex.value.split(',') {
-                let p = Prop { name: "EXDATE".into(), params: ex.params.clone(), value: v.to_string() };
+        let mut deleted = Vec::new();
+        for ex in &raw.exdates {
+            let mut p = Prop { name: "EXDATE", params: ex.params.clone(), value: String::new() };
+            for v in ex.value.split(',').take(MAX_CHANGES.saturating_sub(deleted.len())) {
+                p.value = v.to_string();
                 if let Some((t, date_only, _)) = parse_time(&p) {
                     // Date-only EXDATEs name the day; match the series time of day.
                     let t = if date_only && !e.all_day {
@@ -361,20 +432,35 @@ pub fn parse(text: &str) -> Calendar {
                     } else {
                         t
                     };
-                    e.exception_mut(t).deleted = true;
+                    deleted.push(t);
                 }
             }
         }
+        e.delete_occurrences(deleted.into_iter());
         masters.push(e);
     }
-    for (uid, rid, o) in overrides {
-        match masters.iter_mut().find(|m| m.uid == uid && m.recurrence.is_some()) {
-            Some(m) => {
-                let ex = m.exception_mut(rid);
+    // The series by their UID, and which of their dates are changed already.
+    let mut series: HashMap<String, (usize, HashMap<i64, usize>)> = HashMap::new();
+    for (i, m) in masters.iter().enumerate().rev().filter(|(_, m)| m.recurrence.is_some()) {
+        series.insert(m.uid.clone(), (i, m.exceptions.iter().enumerate().map(|(n, x)| (x.original_start, n)).collect()));
+    }
+    for (rid, o) in overrides {
+        match series.get_mut(&o.uid) {
+            Some((i, known)) => {
+                let m = &mut masters[*i];
+                let n = *known.entry(rid).or_insert(m.exceptions.len());
+                if n == m.exceptions.len() {
+                    if n >= MAX_CHANGES {
+                        known.remove(&rid);
+                        continue;
+                    }
+                    m.exceptions.push(Exception { original_start: rid, ..Default::default() });
+                }
+                let ex = &mut m.exceptions[n];
                 ex.deleted = o.cancelled;
-                ex.subject = Some(o.subject.clone());
-                ex.location = Some(o.location.clone());
-                ex.body = Some(o.body.clone());
+                ex.subject = Some(o.subject);
+                ex.location = Some(o.location);
+                ex.body = Some(o.body);
                 ex.start = Some(o.start);
                 ex.end = Some(o.end);
                 ex.busy = Some(o.busy);
@@ -390,6 +476,32 @@ pub fn parse(text: &str) -> Calendar {
     }
     cal.events = masters;
     cal
+}
+
+fn categories(p: &Prop) -> Vec<String> {
+    p.value.split(',').map(|c| cut(&unescape(c.trim()), 255).to_string()).filter(|c| !c.is_empty()).take(100).collect()
+}
+
+/// What of a meeting message is kept beside it and read whenever it is
+/// shown. A long text loses the lines nothing here reads (files in it, a
+/// second description in HTML); `None` when it is too long even so.
+pub fn condensed(text: String) -> Option<String> {
+    const MOST: usize = 1_000_000;
+    if text.len() <= MOST {
+        return Some(text);
+    }
+    let mut out = String::new();
+    for line in unfold(&text) {
+        if parse_line(&line).is_some() {
+            let line = cut(&line, MOST / 10);
+            if out.len() + line.len() > MOST {
+                return None;
+            }
+            out.push_str(line);
+            out.push_str("\r\n");
+        }
+    }
+    Some(out)
 }
 
 // ------------------------------------------------------------------ write
@@ -554,7 +666,7 @@ pub fn write(e: &Event, opts: &WriteOptions<'_>) -> String {
     };
     match opts.occurrence {
         Some(original) => {
-            let occ = e.occurrences(original - 1, original + 1).into_iter().find(|o| o.original_start == original);
+            let occ = e.occurrence(original);
             let mut one = e.clone();
             one.recurrence = None;
             one.exceptions.clear();
@@ -575,10 +687,18 @@ pub fn write(e: &Event, opts: &WriteOptions<'_>) -> String {
         None => {
             write_event(&mut s, e, None, true);
             if e.recurrence.is_some() {
+                // Each changed date is written with what it has from the
+                // series. With very many of them, that is left out.
+                let mut plain = Event { recurrence: None, exceptions: Vec::new(), ..e.clone() };
+                let mut room = 16_000_000usize;
                 for x in e.exceptions.iter().filter(|x| !x.deleted) {
-                    let mut o = e.clone();
-                    o.recurrence = None;
-                    o.exceptions.clear();
+                    let copied = 100 * plain.attendees.len() + if x.body.is_none() { plain.body.len() } else { 0 };
+                    room = room.saturating_sub(copied);
+                    if room == 0 {
+                        plain.attendees.clear();
+                        plain.body.clear();
+                    }
+                    let mut o = plain.clone();
                     o.start = x.start.unwrap_or(x.original_start);
                     o.end = x.end.unwrap_or(o.start + (e.end - e.start));
                     if let Some(v) = &x.subject {
@@ -698,31 +818,33 @@ pub fn write_todo(t: &crate::model::Task, uid: &str, tz: Tz, modified: i64) -> S
 /// at their defaults for the caller to keep.
 pub fn parse_todo(text: &str) -> Option<(crate::model::Task, String)> {
     use crate::model::{Importance, Task};
-    let mut props: Vec<Prop> = Vec::new();
+    let mut raw = RawEvent::default();
+    let mut categories_of: Vec<Prop> = Vec::new();
     let mut alarm: Option<Prop> = None;
-    let mut depth: Vec<String> = Vec::new();
+    let mut inside: Vec<Part> = Vec::new();
     let mut seen = false;
     for line in unfold(text) {
         let Some(p) = parse_line(&line) else { continue };
-        match p.name.as_str() {
+        match p.name {
             "BEGIN" => {
-                let c = p.value.trim().to_ascii_uppercase();
-                if c == "VTODO" {
+                let part = Part::of(&p.value);
+                if part == Part::Todo {
                     if seen {
                         break;
                     }
                     seen = true;
                 }
-                depth.push(c);
+                inside.push(part);
             }
             "END" => {
-                if depth.pop().as_deref() == Some("VTODO") {
+                if inside.pop() == Some(Part::Todo) {
                     break;
                 }
             }
-            _ => match depth.last().map(String::as_str) {
-                Some("VTODO") => props.push(p),
-                Some("VALARM") if p.name == "TRIGGER" && alarm.is_none() => alarm = Some(p),
+            _ => match inside.last() {
+                Some(Part::Todo) if p.name == "CATEGORIES" && categories_of.len() < 100 => categories_of.push(p),
+                Some(Part::Todo) => raw.add(p),
+                Some(Part::Alarm) if p.name == "TRIGGER" && alarm.is_none() => alarm = Some(p),
                 _ => {}
             },
         }
@@ -730,8 +852,8 @@ pub fn parse_todo(text: &str) -> Option<(crate::model::Task, String)> {
     if !seen {
         return None;
     }
-    let get = |n: &str| props.iter().find(|p| p.name == n);
-    let mut t = Task { subject: get("SUMMARY").map(|p| unescape(&p.value)).unwrap_or_default(), body: get("DESCRIPTION").map(|p| unescape(&p.value)).unwrap_or_default(), ..Default::default() };
+    let get = |n: &str| raw.get(n);
+    let mut t = Task { subject: raw.text("SUMMARY", MAX_TEXT), body: raw.text("DESCRIPTION", MAX_BODY), ..Default::default() };
     let start = get("DTSTART").and_then(parse_time);
     t.start = start.map(|x| x.0);
     t.due = get("DUE").and_then(parse_time).map(|x| x.0).or_else(|| {
@@ -755,7 +877,7 @@ pub fn parse_todo(text: &str) -> Option<(crate::model::Task, String)> {
     if get("CLASS").is_some_and(|p| matches!(p.value.trim().to_ascii_uppercase().as_str(), "PRIVATE" | "CONFIDENTIAL")) {
         t.sensitivity = Sensitivity::Private;
     }
-    t.categories = props.iter().filter(|p| p.name == "CATEGORIES").flat_map(|p| p.value.split(',').map(|c| unescape(c.trim())).filter(|c| !c.is_empty()).collect::<Vec<_>>()).collect();
+    t.categories = categories_of.iter().flat_map(categories).take(100).collect();
     if let Some(r) = get("RRULE") {
         let anchor = t.due.or(t.start);
         if let Some(a) = anchor {
@@ -773,7 +895,7 @@ pub fn parse_todo(text: &str) -> Option<(crate::model::Task, String)> {
             t.reminder = base.map(|b| b + d);
         }
     }
-    let uid = get("UID").map(|p| p.value.trim().to_string()).unwrap_or_default();
+    let uid = get("UID").map(|p| cut(p.value.trim(), MAX_TEXT).to_string()).unwrap_or_default();
     Some((t, uid))
 }
 
