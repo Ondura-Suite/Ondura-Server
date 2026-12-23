@@ -753,7 +753,7 @@ html.popout #body { grid-template-columns: minmax(0, 1fr) !important; }
 .chatcompose { position: relative; }
 .appicon { position: relative; } .appbadge { position: absolute; top: -6px; right: -8px; background: var(--danger-solid); color: #fff; font-size: 11px; border-radius: 999px; padding: 1px 6px; font-style: normal; }
 #appLauncher.hasbadge::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); } #appLauncher { position: relative; }
-@media (max-width: 760px) { .chatgrid { grid-template-columns: 1fr; } .chatside { display: none; } }
+@media (max-width: 760px) { .chatgrid { grid-template-columns: minmax(0, 1fr); } .chatside { display: none; } }
 .homewrap { padding: 44px 32px; max-width: 920px; margin: 0 auto; width: 100%; height: 100%; box-sizing: border-box; overflow-y: auto; }
 .homehd h1 { font-size: 26px; margin: 0 0 2px; }
 .homehd p { color: var(--muted); margin: 0 0 30px; }
@@ -2298,7 +2298,7 @@ textarea.body { min-height: 260px; resize: vertical; font-family: inherit; }
   #rail { display: none; }
   #app.mrail #rail { display: flex; position: fixed; left: 0; top: 52px; bottom: 0; width: min(290px, 84vw); z-index: 86; background: var(--surface-solid); box-shadow: var(--shadow); }
   #app.mrail #mScrim { display: block; position: fixed; inset: 52px 0 0 0; z-index: 85; background: rgba(0,0,0,.28); }
-  .mailgrid, .cgrid, .chatgrid { grid-template-columns: 1fr; }
+  .mailgrid, .cgrid, .chatgrid { grid-template-columns: minmax(0, 1fr); }
   .chatside { display: flex; }
   #app:not(.mdetail) .mailgrid > .reader, #app:not(.mdetail) .cgrid > .cdetail, #app:not(.mdetail) .chatgrid > .chatmain { display: none !important; }
   #app.mdetail .mailgrid > .list, #app.mdetail .cgrid > .clist, #app.mdetail .chatgrid > .chatside { display: none !important; }
