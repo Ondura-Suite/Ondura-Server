@@ -5,6 +5,9 @@
 //! panics — out-of-bounds slicing, `unwrap` on malformed input, runaway
 //! recursion — by throwing many random and mutated inputs at each parser and
 //! asserting none of them panics.
+//!
+//! The tests at the end check the writers: texts typed by others stay texts
+//! in the mails, calendars, contacts and pages the server makes of them.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -132,5 +135,105 @@ fn ical_parser_never_panics() {
             }
         }));
         assert!(result.is_ok(), "ical parser panicked on input: {input:?}");
+    }
+}
+
+// ------------------------------------------------- texts of others, written
+
+/// Pieces that mean something in one of the formats the server writes.
+const PIECES: &[&str] = &[
+    "\r\n", "\n", "\r", "\r\n ", "\u{85}", "\u{2028}", "\u{b}", "\0", "\t", " ", "a", "\u{fc}", "\u{1f600}", "\"", "'", ";", ":", ",", "\\", "<", ">", "&", "=", "--", "\r\n\r\n", "Bcc: x@example.net", "Subject: x",
+    "=?utf-8?Q?", "?=", "BEGIN:VEVENT", "END:VEVENT", "END:VCALENDAR", "BEGIN:VCARD", "END:VCARD", "ATTENDEE:mailto:x@example.net", "EMAIL:x@example.net", "DTSTART:20200101T000000Z", "@example.net", "<script>", "</b>",
+    "<img src=x onerror=alert(1)>", "<a href=\"java\tscript:alert(1)\">", "<!--", "-->", " style=\"", " onclick=", "https://example.net/", "](javascript:alert(1))", "[a](", "![", "`", "**",
+];
+
+/// A text somebody else typed: a few of the pieces, some of them often.
+fn text(rng: &mut Rng) -> String {
+    (0..rng.below(7)).map(|_| PIECES[rng.below(PIECES.len())].repeat(if rng.below(20) == 0 { 40 } else { 1 })).collect()
+}
+
+/// Names, addresses, file names and the like go into a mail the server
+/// writes, and none of them adds a header line or a part.
+#[test]
+fn texts_add_no_header_to_a_mail() {
+    use ondura_server::{mime, model::Person};
+    let mut rng = Rng(0x1357_9bdf_0246_8ace);
+    for _ in 0..5_000 {
+        let mut t = || text(&mut rng);
+        let mail = mime::Outgoing {
+            from: Person::new(t(), t()),
+            to: vec![Person::new(t(), t()), Person::new(t(), t())],
+            cc: vec![Person::new(t(), t())],
+            subject: t(),
+            text: t(),
+            html: Some(t()),
+            calendar: Some(("REQUEST".into(), t())),
+            headers: vec![("X-Own".into(), t())],
+            in_reply_to: Some(t()),
+            files: vec![
+                mime::File { name: t(), content_type: t(), data: b"data".to_vec(), content_id: Some(t()), inline: true },
+                mime::File { name: t(), content_type: t(), data: b"data".to_vec(), content_id: None, inline: false },
+            ],
+            ..Default::default()
+        }
+        .build("mail.example.com");
+        let raw = String::from_utf8(mail).unwrap();
+        let head = &raw[..mime::find_header_end(raw.as_bytes())];
+        let names: Vec<&str> = head.trim_end().split("\r\n").map(|l| l.split(':').next().unwrap()).collect();
+        assert_eq!(names, ["From", "To", "Cc", "Subject", "Date", "Message-ID", "In-Reply-To", "References", "X-Own", "MIME-Version", "Content-Type"], "{head:?}");
+        assert!(!raw.replace("\r\n", "").contains(['\r', '\n']), "{raw:?}");
+        // The message, its two containers, three texts and two files.
+        assert_eq!(raw.matches("\r\nContent-Type: ").count(), 7, "{raw:?}");
+    }
+}
+
+/// An event written out is one event with the same guests, and a contact one
+/// contact with the same addresses.
+#[test]
+fn texts_add_no_entry_to_a_calendar_or_an_address_book() {
+    use ondura_server::contacts::{parse_vcards, to_vcard};
+    use ondura_server::ical::{parse, write_many};
+    use ondura_server::model::{Address, Attendee, Contact, Event, Person};
+    let mut rng = Rng(0x0bad_cafe_dead_10cc);
+    for _ in 0..5_000 {
+        let mut t = || text(&mut rng);
+        let guest = Attendee { person: Person::new(t(), t()), ..Default::default() };
+        let event = || Event { start: 1_800_000_000, end: 1_800_003_600, tz: "Europe/Berlin".into(), ..Default::default() };
+        let one = Event { uid: t(), subject: t(), location: t(), body: t(), categories: vec![t(), t()], organizer: Some(Person::new(t(), t())), attendees: vec![guest], online_meeting_url: Some(t()), ..event() };
+        let next = Event { uid: "next".into(), subject: "Next".into(), ..event() };
+        let ics = write_many(&[one, next], &t());
+        let lines = |l: &str| ics.split("\r\n").filter(|x| *x == l).count();
+        assert_eq!((lines("BEGIN:VEVENT"), lines("END:VEVENT"), lines("END:VCALENDAR")), (2, 2, 1), "{ics:?}");
+        let back = parse(&ics).events;
+        assert!(back.len() <= 2 && back.iter().all(|e| e.start == 1_800_000_000 && e.attendees.len() <= 1), "{ics:?}");
+        assert!(back.iter().any(|e| e.uid == "next" && e.subject == "Next" && e.attendees.is_empty()), "{ics:?}");
+
+        let home = Address { street: t(), city: t(), ..Default::default() };
+        let c = Contact { display_name: t(), first_name: t(), last_name: t(), company: t(), emails: vec![t()], mobile_phone: t(), web_page: t(), notes: t(), categories: vec![t()], home_address: home, ..Default::default() };
+        let card = to_vcard(&c, Some(&t()));
+        let back = parse_vcards(&card);
+        assert!(back.len() <= 1 && back.iter().all(|c| c.emails.len() <= 1), "{card:?}");
+    }
+}
+
+/// Tags and attributes of what the server makes of HTML and Markdown typed
+/// by others: none that run or load something from elsewhere.
+#[test]
+fn texts_add_no_script_to_a_page() {
+    use ondura_server::collab::markdown;
+    let mut rng = Rng(0x5eed_5eed_5eed_5eed);
+    for _ in 0..20_000 {
+        let t = text(&mut rng);
+        for html in [ondura_server::signatures::clean_html(&t), markdown::to_html(&markdown::parse(&t)), ondura_server::mime::text_to_html(&t)] {
+            for tag in html.split('<').skip(1) {
+                let (tag, _) = tag.split_once('>').unwrap_or_else(|| panic!("open tag in {html:?}"));
+                let name: String = tag.trim_start_matches('/').chars().take_while(|c| c.is_ascii_alphanumeric()).collect();
+                assert!(!["script", "style", "iframe", "object", "embed", "svg", "math", "form", "link", "meta", "base"].contains(&name.as_str()), "{html:?}");
+                // Only what stands outside of the quotes is an attribute.
+                let attributes: String = tag.split('"').step_by(2).collect::<String>().to_ascii_lowercase();
+                assert!(!attributes.split_whitespace().any(|a| a.starts_with("on")), "{html:?}");
+                assert!(!tag.to_ascii_lowercase().replace(char::is_whitespace, "").contains("=\"javascript:"), "{html:?}");
+            }
+        }
     }
 }

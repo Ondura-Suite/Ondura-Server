@@ -20,6 +20,12 @@ cargo test --test fuzz_smoke
 They are a safety net, not a replacement for coverage-guided fuzzing: random
 mutation reaches shallow states quickly but explores deep parser logic poorly.
 
+Three tests in the same file look at what the server writes instead. They put
+names, titles, addresses and texts together from pieces that mean something in
+a mail, a calendar, a contact or a page (line breaks, `END:VEVENT`, `<img
+onerror=…>`), and check that no header line, part, entry, address or script
+comes out of them.
+
 ## 2. Coverage-guided fuzzing (nightly, run on demand)
 
 The `fuzz/` crate holds [cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz)
