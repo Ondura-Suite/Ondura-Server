@@ -698,7 +698,12 @@ pub mod tests {
             .collect();
         let last = work(1, false);
         assert_eq!(begins(), 1);
-        assert_eq!(turns.places.lock().unwrap().len(), 2);
+        // Of the other account nothing is left as soon as its work has ended.
+        let by = Instant::now() + Duration::from_secs(10);
+        while turns.places.lock().unwrap().len() != 2 {
+            assert!(Instant::now() < by);
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
         drop((second, long, last));
         for w in waiting {
             w.abort();
