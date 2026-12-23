@@ -252,7 +252,8 @@ body.ro main .btn.primary, body.ro main .btn.danger, body.ro #overlay .foot .btn
 .tile .spark .a { fill: none; stroke: var(--tint); stroke-width: 1.5; vector-effect: non-scaling-stroke; }
 .tile .spark .fill { fill: var(--tint); opacity: .12; }
 .tile .spark .b { fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
-.tile .value small { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 6px; }
+.tile .value small { font-size: 14px; font-weight: 500; color: var(--muted); }
+.tile .value > * { display: inline-block; }
 .card { padding: 18px 20px; margin-bottom: 16px; }
 .card h2 { font-size: 16px; font-weight: 600; margin: 0 0 10px; }
 .optrow { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--border); }
@@ -1494,7 +1495,7 @@ async function drawLoad() {
       tile(t("loadCpu"), esc(pct(last.cpu)),
         t("loadCpuNote").replace("{p}", pct(last.sysCpu)).replace("{n}", d.cores),
         spark([[cpu, "a"], [sys, "b"]], Math.max(10, ...sys) * 1.1)) +
-      tile(t("loadNet"), "↓ " + esc(rate(last.rx)) + "<small>↑ " + esc(rate(last.tx)) + "</small>", t("loadNetNote"),
+      tile(t("loadNet"), "<span>↓ " + esc(rate(last.rx)) + "</span> <small>↑ " + esc(rate(last.tx)) + "</small>", t("loadNetNote"),
         spark([[rx, "a"], [tx, "b"]], Math.max(1024, ...rx, ...tx) * 1.15));
   }
   loadTimer = setTimeout(drawLoad, (d.interval || 5) * 1000);
