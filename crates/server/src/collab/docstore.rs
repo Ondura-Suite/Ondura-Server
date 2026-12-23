@@ -177,6 +177,10 @@ impl Store {
         if let Some(item) = self.office_item_for_doc(doc_id)? {
             let Some(it) = self.drive_item(item)?.filter(|_| !self.is_trashed(item).unwrap_or(true)) else { return Ok(None) };
             let Some(role) = self.item_role(user_id, it.drive_id, Some(item))? else { return Ok(None) };
+            // What is written in it now isn't approved either.
+            if self.hidden_until_approved(&it, role)? {
+                return Ok(None);
+            }
             let write = role.can_write() && !self.locked_for(item, Some(user_id))?;
             return Ok(Some(Access { read: true, write }));
         }

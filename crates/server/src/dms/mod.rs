@@ -1026,11 +1026,12 @@ pub fn file_document(app: &crate::app::App, owner: i64, by: i64, name: &str, con
     let named: String = content_type.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
     let plain = named.len() <= 100 && named.split_once('/').is_some_and(|(a, b)| !a.is_empty() && !b.is_empty()) && named.chars().all(|c| c.is_ascii_alphanumeric() || "/.+-_".contains(c));
     let content_type = if !plain || named == "application/octet-stream" { guess_type(name) } else { named };
+    let mut new = crate::filestore::New::of(&dir(app).join(owner.to_string()), data).map_err(|e| FileError::Other(e.into()))?;
     let id = app.store.dms_add(owner, by, name, &content_type, data.len() as i64, &sha, source).map_err(FileError::Other)?;
     let path = file_path(app, owner, id);
-    if path.parent().is_some_and(|p| std::fs::create_dir_all(p).is_err()) || std::fs::write(&path, data).is_err() {
+    if let Err(e) = new.put(&path) {
         let _ = app.store.dms_purge(id);
-        return Err(FileError::Other(anyhow::anyhow!("could not store file")));
+        return Err(FileError::Other(e.into()));
     }
     // Text that is in the file is read right away, so the document is
     // filed while the person still looks at it; scans wait for OCR.

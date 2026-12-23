@@ -7,9 +7,11 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::json;
 
+use super::drive_api::not_stored;
 use super::mail_api::query_param;
 use super::{ApiResult, bad, internal, not_found, parse};
 use crate::app::Shared;
+use crate::filestore::New;
 use crate::store::User;
 
 /// The caller's conversation and when they joined it (404 for others).
@@ -380,6 +382,15 @@ fn files_dir(app: &Shared, chat: i64) -> std::path::PathBuf {
     app.cfg.cloud.files_dir(&app.cfg.data_dir).join("chat-files").join(chat.to_string())
 }
 
+/// Puts the contents of a file in their place once its message is there;
+/// without them there is no message either.
+fn keep_file(app: &Shared, chat: i64, message: i64, file: i64, new: &mut New) -> Result<(), (StatusCode, String)> {
+    new.put(&files_dir(app, chat).join(file.to_string())).map_err(|e| {
+        let _ = app.store.edit_chat_message(message, None);
+        not_stored(e.into())
+    })
+}
+
 /// POST /chat/file?chat=&name=&text= — send the request body as a file.
 pub fn upload(app: &Shared, user: &User, query: &str, headers: &axum::http::HeaderMap, body: &Bytes) -> ApiResult {
     let chat: i64 = query_param(query, "chat").and_then(|v| v.parse().ok()).ok_or_else(|| bad("chat missing"))?;
@@ -399,13 +410,10 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &axum::http::Head
     crate::antivirus::check_file(app, &user.email, &name, body).map_err(|m| (axum::http::StatusCode::UNPROCESSABLE_ENTITY, m))?;
     let ct = headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty()).unwrap_or("application/octet-stream");
     let o = crate::chat::SendOpts { fmt, importance, ..Default::default() };
+    let mut new = New::of(&files_dir(app, chat), body).map_err(|e| not_stored(e.into()))?;
     let (m, fid) = app.store.post_chat_file_with(chat, user.id, &name, ct, body.len() as i64, &text, o).map_err(|e| bad(e.to_string()))?;
+    keep_file(app, chat, m.id, fid, &mut new)?;
     note_mentions(app, user, chat, &text, fmt, m.id);
-    let dir = files_dir(app, chat);
-    if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(fid.to_string()), body)).is_err() {
-        let _ = app.store.edit_chat_message(m.id, None);
-        return Err(internal(anyhow::anyhow!("could not store the file")));
-    }
     Ok(json!({ "message": m }))
 }
 
@@ -565,13 +573,10 @@ pub async fn gif_send(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let data = data.ok().filter(|d| d.starts_with(b"GIF8")).ok_or_else(|| (StatusCode::BAD_GATEWAY, "The GIF could not be fetched from GIPHY.".to_string()))?;
     let title: String = b.title.trim().chars().filter(|c| !c.is_control() && !"/\\:*?\"<>|".contains(*c)).take(60).collect();
     let name = format!("{}.gif", if title.is_empty() { "GIF" } else { title.as_str() });
+    let mut new = New::of(&files_dir(app, b.chat), &data).map_err(|e| not_stored(e.into()))?;
     let (m, fid) = app.store.post_chat_file(b.chat, user.id, &name, "image/gif", data.len() as i64, &b.text).map_err(|e| bad(e.to_string()))?;
+    keep_file(app, b.chat, m.id, fid, &mut new)?;
     note_mentions(app, user, b.chat, &b.text, false, m.id);
-    let dir = files_dir(app, b.chat);
-    if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(fid.to_string()), &data)).is_err() {
-        let _ = app.store.edit_chat_message(m.id, None);
-        return Err(internal(anyhow::anyhow!("could not store the file")));
-    }
     Ok(json!({ "message": m }))
 }
 
@@ -757,13 +762,10 @@ pub fn forward(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         let o = crate::chat::SendOpts { reply_to: None, fmt: b.fmt, importance: 0, forward: Some(fwd.clone()) };
         let out = match &m.file {
             Some(f) => {
-                let data = std::fs::read(files_dir(app, m.chat_id).join(f.id.to_string())).map_err(|_| not_found())?;
+                let there = files_dir(app, m.chat_id).join(f.id.to_string());
+                let mut new = New::like(&files_dir(app, c), &there).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { not_found() } else { not_stored(e.into()) })?;
                 let (nm, fid) = app.store.post_chat_file_with(c, user.id, &f.name, &f.content_type, f.size, &b.comment, o).map_err(|e| bad(e.to_string()))?;
-                let dir = files_dir(app, c);
-                if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(fid.to_string()), &data)).is_err() {
-                    let _ = app.store.edit_chat_message(nm.id, None);
-                    return Err(internal(anyhow::anyhow!("could not store the file")));
-                }
+                keep_file(app, c, nm.id, fid, &mut new)?;
                 nm
             }
             None => app.store.post_chat(c, user.id, &b.comment, o).map_err(|e| bad(e.to_string()))?,

@@ -11,156 +11,146 @@
 //!
 //! The same rules as in the web app apply (it does the work).
 
-use axum::body::Bytes;
-use axum::http::{HeaderMap, Method, StatusCode};
-use axum::response::{IntoResponse, Response};
-use serde_json::json;
+use std::collections::HashSet;
 
-use super::{dav_path_of, http_date, item_type, library_dirs, multistatus, pct_decode, pct_encode_path, xml_escape, DAV_TRASHBIN, MULTISTATUS_OPEN};
-use crate::app::Shared;
-use crate::cloud::Item;
-use crate::db::OptionalExtension;
-use crate::store::{Store, User};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::IntoResponse;
+
+use super::webdav::{collection, http_date, item_type, multistatus, options, parts, Answer, Ctx, List};
+use super::{pct_encode_path, DAV_TRASHBIN};
+use crate::drive_view::Binned;
 use crate::webmail::drive_api;
+use crate::xml::escape;
 
-impl Store {
-    /// When an item was moved to the recycle bin.
-    fn trashed_at(&self, id: i64) -> Option<i64> {
-        self.db_read().query_row("SELECT trashed_at FROM drive_items WHERE id = ?1", [id], |r| r.get::<_, Option<i64>>(0)).optional().ok().flatten().flatten()
+/// How much of a recycle bin is listed, the newest first. Nothing on a device
+/// goes by this list, it is only looked at.
+const MOST_LISTED: i64 = 10_000;
+
+/// The drives whose recycle bins the account sees: its own, and those of the
+/// libraries where it may change something.
+fn drives(c: &Ctx) -> Answer<Vec<i64>> {
+    let mut seen = HashSet::from([c.personal]);
+    let mut drives = vec![c.personal];
+    drives.extend(c.dirs()?.iter().filter(|d| d.role.can_write() && seen.insert(d.drive)).map(|d| d.drive));
+    Ok(drives)
+}
+
+/// The item an entry name stands for.
+fn find(c: &Ctx, name: &str) -> Answer<Binned> {
+    let (store, nothing) = (&c.app.store, StatusCode::NOT_FOUND);
+    let id: i64 = name.rsplit_once(".d").and_then(|(_, id)| id.parse().ok()).ok_or(nothing)?;
+    let item = store.drive_item(id)?.ok_or(nothing)?;
+    let since = store.trashed_at(id)?.ok_or(nothing)?;
+    let role = drive_api::role_at(c.app, c.user, item.drive_id, Some(id))?;
+    if !role.can_write() {
+        return Err(nothing.into());
     }
+    let way = store.ways(&[id])?.remove(&id).unwrap_or_default();
+    Ok(Binned { item, role, way, since })
 }
 
-/// The deleted items the account sees: of the personal drive, and of the
-/// libraries it may change.
-fn entries(app: &Shared, user: &User, personal: i64) -> Vec<Item> {
-    let mut drives = vec![personal];
-    drives.extend(library_dirs(app, user).into_iter().filter(|(_, _, w)| *w).map(|(_, d, _)| d));
-    drives
-        .into_iter()
-        .flat_map(|d| app.store.trashed_items(d).unwrap_or_default())
-        .filter(|it| drive_api::visible(app, user, it))
-        .collect()
-}
-
-fn entry_name(it: &Item) -> String {
-    format!("{}.d{}", it.name, it.id)
-}
-
-/// The item an entry name stands for, if it is one the account sees.
-fn find(app: &Shared, user: &User, personal: i64, name: &str) -> Option<Item> {
-    let id: i64 = name.rsplit_once(".d")?.1.parse().ok()?;
-    entries(app, user, personal).into_iter().find(|it| it.id == id)
-}
-
-fn api_response(r: crate::webmail::ApiResult, ok: StatusCode) -> Response {
-    match r {
-        Ok(_) => (ok, "").into_response(),
-        Err((code, msg)) => (code, msg).into_response(),
-    }
-}
-
-pub(super) fn handle(app: &Shared, user: &User, personal: i64, method: &Method, rest: &str, headers: &HeaderMap) -> Response {
+pub(super) fn handle(c: &Ctx, m: &str, rest: &str, headers: &HeaderMap) -> Answer {
     // rest = "<user>[/trash[/<entry>…]]" or "<user>/restore[/<name>]"
-    let parts: Vec<String> = rest.split('/').filter(|s| !s.is_empty()).map(pct_decode).collect();
-    let section = parts.get(1).map(String::as_str);
-    let entry = parts.get(2).map(String::as_str);
-    match (method.as_str(), section, entry) {
-        ("OPTIONS", _, _) => super::dav_options(),
-        ("PROPFIND", None, _) => {
-            let depth = headers.get("Depth").and_then(|v| v.to_str().ok()).unwrap_or("1");
-            let mut body = String::from(MULTISTATUS_OPEN);
-            body.push_str(&collection(&href(user, "")));
-            if depth != "0" {
-                body.push_str(&collection(&href(user, "trash")));
-                body.push_str(&collection(&href(user, "restore")));
-            }
-            body.push_str("</d:multistatus>");
-            multistatus(body)
+    let parts = parts(rest);
+    let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+    let deep = crate::caldav::depth(headers) > 0;
+    match (m, parts.get(1..).unwrap_or_default()) {
+        ("OPTIONS", _) => Ok(options()),
+        ("PROPFIND", []) => {
+            let inside = if deep { collection(&href(c, "trash")) + &collection(&href(c, "restore")) } else { String::new() };
+            Ok(multistatus(&(collection(&href(c, "")) + &inside)))
         }
-        ("PROPFIND", Some("restore"), None) => multistatus(format!("{MULTISTATUS_OPEN}{}</d:multistatus>", collection(&href(user, "restore")))),
-        ("PROPFIND", Some("trash"), None) => {
-            let depth = headers.get("Depth").and_then(|v| v.to_str().ok()).unwrap_or("1");
-            let mut body = String::from(MULTISTATUS_OPEN);
-            body.push_str(&collection(&href(user, "trash")));
-            if depth != "0" {
-                for it in entries(app, user, personal) {
-                    body.push_str(&entry_xml(app, user, &it));
+        ("PROPFIND", ["restore"]) => Ok(multistatus(&collection(&href(c, "restore")))),
+        ("PROPFIND", ["trash"]) => {
+            let mut out = List::new();
+            out.push(&collection(&href(c, "trash")))?;
+            if deep {
+                let mut left = MOST_LISTED;
+                for drive in drives(c)? {
+                    left -= list(c, drive, left, &mut out)?;
                 }
             }
-            body.push_str("</d:multistatus>");
-            multistatus(body)
+            Ok(out.send())
         }
-        ("PROPFIND", Some("trash"), Some(name)) => match find(app, user, personal, name) {
-            // The contents of a deleted folder aren't listed: it is restored
-            // or deleted as a whole.
-            Some(it) if parts.len() == 3 => multistatus(format!("{MULTISTATUS_OPEN}{}</d:multistatus>", entry_xml(app, user, &it))),
-            _ => StatusCode::NOT_FOUND.into_response(),
-        },
-        ("MOVE", Some("trash"), Some(name)) if parts.len() == 3 => {
+        // The contents of a deleted folder aren't listed: it is restored
+        // or deleted as a whole.
+        ("PROPFIND", ["trash", name]) => {
+            let b = find(c, name)?;
+            let size = c.app.store.subtree_file_size(b.item.id)?;
+            Ok(multistatus(&entry(c, &b, size)?))
+        }
+        ("MOVE", ["trash", name]) => {
             let restore = headers.get("Destination").and_then(|v| v.to_str().ok()).is_some_and(|d| d.contains("/restore/") || d.trim_end_matches('/').ends_with("/restore"));
             if !restore {
-                return StatusCode::FORBIDDEN.into_response();
+                return Err(StatusCode::FORBIDDEN.into());
             }
-            let Some(it) = find(app, user, personal, name) else { return StatusCode::NOT_FOUND.into_response() };
-            api_response(drive_api::restore_item(app, user, &Bytes::from(json!({ "item": it.id }).to_string())), StatusCode::CREATED)
+            drive_api::bring_back(c.app, c.user, find(c, name)?.item.id)?;
+            Ok(StatusCode::CREATED.into_response())
         }
-        ("DELETE", Some("trash"), Some(name)) if parts.len() == 3 => {
-            let Some(it) = find(app, user, personal, name) else { return StatusCode::NOT_FOUND.into_response() };
-            api_response(drive_api::trash_delete(app, user, &Bytes::from(json!({ "item": it.id }).to_string())), StatusCode::NO_CONTENT)
+        ("DELETE", ["trash", name]) => {
+            drive_api::delete_for_good(c.app, c.user, find(c, name)?.item.id)?;
+            Ok(StatusCode::NO_CONTENT.into_response())
         }
-        ("DELETE", Some("trash"), None) => {
-            for it in entries(app, user, personal) {
-                let _ = drive_api::trash_delete(app, user, &Bytes::from(json!({ "item": it.id }).to_string()));
+        ("DELETE", ["trash"]) => {
+            for drive in drives(c)? {
+                drive_api::empty_bin(c.app, c.user, drive)?;
             }
-            StatusCode::NO_CONTENT.into_response()
+            Ok(StatusCode::NO_CONTENT.into_response())
         }
-        ("PROPFIND", _, _) | ("GET" | "HEAD", _, _) => StatusCode::NOT_FOUND.into_response(),
-        _ => StatusCode::METHOD_NOT_ALLOWED.into_response(),
+        ("PROPFIND" | "GET" | "HEAD", _) => Err(StatusCode::NOT_FOUND.into()),
+        _ => Err(StatusCode::METHOD_NOT_ALLOWED.into()),
     }
 }
 
-fn href(user: &User, rel: &str) -> String {
-    let mut h = format!("{DAV_TRASHBIN}{}/", pct_encode_path(&user.email));
+/// Lists at most `most` of what is in the recycle bin of a drive. Returns how
+/// many there were.
+fn list(c: &Ctx, drive: i64, most: i64, out: &mut List) -> Answer<i64> {
+    if most <= 0 {
+        return Ok(0);
+    }
+    let bin = c.app.store.bin(c.user.id, drive, most)?;
+    let shown: Vec<&Binned> = bin.items.iter().filter(|b| b.role.can_write()).collect();
+    let folders: Vec<i64> = shown.iter().filter(|b| b.item.kind == "folder").map(|b| b.item.id).collect();
+    let sizes = c.app.store.sizes_below(&folders)?;
+    for b in &shown {
+        let size = sizes.get(&b.item.id).copied().unwrap_or(if b.item.kind == "folder" { 0 } else { b.item.size });
+        out.push(&entry(c, b, size)?)?;
+    }
+    Ok(shown.len() as i64)
+}
+
+fn href(c: &Ctx, rel: &str) -> String {
+    let mut h = format!("{DAV_TRASHBIN}{}/", pct_encode_path(&c.user.email));
     if !rel.is_empty() {
-        h.push_str(&pct_encode_path(rel));
+        h.push_str(rel);
         h.push('/');
     }
     h
 }
 
-fn collection(href: &str) -> String {
-    format!(
-        "<d:response><d:href>{}</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>",
-        xml_escape(href)
-    )
-}
-
-fn entry_xml(app: &Shared, user: &User, it: &Item) -> String {
+/// One entry; `size` is what it takes with everything in it.
+fn entry(c: &Ctx, b: &Binned, size: i64) -> Answer<String> {
+    let (it, deleted) = (&b.item, b.since);
     let folder = it.kind == "folder";
-    let mut h = format!("{DAV_TRASHBIN}{}/trash/{}", pct_encode_path(&user.email), pct_encode_path(&entry_name(it)));
+    let mut h = format!("{DAV_TRASHBIN}{}/trash/{}", pct_encode_path(&c.user.email), pct_encode_path(&format!("{}.d{}", it.name, it.id)));
     if folder {
         h.push('/');
     }
-    let deleted = app.store.trashed_at(it.id).unwrap_or(it.updated);
-    let location = dav_path_of(app, user, it).unwrap_or_else(|| it.name.clone());
-    let mut props = String::new();
-    if folder {
-        props.push_str("<d:resourcetype><d:collection/></d:resourcetype>");
-        props.push_str(&format!("<oc:size>{}</oc:size>", app.store.subtree_file_size(it.id).unwrap_or(0)));
+    let location = c.path_to(it.drive_id, &b.way)?.unwrap_or_else(|| it.name.clone());
+    let kind = if folder {
+        "<d:resourcetype><d:collection/></d:resourcetype>".to_string()
     } else {
-        props.push_str("<d:resourcetype/>");
-        props.push_str(&format!("<d:getcontentlength>{}</d:getcontentlength><oc:size>{}</oc:size>", it.size, it.size));
-        props.push_str(&format!("<d:getcontenttype>{}</d:getcontenttype>", xml_escape(&item_type(it))));
-    }
-    format!(
-        "<d:response><d:href>{}</d:href><d:propstat><d:prop>{props}<d:getlastmodified>{}</d:getlastmodified><d:getetag>\"trash-{}-{deleted}\"</d:getetag><oc:id>{}</oc:id><oc:fileid>{}</oc:fileid><d:displayname>{}</d:displayname><nc:trashbin-filename>{}</nc:trashbin-filename><nc:trashbin-original-location>{}</nc:trashbin-original-location><nc:trashbin-deletion-time>{deleted}</nc:trashbin-deletion-time><nc:has-preview>false</nc:has-preview><oc:permissions>RGD</oc:permissions></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>",
-        xml_escape(&h),
+        format!("<d:resourcetype/><d:getcontentlength>{size}</d:getcontentlength><d:getcontenttype>{}</d:getcontenttype>", escape(&item_type(it)))
+    };
+    Ok(format!(
+        "<d:response><d:href>{}</d:href><d:propstat><d:prop>{kind}<oc:size>{size}</oc:size><d:getlastmodified>{}</d:getlastmodified><d:getetag>\"trash-{}-{deleted}\"</d:getetag><oc:id>{}</oc:id><oc:fileid>{}</oc:fileid><d:displayname>{}</d:displayname><nc:trashbin-filename>{}</nc:trashbin-filename><nc:trashbin-original-location>{}</nc:trashbin-original-location><nc:trashbin-deletion-time>{deleted}</nc:trashbin-deletion-time><nc:has-preview>false</nc:has-preview><oc:permissions>RGD</oc:permissions></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>",
+        escape(&h),
         http_date(it.updated),
         it.id,
         it.id,
         it.id,
-        xml_escape(&it.name),
-        xml_escape(&it.name),
-        xml_escape(&location),
-    )
+        escape(&it.name),
+        escape(&it.name),
+        escape(&location),
+    ))
 }

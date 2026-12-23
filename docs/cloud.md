@@ -62,10 +62,14 @@ Administrators can also switch Files and Sites on and off in the Admin Center
 - A library can **require approval**. New and changed files from editors then
   wait for an owner: the owners get a notice, and people with view access (and
   guests on share links) don't see the file — over the web app, WebDAV and
-  links — until it is approved. Owners approve or reject with an optional note;
-  the person who submitted the file is told. A rejected file stays visible to
-  editors with the note; changing it submits it again. Changes by owners count
-  as approved. Files that existed before approval was turned on stay visible.
+  links, nor what changes in it while it is open in the browser editors — until
+  it is approved. It doesn't matter how a file gets there: uploaded, moved or
+  copied from another drive, added to, sent by a guest through a link (also
+  one that an owner made) or saved from an editor. Owners approve or reject
+  with an optional note; the person who submitted the file is told. A rejected
+  file stays visible to editors with the note; changing it submits it again.
+  Changes by owners count as approved. Files that existed before approval was
+  turned on stay visible.
 - A library can define **columns** — metadata fields of type text, number,
   date (`YYYY-MM-DD`), choice or yes/no. Every item in the library can carry a
   value per column; values are validated against the column type. Columns and
@@ -77,6 +81,15 @@ Uploaded file contents are stored on disk under the configured directory
 `<files_dir>/<drive_id>/<item_id>.versions/<version_id>`); the database holds
 only metadata (name, size, content type, tree position). Documents store their
 text in the database like any collab document.
+
+New contents are written beside the old ones and take their place as a whole,
+together with the change in the database, so a full disk or a server that stops
+in between never leaves half a file. What such a stop leaves behind
+(`.new-…`) is removed after a day. A copy or a version shares the data on the
+disk with the file it was made of until one of the two changes (hard links; on
+a file system without them it is copied). So that the database and the mail
+keep room, a file isn't stored when less than 5 % of the disk or 1 GB
+(whichever is less) would stay free (`507`).
 
 ## Configuration
 
@@ -110,8 +123,9 @@ files the first page.
 
 At most two previews are made at a time; files over 100 MB and pictures that
 would take more than 512 MB of memory to decode get none. Previews
-are cached under `<data_dir>/thumbs/<item>-<changed>.<png|jpg|svg>`
-(pictures: `<item>-<changed>-<size>.<jpg|png>`); a new
+are cached under `<data_dir>/thumbs/<item>-<mark>.<png|jpg|svg>`
+(pictures: `<item>-<mark>-<size>.<jpg|png>`; the mark is another one after
+every change); a new
 version of a file gets a new picture, a failed attempt is not repeated until
 the file changes, and the pictures go when the file is deleted for good.
 Drawn previews are SVG pictures with all text escaped and are served with a
@@ -1209,7 +1223,7 @@ Items:
 | POST | `/mail/api/cloud/delete` | Move an item (and its subtree) to the recycle bin (`{ "item" }`). |
 | POST | `/mail/api/cloud/upload?drive=&parent=&name=` | Upload a file; the body is the raw file content and `Content-Type` its type. Uploading over a same-name file overwrites it and keeps the previous contents as a version. |
 | GET | `/mail/api/cloud/download/{item}` | Download a file. Pictures (not SVG), PDFs and plain text, Markdown and CSV are served inline so they can be previewed; HTML, SVG and everything else always as a download. Every file response carries a sandbox Content-Security-Policy (PDFs one without script), so a stored file can never run script in the server's origin. |
-| GET | `/mail/api/cloud/zip?items=1,2,3` | Download several files (folders with everything in them) as one zip archive. Items the user can't see are left out; at most 1 GiB in one archive (`413` above that). |
+| GET | `/mail/api/cloud/zip?items=1,2,3` | Download several files (folders with everything in them) as one zip archive. Items the user can't see are left out; at most 1 GiB and 10,000 files in one archive. Above that there is none (`413`) rather than one with something missing. |
 
 Sharing and browsing:
 
@@ -1323,7 +1337,8 @@ lets the guest upload — into the shared folder (and its subfolders) or as a ne
 version of the shared file; guest uploads are attributed to the account that
 created the link and count toward that drive's quota. A file the link doesn't
 show (labelled to stay inside, waiting for approval) isn't replaced through it:
-an upload of that name gets a number. A link to an item in the recycle bin, also
+an upload of that name gets a number. Guests don't see the names of files and
+folders that are labelled to stay inside either. A link to an item in the recycle bin, also
 through a folder above it, or one past its expiry, stops resolving.
 
 Spreadsheets, Word documents, presentations and PDF files a link reaches open
@@ -1348,7 +1363,8 @@ Version history:
 
 A file keeps its previous contents as a version whenever it is overwritten, over
 both the webmail upload and WebDAV. History is capped at the newest 50 versions
-per file; version data is removed with the file when it is permanently deleted,
+per file, and in a drive with a storage quota the versions take at most as much
+as the quota (the oldest go first); version data is removed with the file when it is permanently deleted,
 and, with file retention set in the Admin Center, once a version is older than
 the set number of days (see [admin.md](admin.md)).
 
@@ -1357,8 +1373,8 @@ Recycle bin (per drive):
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/mail/api/cloud/trash?drive=` | List the drive's trashed items, most recent first, with `binDays` (days until items are removed for good, 0 = not automatically). |
-| POST | `/mail/api/cloud/trash/restore` | Restore an item (`{ "item" }`); orphaned items return to the drive root. |
-| POST | `/mail/api/cloud/trash/delete` | Permanently delete a trashed item and its subtree (`{ "item" }`). |
+| POST | `/mail/api/cloud/trash/restore` | Restore an item (`{ "item" }`). When its folder, or one above that, is gone or in the bin itself, it returns to the drive root; when its name is taken by now, it gets a number. |
+| POST | `/mail/api/cloud/trash/delete` | Permanently delete a trashed item and its subtree (`{ "item" }`); `409` for one that isn't in the bin. |
 | POST | `/mail/api/cloud/trash/empty` | Permanently delete everything in the drive's bin (`{ "drive" }`). |
 
 Deleting an item is a soft delete: it moves to the drive's recycle bin and stays

@@ -764,8 +764,7 @@ fn approval_hides_waiting_files_from_viewers_and_notifies() {
     drive_api::library_settings(&app, &owner, &body(serde_json::json!({ "drive": lib, "require_approval": true }))).unwrap();
 
     // Bob's new file waits; the owner is asked, the viewer doesn't see it.
-    let file = app.store.create_drive_file(lib, None, "draft.txt", 1, "text/plain", bob.id).unwrap();
-    drive_api::file_changed(&app, file, Some(&bob));
+    let file = drive_api::store_new_file(&app, &bob, lib, None, "draft.txt", "text/plain", b"1").unwrap();
     assert_eq!(app.store.activities(owner.id, 10).unwrap()[0].kind, "approval_requested");
     let names = |u: &crate::store::User| drive_api::items(&app, u, &format!("drive={lib}")).unwrap()["items"].as_array().unwrap().iter().map(|i| i["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
     assert_eq!(names(&vic), Vec::<String>::new());
@@ -785,10 +784,52 @@ fn approval_hides_waiting_files_from_viewers_and_notifies() {
     assert_eq!(names(&vic), ["draft.txt"]);
 
     // A change by Bob puts it back in the queue; the owner's own changes don't.
-    drive_api::file_changed(&app, file, Some(&bob));
+    let asked = || app.store.activities(owner.id, 100).unwrap().iter().filter(|a| a.kind == "approval_requested").count();
+    let headers = axum::http::HeaderMap::new();
+    let upload = |who: &crate::store::User, query: &str| {
+        let r = drive_api::upload(&app, who, &format!("drive={lib}&{query}"), &headers, &Bytes::from_static(b"22"));
+        assert_eq!(r.status(), axum::http::StatusCode::OK);
+    };
+    upload(&bob, "name=draft.txt");
     assert!(names(&vic).is_empty());
-    drive_api::file_changed(&app, file, Some(&owner));
+    upload(&owner, "name=draft.txt");
     assert_eq!(names(&vic), ["draft.txt"]);
+    // So does adding to it. The owner is asked once for as many pieces as come.
+    let before = asked();
+    for _ in 0..3 {
+        upload(&bob, &format!("append={file}"));
+    }
+    assert!(names(&vic).is_empty());
+    assert_eq!(asked(), before + 1);
+    // What a guest sends waits also when it was the owner who made the link.
+    let link = serde_json::json!({ "item": file, "write": true });
+    let token = drive_api::create_item_link(&app, &owner, &body(link)).unwrap()["token"].as_str().unwrap().to_string();
+    upload(&owner, "name=draft.txt");
+    assert_eq!(names(&vic), ["draft.txt"]);
+    let r = drive_api::shared_upload(&app, &token, "", &headers, &Bytes::from_static(b"333"));
+    assert_eq!(r.status(), axum::http::StatusCode::OK);
+    assert!(names(&vic).is_empty());
+    assert_eq!(asked(), before + 2);
+}
+
+#[test]
+fn only_what_is_in_the_recycle_bin_is_deleted_for_good() {
+    let (app, owner) = App::test();
+    let bob = app.store.create_user("bob@example.com", "Bob", "pw", "user").unwrap();
+    let lib = app.store.create_library(owner.id, "Team").unwrap();
+    app.store.set_drive_member(lib, bob.id, crate::cloud::Role::Editor).unwrap();
+    let file = drive_api::store_new_file(&app, &owner, lib, None, "plan.txt", "text/plain", b"plan").unwrap();
+    let item = body(serde_json::json!({ "item": file }));
+    // The owner works on it: Bob can neither throw it away nor go past the bin.
+    drive_api::check_out(&app, &owner, &item).unwrap();
+    assert_eq!(drive_api::delete_item(&app, &bob, &item).unwrap_err().0, axum::http::StatusCode::LOCKED);
+    assert_eq!(drive_api::trash_delete(&app, &bob, &item).unwrap_err().0, axum::http::StatusCode::CONFLICT);
+    assert!(drive_api::file_path(&app, lib, file).exists());
+    drive_api::delete_item(&app, &owner, &item).unwrap();
+    assert_eq!(drive_api::trash(&app, &bob, &format!("drive={lib}")).unwrap()["items"][0]["id"], file);
+    drive_api::trash_delete(&app, &bob, &item).unwrap();
+    assert!(app.store.drive_item(file).unwrap().is_none());
+    assert!(!drive_api::file_path(&app, lib, file).exists());
 }
 
 #[test]
@@ -1797,7 +1838,8 @@ async fn hidden_recipients_of_encrypted_mail() {
         for q in &sent {
             // Only the headers: any letters can follow each other in what is encrypted.
             let head = String::from_utf8_lossy(&q.mime[..mime::find_header_end(&q.mime)]).to_ascii_lowercase();
-            assert!(!head.contains("bcc") && !head.contains("bert") && !head.contains("clara"), "{head}");
+            // As a line of its own: the letters also turn up in a Message-ID.
+            assert!(!head.contains("\nbcc:") && !head.contains("bert") && !head.contains("clara"), "{head}");
         }
         sent.iter().map(|q| (q.recipients.join(","), readers(&q.mime))).collect()
     };
@@ -2959,9 +3001,8 @@ fn files_are_found_by_what_they_say() {
     // Only for those who can open the file.
     assert!(drive_api::search(&app, &anna, "q=messestand").unwrap()["items"].as_array().unwrap().is_empty());
     // Changed files are read again.
-    std::fs::write(drive_api::file_path(&app, drive, item), crate::docxfile::empty_docx()).unwrap();
-    app.store.set_file_meta(item, 10, "application/vnd.openxmlformats-officedocument.wordprocessingml.document", user.id).unwrap();
-    app.store.db().execute("UPDATE drive_items SET updated = updated + 10 WHERE id = ?1", [item]).unwrap();
+    let r = drive_api::upload(&app, &user, &format!("drive={drive}&name=Brief.docx"), &axum::http::HeaderMap::new(), &Bytes::from(crate::docxfile::empty_docx()));
+    assert_eq!(r.status(), axum::http::StatusCode::OK);
     crate::filetext::index_files(&app, 100);
     assert!(drive_api::search(&app, &user, "q=messestand").unwrap()["items"].as_array().unwrap().is_empty());
 }

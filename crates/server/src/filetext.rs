@@ -14,13 +14,14 @@ const MAX_FILE: i64 = 25 * 1024 * 1024;
 /// Text kept per file.
 const MAX_TEXT: usize = 300_000;
 
-/// A file waiting to be read: id, drive, name, content type, last change.
+/// A file waiting to be read.
 pub struct Pending {
     pub id: i64,
     pub drive: i64,
     pub name: String,
     pub content_type: String,
-    pub updated: i64,
+    /// Which contents they are (see [`crate::cloud::Item::mark`]).
+    pub mark: i64,
 }
 
 /// Text made fit for matching: lower case, runs of white space as one space.
@@ -66,22 +67,23 @@ pub fn snippet(text: &str, needle: &str) -> Option<String> {
 }
 
 impl Store {
-    /// Files whose text is missing or older than the file, newest first.
+    /// Files whose text is missing or that of other contents, newest first.
     pub fn files_to_read(&self, limit: i64) -> Result<Vec<Pending>> {
         let db = self.db_read();
-        let st = db.prepare(
-            "SELECT i.id, i.drive_id, i.name, i.content_type, i.updated FROM drive_items i LEFT JOIN drive_text t ON t.item_id = i.id \
-             WHERE i.kind = 'file' AND i.trashed = 0 AND i.size <= ?1 AND (t.item_id IS NULL OR t.updated < i.updated) \
+        let mark = "CASE WHEN i.stamp > 0 THEN i.stamp ELSE i.updated END";
+        let st = db.prepare(&format!(
+            "SELECT i.id, i.drive_id, i.name, i.content_type, {mark} FROM drive_items i LEFT JOIN drive_text t ON t.item_id = i.id \
+             WHERE i.kind = 'file' AND i.trashed = 0 AND i.size <= ?1 AND (t.item_id IS NULL OR t.updated <> {mark}) \
              ORDER BY i.updated DESC LIMIT ?2",
-        )?;
-        st.query_map(params![MAX_FILE, limit], |r| Ok(Pending { id: r.get(0)?, drive: r.get(1)?, name: r.get(2)?, content_type: r.get(3)?, updated: r.get(4)? }))
+        ))?;
+        st.query_map(params![MAX_FILE, limit], |r| Ok(Pending { id: r.get(0)?, drive: r.get(1)?, name: r.get(2)?, content_type: r.get(3)?, mark: r.get(4)? }))
     }
 
-    /// Keep a file's text (as read at `updated`).
-    pub fn set_file_text(&self, item: i64, updated: i64, text: &str) -> Result<()> {
+    /// Keep the text of the contents of a file with this mark.
+    pub fn set_file_text(&self, item: i64, mark: i64, text: &str) -> Result<()> {
         self.db().execute(
             "INSERT INTO drive_text (item_id, updated, text) VALUES (?1, ?2, ?3) ON CONFLICT (item_id) DO UPDATE SET updated = excluded.updated, text = excluded.text",
-            params![item, updated, normalize(text)],
+            params![item, mark, normalize(text)],
         )?;
         Ok(())
     }
@@ -111,11 +113,11 @@ pub fn index_files(app: &crate::app::Shared, limit: i64) -> usize {
         // A file nothing can read counts as read, or it would come first
         // every time and the others never.
         let read = || {
-            let _tries = crate::services::Tries::start(&app.cfg.data_dir, &format!("text-{}-{}", f.id, f.updated))?;
+            let _tries = crate::services::Tries::start(&app.cfg.data_dir, &format!("text-{}-{}", f.id, f.mark))?;
             crate::dlp::attachment_text(&f.name, &f.content_type, &std::fs::read(&path).ok()?)
         };
         let text = crate::services::held("reading a file's text", read).flatten().unwrap_or_default();
-        if app.store.set_file_text(f.id, f.updated, &text).is_ok() {
+        if app.store.set_file_text(f.id, f.mark, &text).is_ok() {
             n += 1;
         }
     }

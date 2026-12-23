@@ -36,6 +36,8 @@
 //! [`crate::features`]) and, like the rest of the Nextcloud surface, for
 //! accounts that turned the Nextcloud apps on in their settings.
 
+use std::collections::HashSet;
+
 use axum::body::Bytes;
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -43,8 +45,10 @@ use serde_json::{json, Value};
 
 use crate::app::Shared;
 use crate::db::{params, OptionalExtension};
+use crate::drive_view::NoRoom;
+use crate::http::Room;
 use crate::model::{FolderClass, ItemKind, Note};
-use crate::store::{now, Item, Store, User};
+use crate::store::{now, sql_list, Item, Refused, Store, User};
 
 /// The API versions answered, for the capabilities and the
 /// `X-Notes-API-Versions` header. 1.4 (attachments) needs the file store.
@@ -60,6 +64,10 @@ const WRITER: &str = "nextcloud";
 /// Longest title and category part kept.
 const MAX_TITLE: usize = 200;
 const MAX_CATEGORY: usize = 80;
+/// The most parts of a form a file comes in. The apps send one.
+const MAX_FORM_PARTS: usize = 100;
+/// What the API says about a note besides its id.
+const FIELDS: [&str; 9] = ["etag", "readonly", "content", "title", "category", "favorite", "modified", "error", "errorType"];
 
 /// The `notes` entry of the OCS capabilities.
 pub fn capability(app: &Shared) -> Value {
@@ -77,11 +85,23 @@ impl Store {
     }
 
     fn set_nc_note_state(&self, user_id: i64, item_id: i64, hash: &str, modified: i64) -> anyhow::Result<()> {
-        self.db().execute(
-            "INSERT INTO nc_notes (item_id, user_id, hash, modified) VALUES (?1, ?2, ?3, ?4) \
-             ON CONFLICT (item_id) DO UPDATE SET user_id = excluded.user_id, hash = excluded.hash, modified = excluded.modified",
-            params![item_id, user_id, hash, modified],
-        )?;
+        self.set_nc_note_states(user_id, &[(item_id, hash.to_string(), modified)])
+    }
+
+    /// Remember the `(id, hash, modified)` of these notes.
+    fn set_nc_note_states(&self, user_id: i64, notes: &[(i64, String, i64)]) -> anyhow::Result<()> {
+        for some in notes.chunks(500) {
+            let mut db = self.db();
+            let tx = db.transaction()?;
+            for (item, hash, modified) in some {
+                tx.execute(
+                    "INSERT INTO nc_notes (item_id, user_id, hash, modified) VALUES (?1, ?2, ?3, ?4) \
+                     ON CONFLICT (item_id) DO UPDATE SET user_id = excluded.user_id, hash = excluded.hash, modified = excluded.modified",
+                    params![item, user_id, hash.as_str(), modified],
+                )?;
+            }
+            tx.commit()?;
+        }
         Ok(())
     }
 
@@ -92,15 +112,9 @@ impl Store {
     }
 
     /// Forget the states of notes that are gone.
-    fn prune_nc_notes(&self, user_id: i64, keep: &[i64]) -> anyhow::Result<()> {
-        let have: Vec<i64> = {
-            let db = self.db_read();
-            let st = db.prepare("SELECT item_id FROM nc_notes WHERE user_id = ?1")?;
-            st.query_map([user_id], |r| r.get(0))?
-        };
-        let keep: std::collections::HashSet<i64> = keep.iter().copied().collect();
-        for id in have.into_iter().filter(|id| !keep.contains(id)) {
-            self.db().execute("DELETE FROM nc_notes WHERE item_id = ?1", [id])?;
+    fn forget_nc_notes(&self, gone: &[i64]) -> anyhow::Result<()> {
+        for some in gone.chunks(500) {
+            self.db().execute(&format!("DELETE FROM nc_notes WHERE item_id IN ({})", sql_list(some)), params![])?;
         }
         Ok(())
     }
@@ -146,24 +160,22 @@ impl NcNote {
         hex::encode(&sha2::Sha256::digest(format!("{}:{}:{}", self.id, self.hash(), self.modified).as_bytes())[..16])
     }
 
-    fn json(&self, exclude: &[&str]) -> Value {
+    /// The note with these [`FIELDS`].
+    fn json(&self, fields: &[&str]) -> Value {
         let mut m = serde_json::Map::new();
         m.insert("id".into(), json!(self.id));
-        let fields = [
-            ("etag", json!(self.etag())),
-            ("readonly", json!(false)),
-            ("content", json!(self.content)),
-            ("title", json!(self.title)),
-            ("category", json!(self.category)),
-            ("favorite", json!(self.favorite)),
-            ("modified", json!(self.modified)),
-            ("error", json!(false)),
-            ("errorType", json!("")),
-        ];
-        for (k, v) in fields {
-            if !exclude.contains(&k) {
-                m.insert(k.into(), v);
-            }
+        for f in fields {
+            let v = match *f {
+                "etag" => json!(self.etag()),
+                "readonly" | "error" => json!(false),
+                "content" => json!(self.content),
+                "title" => json!(self.title),
+                "category" => json!(self.category),
+                "favorite" => json!(self.favorite),
+                "modified" => json!(self.modified),
+                _ => json!(""),
+            };
+            m.insert((*f).into(), v);
         }
         Value::Object(m)
     }
@@ -205,42 +217,20 @@ fn title_from_content(content: &str) -> String {
 
 // ------------------------------------------------------------- requests
 
-/// The account's own notes with their change times, recording changes made
-/// elsewhere since the last request.
-fn own_notes(app: &Shared, user: &User) -> anyhow::Result<Vec<NcNote>> {
-    let states = app.store.nc_note_states(user.id)?;
-    let mut out = Vec::new();
-    for f in app.store.folders(user.id)?.iter().filter(|f| matches!(f.class, FolderClass::Notes)) {
-        if app.store.is_mirror_folder(f.id).unwrap_or(false) {
-            continue;
-        }
-        for item in app.store.items_of_kind(f.id, ItemKind::Note, 5000)? {
-            let item = item?;
-            let Some(note) = item.note() else { continue };
-            let mut n = NcNote::from_item(&item, &note);
-            n.modified = remembered_modified(app, user.id, &n, states.get(&item.id))?;
-            out.push(n);
-        }
-    }
-    app.store.prune_nc_notes(user.id, &out.iter().map(|n| n.id).collect::<Vec<_>>())?;
-    Ok(out)
+/// Whether the notes in a folder are the account's own.
+fn holds_own_notes(app: &Shared, f: &crate::store::Folder) -> anyhow::Result<bool> {
+    Ok(matches!(f.class, FolderClass::Notes) && !app.store.is_mirror_folder(f.id)?)
 }
 
 /// The change time of a note: the remembered one while it is unchanged,
-/// else now (or, the first time it is seen, when it was created).
-fn remembered_modified(app: &Shared, user_id: i64, n: &NcNote, state: Option<&(String, i64)>) -> anyhow::Result<i64> {
+/// else now (or, the first time it is seen, when it was created). With the
+/// hash of the note when that has to be remembered.
+fn changed_at(n: &NcNote, state: Option<&(String, i64)>) -> (i64, Option<String>) {
     let hash = n.hash();
     match state {
-        Some((h, m)) if *h == hash => Ok(*m),
-        Some(_) => {
-            let t = now();
-            app.store.set_nc_note_state(user_id, n.id, &hash, t)?;
-            Ok(t)
-        }
-        None => {
-            app.store.set_nc_note_state(user_id, n.id, &hash, n.modified)?;
-            Ok(n.modified)
-        }
+        Some((h, m)) if *h == hash => (*m, None),
+        Some(_) => (now(), Some(hash)),
+        None => (n.modified, Some(hash)),
     }
 }
 
@@ -251,13 +241,17 @@ fn own_note(app: &Shared, user: &User, id: i64) -> anyhow::Result<Option<(Item, 
         return Ok(None);
     }
     let Some(folder) = app.store.folder(item.folder_id)? else { return Ok(None) };
-    if !matches!(folder.class, FolderClass::Notes) || app.store.is_mirror_folder(folder.id).unwrap_or(false) {
+    if !holds_own_notes(app, &folder)? {
         return Ok(None);
     }
     let Some(note) = item.note() else { return Ok(None) };
     let mut n = NcNote::from_item(&item, &note);
     let state = app.store.nc_note_state(id)?.filter(|(u, _, _)| *u == user.id).map(|(_, h, m)| (h, m));
-    n.modified = remembered_modified(app, user.id, &n, state.as_ref())?;
+    let (modified, new) = changed_at(&n, state.as_ref());
+    if let Some(hash) = new {
+        app.store.set_nc_note_state(user.id, id, &hash, modified)?;
+    }
+    n.modified = modified;
     Ok(Some((item, note, n)))
 }
 
@@ -266,7 +260,11 @@ fn versions_header() -> HeaderValue {
 }
 
 fn respond(status: StatusCode, body: &Value) -> Response {
-    let mut r = (status, [(header::CONTENT_TYPE, "application/json; charset=utf-8")], body.to_string()).into_response();
+    respond_with(status, body.to_string())
+}
+
+fn respond_with(status: StatusCode, json: String) -> Response {
+    let mut r = (status, [(header::CONTENT_TYPE, "application/json; charset=utf-8")], json).into_response();
     r.headers_mut().insert("X-Notes-API-Versions", versions_header());
     r
 }
@@ -344,7 +342,13 @@ fn int_param(p: &serde_json::Map<String, Value>, key: &str) -> Option<i64> {
 }
 
 fn internal(e: anyhow::Error) -> Response {
-    tracing::warn!(error = %e, "Nextcloud Notes API");
+    if let Some(why) = e.downcast_ref::<Refused>() {
+        return error(StatusCode::BAD_REQUEST, &why.to_string());
+    }
+    if e.is::<NoRoom>() {
+        return crate::http::no_room();
+    }
+    tracing::warn!("a request to the Nextcloud Notes interface failed: {e:#}");
     error(StatusCode::INTERNAL_SERVER_ERROR, "Internal error")
 }
 
@@ -403,46 +407,76 @@ fn settings() -> Response {
     respond(StatusCode::OK, &json!({ "notesPath": NOTES_PATH, "fileSuffix": ".md", "noteMode": "edit" }))
 }
 
-fn exclude_list(query: &str) -> Vec<String> {
-    query_value(query, "exclude").map(|v| v.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty() && s != "id").collect()).unwrap_or_default()
+/// What the client wants to know about a note: all but what it excludes.
+fn wanted_fields(query: &str) -> Vec<&'static str> {
+    let without = query_value(query, "exclude").unwrap_or_default();
+    let without: HashSet<&str> = without.split(',').map(str::trim).collect();
+    FIELDS.into_iter().filter(|f| !without.contains(f)).collect()
 }
 
 /// `GET /notes` — all notes; `category` filters, `exclude` drops fields,
 /// notes unchanged since `pruneBefore` carry only their id. Everything comes
 /// in one answer (`chunkSize` is accepted, no cursor is ever handed out).
+///
+/// The apps delete their copies of notes that aren't in it, so when some
+/// can't be read there is no list. Changes made elsewhere since the last
+/// request are remembered with it.
 fn list(app: &Shared, user: &User, query: &str, headers: &HeaderMap) -> anyhow::Result<Response> {
-    let mut notes = own_notes(app, user)?;
-    notes.sort_by_key(|n| n.id);
-    if let Some(cat) = query_value(query, "category") {
-        notes.retain(|n| n.category == cat);
-    }
-    let exclude = exclude_list(query);
-    let exclude: Vec<&str> = exclude.iter().map(String::as_str).collect();
+    use sha2::Digest;
+    let category = query_value(query, "category");
+    let fields = wanted_fields(query);
     let prune_before: Option<i64> = query_value(query, "pruneBefore").and_then(|v| v.parse().ok()).filter(|v| *v > 0);
 
-    // The list's tag covers every note and the request's shape.
-    let etag = {
-        use sha2::Digest;
-        let mut h = sha2::Sha256::new();
-        h.update(query.as_bytes());
-        for n in &notes {
-            h.update(n.etag().as_bytes());
+    let mut folders = Vec::new();
+    for f in app.store.folders(user.id)? {
+        if holds_own_notes(app, &f)? {
+            folders.push(f.id);
         }
-        hex::encode(&h.finalize()[..16])
-    };
-    let last_modified = notes.iter().map(|n| n.modified).max().unwrap_or(0);
+    }
+    let mut states = app.store.nc_note_states(user.id)?;
+    let mut changed = Vec::new();
+    let mut last_modified = 0;
+    // The list's tag covers every note and the request's shape.
+    let mut tag = sha2::Sha256::new();
+    tag.update(query.as_bytes());
+    let room = Room::new(usize::MAX, usize::MAX);
+    let mut out = String::from("[");
+    for item in app.store.items_in(&folders, ItemKind::Note)? {
+        let item = item?;
+        let Some(note) = item.note() else { continue };
+        let mut n = NcNote::from_item(&item, &note);
+        let (modified, new) = changed_at(&n, states.remove(&n.id).as_ref());
+        changed.extend(new.map(|hash| (n.id, hash, modified)));
+        n.modified = modified;
+        if category.as_ref().is_some_and(|c| n.category != *c) {
+            continue;
+        }
+        tag.update(n.etag().as_bytes());
+        last_modified = last_modified.max(n.modified);
+        let told = if prune_before.is_some_and(|p| n.modified < p) { json!({ "id": n.id }) } else { n.json(&fields) }.to_string();
+        room.tell(told.len() + 1);
+        if !room.is_left() {
+            return Err(NoRoom.into());
+        }
+        if out.len() > 1 {
+            out.push(',');
+        }
+        out.push_str(&told);
+    }
+    out.push(']');
+    app.store.set_nc_note_states(user.id, &changed)?;
+    // Those that are left weren't among the notes any more.
+    app.store.forget_nc_notes(&states.into_keys().collect::<Vec<_>>())?;
+
+    let etag = hex::encode(&tag.finalize()[..16]);
     if tag_matches(headers, header::IF_NONE_MATCH, &etag) == Some(true) {
         let mut r = with_etag(StatusCode::NOT_MODIFIED.into_response(), &etag);
         r.headers_mut().insert("X-Notes-API-Versions", versions_header());
         return Ok(r);
     }
-    let body: Vec<Value> = notes
-        .iter()
-        .map(|n| if prune_before.is_some_and(|p| n.modified < p) { json!({ "id": n.id }) } else { n.json(&exclude) })
-        .collect();
-    let mut r = with_etag(respond(StatusCode::OK, &Value::Array(body)), &etag);
+    let mut r = with_etag(respond_with(StatusCode::OK, out), &etag);
     if last_modified > 0
-        && let Ok(v) = HeaderValue::from_str(&super::http_date(last_modified))
+        && let Ok(v) = HeaderValue::from_str(&super::webdav::http_date(last_modified))
     {
         r.headers_mut().insert(header::LAST_MODIFIED, v);
     }
@@ -460,9 +494,7 @@ fn get(app: &Shared, user: &User, id: i64, query: &str, headers: &HeaderMap) -> 
         r.headers_mut().insert("X-Notes-API-Versions", versions_header());
         return Ok(r);
     }
-    let exclude = exclude_list(query);
-    let exclude: Vec<&str> = exclude.iter().map(String::as_str).collect();
-    Ok(with_etag(respond(StatusCode::OK, &n.json(&exclude)), &etag))
+    Ok(with_etag(respond(StatusCode::OK, &n.json(&wanted_fields(query))), &etag))
 }
 
 /// `POST /notes` — a new note in the Notes folder.
@@ -487,7 +519,7 @@ fn create(app: &Shared, user: &User, query: &str, headers: &HeaderMap, body: &By
     let mut n = NcNote::from_item(&item, &note);
     n.modified = int_param(&p, "modified").filter(|m| *m > 0).unwrap_or_else(now);
     app.store.set_nc_note_state(user.id, id, &n.hash(), n.modified)?;
-    Ok(with_etag(respond(StatusCode::OK, &n.json(&[])), &n.etag()))
+    Ok(with_etag(respond(StatusCode::OK, &n.json(&FIELDS)), &n.etag()))
 }
 
 /// `PUT /notes/<id>` — change some or all fields; with `If-Match`, only if
@@ -497,7 +529,7 @@ fn update(app: &Shared, user: &User, id: i64, query: &str, headers: &HeaderMap, 
         return Ok(error(StatusCode::NOT_FOUND, "Note not found."));
     };
     if tag_matches(headers, header::IF_MATCH, &current.etag()) == Some(false) {
-        return Ok(with_etag(respond(StatusCode::PRECONDITION_FAILED, &current.json(&[])), &current.etag()));
+        return Ok(with_etag(respond(StatusCode::PRECONDITION_FAILED, &current.json(&FIELDS)), &current.etag()));
     }
     let p = match write_params(query, headers, body) {
         Ok(p) => p,
@@ -528,7 +560,7 @@ fn update(app: &Shared, user: &User, id: i64, query: &str, headers: &HeaderMap, 
         app.store.update_pim(item.id, &serde_json::to_string(&note)?, WRITER)?;
     }
     app.store.set_nc_note_state(user.id, item.id, &n.hash(), n.modified)?;
-    Ok(with_etag(respond(StatusCode::OK, &n.json(&[])), &n.etag()))
+    Ok(with_etag(respond(StatusCode::OK, &n.json(&FIELDS)), &n.etag()))
 }
 
 /// `DELETE /notes/<id>`.
@@ -570,25 +602,23 @@ fn unique_attachment_name(note: &Note, wanted: &str) -> String {
 /// The file sent with `POST /attachment/<id>`: the `file` part of a
 /// multipart form, or else the whole body (name from `?name=` is not
 /// offered by the apps, so it is `attachment`). Returns `(name, type, bytes)`.
-fn uploaded_file(headers: &HeaderMap, body: &Bytes) -> Option<(String, String, Vec<u8>)> {
+fn uploaded_file<'a>(headers: &HeaderMap, body: &'a [u8]) -> Option<(String, String, &'a [u8])> {
     let ct = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("");
     if !ct.to_ascii_lowercase().starts_with("multipart/form-data") {
-        if body.is_empty() {
-            return None;
-        }
         let ct = if ct.is_empty() { "application/octet-stream" } else { ct };
-        return Some(("attachment".into(), ct.to_string(), body.to_vec()));
+        return (!body.is_empty()).then(|| ("attachment".into(), ct.to_string(), body));
     }
     let boundary = ct.split(';').map(str::trim).find_map(|p| p.strip_prefix("boundary=").or_else(|| p.strip_prefix("BOUNDARY=")))?.trim_matches('"');
-    let delim = format!("--{boundary}");
-    let parts = split_bytes(body, delim.as_bytes());
+    // RFC 2046, 5.1.1.
+    if !(1..=70).contains(&boundary.len()) {
+        return None;
+    }
     let mut fallback = None;
-    for part in parts {
-        let part = part.strip_prefix(b"\r\n").unwrap_or(part);
-        let Some(end) = find(part, b"\r\n\r\n") else { continue };
+    for part in form_parts(body, format!("--{boundary}").as_bytes()) {
+        // What is said about a part is short.
+        let Some(end) = part.get(..16 * 1024).unwrap_or(part).windows(4).position(|w| w == b"\r\n\r\n") else { continue };
         let head = String::from_utf8_lossy(&part[..end]).into_owned();
-        let mut data = &part[end + 4..];
-        data = data.strip_suffix(b"\r\n").unwrap_or(data);
+        let data = &part[end + 4..];
         let disp = head.lines().find(|l| l.to_ascii_lowercase().starts_with("content-disposition:")).unwrap_or("");
         let field = disp_param(disp, "name");
         let Some(filename) = disp_param(disp, "filename") else { continue };
@@ -596,7 +626,7 @@ fn uploaded_file(headers: &HeaderMap, body: &Bytes) -> Option<(String, String, V
             .lines()
             .find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case("content-type")).map(|(_, v)| v.trim().to_string()))
             .unwrap_or_else(|| "application/octet-stream".into());
-        let f = (filename, ptype, data.to_vec());
+        let f = (filename, ptype, data);
         if field.as_deref() == Some("file") {
             return Some(f);
         }
@@ -612,19 +642,25 @@ fn disp_param(disp: &str, key: &str) -> Option<String> {
     })
 }
 
-fn find(hay: &[u8], needle: &[u8]) -> Option<usize> {
-    hay.windows(needle.len()).position(|w| w == needle)
-}
-
-/// The pieces between the delimiters (preamble and epilogue dropped).
-fn split_bytes<'a>(body: &'a [u8], delim: &[u8]) -> Vec<&'a [u8]> {
-    let mut out = Vec::new();
-    let Some(mut start) = find(body, delim).map(|i| i + delim.len()) else { return out };
-    while let Some(i) = find(&body[start..], delim) {
-        out.push(&body[start..start + i]);
-        start += i + delim.len();
+/// The parts of a form between the lines that begin with `delim`, without the
+/// line ends that belong to those.
+fn form_parts<'a>(body: &'a [u8], delim: &[u8]) -> Vec<&'a [u8]> {
+    let mut parts = Vec::new();
+    // Where the part begins that is gone through.
+    let mut open = None;
+    let mut line = 0;
+    while line < body.len() && parts.len() < MAX_FORM_PARTS {
+        let next = body[line..].iter().position(|b| *b == b'\n').map_or(body.len(), |at| line + at + 1);
+        if body[line..next].starts_with(delim) {
+            if let Some(from) = open {
+                let part: &[u8] = &body[from..line];
+                parts.push(part.strip_suffix(b"\r\n").or_else(|| part.strip_suffix(b"\n")).unwrap_or(part));
+            }
+            open = Some(next);
+        }
+        line = next;
     }
-    out
+    parts
 }
 
 /// `GET /attachment/<id>?path=…` — the file. Any error is `404`.
@@ -637,7 +673,7 @@ fn get_attachment(app: &Shared, user: &User, id: i64, query: &str) -> anyhow::Re
         return Ok(not_found());
     };
     let Some(it) = crate::webmail::drive_api::can_open(app, user, att.item).filter(|it| it.kind == "file") else { return Ok(not_found()) };
-    let Some(mut r) = crate::filebody::answer(&super::item_file(app, it.drive_id, it.id)) else { return Ok(not_found()) };
+    let Some(mut r) = crate::filebody::answer(&crate::webmail::drive_api::file_path(app, it.drive_id, it.id)) else { return Ok(not_found()) };
     let ct = if it.content_type.is_empty() { "application/octet-stream".to_string() } else { it.content_type.clone() };
     if let Ok(v) = HeaderValue::from_str(&ct) {
         r.headers_mut().insert(header::CONTENT_TYPE, v);
@@ -666,7 +702,7 @@ fn put_attachment(app: &Shared, user: &User, id: i64, headers: &HeaderMap, body:
     let name = unique_attachment_name(&note, &name);
     let drive = app.store.ensure_personal_drive(user.id)?;
     let folder = app.store.ensure_folders(drive, "Notes", user.id)?;
-    let file = match crate::webmail::drive_api::store_new_file(app, user, drive, folder, &name, &ct, &data) {
+    let file = match crate::webmail::drive_api::store_new_file(app, user, drive, folder, &name, &ct, data) {
         Ok(f) => f,
         Err((status, msg)) => return Ok(error(status, &msg)),
     };
@@ -723,6 +759,30 @@ mod tests {
         assert_eq!((n.notebook.as_str(), n.section.as_str()), ("", ""));
         assert_eq!(title_from_content("\n# Shopping list\n- milk"), "Shopping list");
         assert_eq!(title_from_content(""), "New note");
+    }
+
+    #[test]
+    fn files_come_in_forms() {
+        let file = |ct: &str, body: &[u8]| {
+            let mut h = HeaderMap::new();
+            h.insert(header::CONTENT_TYPE, HeaderValue::from_str(ct).unwrap());
+            uploaded_file(&h, body).map(|(name, ct, data)| (name, ct, data.to_vec()))
+        };
+        let form = "multipart/form-data; boundary=\"XyZ\"";
+        let body = b"--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nno file\r\n--XyZ\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\n\
+                     Content-Type: image/png\r\n\r\none --XyZ\r\n\r\n\r\n--XyZ--\r\n";
+        // What only looks like the end of the part belongs to the file.
+        assert_eq!(file(form, body), Some(("a.png".into(), "image/png".into(), b"one --XyZ\r\n\r\n".to_vec())));
+        assert_eq!(file("image/png", b"x"), Some(("attachment".into(), "image/png".into(), b"x".to_vec())));
+        assert_eq!(file("image/png", b""), None);
+        assert_eq!(file("multipart/form-data; boundary=", b"--\r\n--\r\n"), None);
+        assert_eq!(file(&format!("multipart/form-data; boundary={}", "x".repeat(71)), b"--"), None);
+        // A form of nothing but ends, and one that nearly ends all the time.
+        let started = std::time::Instant::now();
+        assert_eq!(file(form, &b"--XyZ\n".repeat(1_000_000)), None);
+        let long = "x".repeat(70);
+        assert_eq!(file(&format!("multipart/form-data; boundary={long}"), format!("--{}y", &long[1..]).repeat(100_000).as_bytes()), None);
+        assert!(started.elapsed().as_secs() < 5);
     }
 }
 
@@ -892,6 +952,32 @@ mod api_tests {
         assert_eq!(raw(&app, Method::DELETE, &format!("{BASE}/attachment/{id}"), "path=beach.png", &h, vec![]).await.0, StatusCode::NOT_FOUND);
         // Not a multipart form and empty: bad request.
         assert_eq!(raw(&app, Method::POST, &format!("{BASE}/attachment/{id}"), "", &h, vec![]).await.0, StatusCode::BAD_REQUEST);
+    }
+
+    /// The apps delete their copies of notes that aren't in the list.
+    #[tokio::test]
+    async fn the_list_is_complete_or_there_is_none() {
+        let (app, user) = App::test();
+        let h = auth(&app, &user);
+        let folder = app.store.folder_by_role(user.id, "notes").unwrap().unwrap().id;
+        // More than are read at once, and more than were listed before.
+        let db = |sql: &str| app.store.db().execute_batch(sql).unwrap();
+        let note = serde_json::to_string(&Note { subject: "One of many".into(), ..Default::default() }).unwrap();
+        {
+            let mut db = app.store.db();
+            let tx = db.transaction().unwrap();
+            for _ in 0..5_100 {
+                tx.execute("INSERT INTO items (user_id, folder_id, kind, data, received, modseq, created_modseq) VALUES (?1, ?2, 'note', ?3, 5, 1, 1)", crate::db::params![user.id, folder, note.as_str()]).unwrap();
+            }
+            tx.commit().unwrap();
+        }
+        let get = async || call(&app, "GET", &format!("{BASE}/notes"), "exclude=content", &h, Value::Null).await;
+        assert_eq!(get().await.2.as_array().unwrap().len(), 5_100);
+        db("ALTER TABLE nc_notes RENAME TO away");
+        let (status, _, body) = get().await;
+        db("ALTER TABLE away RENAME TO nc_notes");
+        assert_eq!((status, body), (StatusCode::INTERNAL_SERVER_ERROR, json!({ "message": "Internal error" })));
+        assert_eq!(get().await.2.as_array().unwrap().len(), 5_100);
     }
 
     #[tokio::test]

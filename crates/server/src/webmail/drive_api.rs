@@ -16,8 +16,13 @@ use serde_json::{json, Value};
 use super::mail_api::{decode, query_param};
 use super::{bad, internal, not_found, parse, ApiResult};
 use crate::app::Shared;
-use crate::cloud::Role;
-use crate::store::User;
+use crate::cloud::{Author, Contents, Item, Role};
+use crate::drive_view::Reader;
+use crate::filestore::New;
+use crate::store::{Refused, User};
+
+/// The most items [`tree`] tells of a drive.
+const MOST_IN_TREE: i64 = 200_000;
 
 /// Largest file accepted in a single upload (held in memory for now).
 const MAX_UPLOAD: usize = 100 * 1024 * 1024;
@@ -33,15 +38,11 @@ pub(crate) fn over_quota(app: &Shared, user: &User, drive_id: i64, old: i64, new
     if user.quota <= 0 {
         return false;
     }
-    if app.store.ensure_personal_drive(user.id).ok() != Some(drive_id) {
-        return false;
-    }
-    let used = app.store.drive_total_size(drive_id).unwrap_or(0);
-    used - old + new > user.quota
+    app.store.ensure_personal_drive(user.id).ok() == Some(drive_id) && guest_over_quota(app, drive_id, old, new)
 }
 
 /// The directory that holds a drive's file contents on disk.
-fn drive_dir(app: &Shared, drive_id: i64) -> PathBuf {
+pub(crate) fn drive_dir(app: &Shared, drive_id: i64) -> PathBuf {
     app.cfg.cloud.files_dir(&app.cfg.data_dir).join(drive_id.to_string())
 }
 
@@ -77,7 +78,13 @@ pub(crate) fn purge_retained(app: &Shared, r: &crate::retention::FilesRemoved) {
 /// Move a file's contents and its version history to another drive's directory
 /// after the item itself was moved there.
 pub(crate) fn move_item_disk(app: &Shared, from_drive: i64, to_drive: i64, item_id: i64) {
+    let _turn = crate::filestore::turn(item_id);
     let _ = std::fs::create_dir_all(drive_dir(app, to_drive));
+    if file_path(app, to_drive, item_id).exists() {
+        // Written anew since it is there: what came from the old place is
+        // older.
+        let _ = std::fs::remove_file(file_path(app, from_drive, item_id));
+    }
     for (from, to) in [
         (file_path(app, from_drive, item_id), file_path(app, to_drive, item_id)),
         (versions_dir(app, from_drive, item_id), versions_dir(app, to_drive, item_id)),
@@ -101,10 +108,11 @@ pub(crate) fn move_item_disk(app: &Shared, from_drive: i64, to_drive: i64, item_
 
 /// Snapshot a file's current contents as a new version before it is overwritten
 /// or restored over. Best-effort: a snapshot failure never blocks the write.
-pub(crate) fn snapshot_version(app: &Shared, drive_id: i64, item_id: i64, by: i64) {
+fn snapshot_version(app: &Shared, drive_id: i64, item_id: i64, by: i64) {
     let Ok(Some(vid)) = app.store.snapshot_file_version(item_id, by) else { return };
     let dir = versions_dir(app, drive_id, item_id);
-    if std::fs::create_dir_all(&dir).and_then(|_| std::fs::copy(file_path(app, drive_id, item_id), dir.join(vid.to_string()))).is_err() {
+    let same = || New::like(&drive_dir(app, drive_id), &file_path(app, drive_id, item_id));
+    if std::fs::create_dir_all(&dir).and_then(|()| same()?.put(&dir.join(vid.to_string()))).is_err() {
         let _ = app.store.delete_file_version(vid);
         return;
     }
@@ -113,6 +121,146 @@ pub(crate) fn snapshot_version(app: &Shared, drive_id: i64, item_id: i64, by: i6
             let _ = std::fs::remove_file(dir.join(g.to_string()));
         }
     }
+    // Versions don't count against the storage of a person, but fifty times
+    // a file that fills it are more than was meant to be given.
+    if let Ok(Some(quota)) = app.store.drive_quota(drive_id)
+        && quota > 0
+    {
+        for (item, version) in app.store.trim_drive_versions(drive_id, quota).unwrap_or_default() {
+            let _ = std::fs::remove_file(versions_dir(app, drive_id, item).join(version.to_string()));
+        }
+    }
+}
+
+/// Contents to be stored in a drive, and what is known about them.
+pub(crate) struct Upload<'a> {
+    pub new: New,
+    pub content_type: &'a str,
+    pub by: Author,
+    /// The time the file has where it comes from.
+    pub time: Option<i64>,
+}
+
+impl<'a> Upload<'a> {
+    pub fn of(app: &Shared, drive_id: i64, data: &[u8], content_type: &'a str, by: impl Into<Author>) -> Result<Upload<'a>, (StatusCode, String)> {
+        let new = New::of(&drive_dir(app, drive_id), data).map_err(|e| not_stored(e.into()))?;
+        Ok(Upload { new, content_type, by: by.into(), time: None })
+    }
+
+    fn about(&self) -> Contents<'a> {
+        Contents { size: self.new.size(), content_type: self.content_type, by: self.by, time: self.time }
+    }
+}
+
+/// The contents of a stored file. Contents that can't be read are an error,
+/// never an empty file: that would be shown, and saved over what is there.
+pub(crate) fn contents(app: &Shared, it: &Item) -> Result<Vec<u8>, (StatusCode, String)> {
+    std::fs::read(file_path(app, it.drive_id, it.id)).map_err(|e| {
+        tracing::error!("the contents of the file {} in the drive {} can't be read: {e}", it.id, it.drive_id);
+        (StatusCode::INTERNAL_SERVER_ERROR, "The contents of this file can't be read right now.".into())
+    })
+}
+
+/// Why a file wasn't stored.
+pub(crate) fn not_stored(e: anyhow::Error) -> (StatusCode, String) {
+    if crate::filestore::is_full(&e) {
+        return (StatusCode::INSUFFICIENT_STORAGE, "There is no room left for this on the server.".into());
+    }
+    if let Some(why) = e.downcast_ref::<Refused>() {
+        return bad(why.to_string());
+    }
+    tracing::warn!("a file wasn't stored: {e:#}");
+    (StatusCode::INTERNAL_SERVER_ERROR, "The file could not be stored.".into())
+}
+
+/// A file as it was just stored.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Stored {
+    pub id: i64,
+    /// Its mark with these contents (see [`Item::mark`]).
+    pub mark: i64,
+    /// Whether it wasn't there before.
+    pub new: bool,
+}
+
+/// `412` for a file that isn't the one new contents were meant for any more.
+pub(crate) fn if_same(same: bool) -> Result<(), (StatusCode, String)> {
+    same.then_some(()).ok_or_else(|| (StatusCode::PRECONDITION_FAILED, "The file was changed by someone else in the meantime.".into()))
+}
+
+/// Stores new contents over those of a file. The old ones become a version
+/// where `keep` says so. `still` looks at the file once nobody else can change
+/// it, and says whether the new contents may take the place.
+pub(crate) fn store_over(app: &Shared, item: i64, mut up: Upload, keep: bool, still: impl FnOnce(&Item) -> Result<(), (StatusCode, String)>) -> Result<Stored, (StatusCode, String)> {
+    let _turn = crate::filestore::turn(item);
+    // Looked at again: it may be somewhere else by now, or gone.
+    let it = app.store.drive_item(item).map_err(internal)?.filter(|it| it.kind == "file").ok_or_else(not_found)?;
+    still(&it)?;
+    let place = file_path(app, it.drive_id, it.id);
+    if keep {
+        snapshot_version(app, it.drive_id, it.id, up.by.account());
+    }
+    let old = New::like(&drive_dir(app, it.drive_id), &place).ok();
+    let about = up.about();
+    let mut there = false;
+    let stored = app.store.set_contents(it.id, &about, || {
+        up.new.put(&place)?;
+        there = true;
+        Ok(())
+    });
+    match stored {
+        Ok(mark) => Ok(Stored { id: it.id, mark, new: false }),
+        Err(e) => {
+            // The contents stay with what is known about them.
+            if let Some(mut old) = old.filter(|_| there) {
+                let _ = old.put(&place);
+            }
+            Err(not_stored(e))
+        }
+    }
+}
+
+/// Stores contents as a new file. `Err` gives them back when something in
+/// the folder has that name by now.
+pub(crate) fn store_as<'a>(app: &Shared, drive_id: i64, parent: Option<i64>, name: &str, mut up: Upload<'a>) -> Result<Result<Stored, Upload<'a>>, (StatusCode, String)> {
+    let name = crate::cloud::sanitize_name(name).map_err(|e| bad(e.to_string()))?;
+    let dir = drive_dir(app, drive_id);
+    let mut place = None;
+    let about = up.about();
+    let stored = app.store.add_drive_file(drive_id, parent, &name, &about, |id| {
+        let to = place.insert(dir.join(id.to_string()));
+        Ok(up.new.put(to)?)
+    });
+    match stored {
+        Ok(Some((id, mark))) => Ok(Ok(Stored { id, mark, new: true })),
+        Ok(None) => Ok(Err(up)),
+        Err(e) => {
+            if let Some(place) = place {
+                let _ = std::fs::remove_file(place);
+            }
+            Err(not_stored(e))
+        }
+    }
+}
+
+/// Stores contents under a name in a folder, over the file that has it or as a
+/// new one. `may` says whether that is allowed for the item that has the name.
+pub(crate) fn store_under(app: &Shared, drive_id: i64, parent: Option<i64>, name: &str, mut up: Upload, may: impl Fn(Option<&Item>) -> Result<(), (StatusCode, String)>) -> Result<Stored, (StatusCode, String)> {
+    let name = crate::cloud::sanitize_name(name).map_err(|e| bad(e.to_string()))?;
+    // Someone else can store the same file in between, or delete it.
+    for _ in 0..5 {
+        let there = app.store.child_by_name(drive_id, parent, &name).map_err(internal)?;
+        may(there.as_ref())?;
+        match there {
+            Some(it) if it.kind == "file" => return store_over(app, it.id, up, true, |now| may(Some(now))),
+            Some(_) => return Err((StatusCode::METHOD_NOT_ALLOWED, "There is something else with this name.".into())),
+            None => match store_as(app, drive_id, parent, &name, up)? {
+                Ok(stored) => return Ok(stored),
+                Err(back) => up = back,
+            },
+        }
+    }
+    Err((StatusCode::CONFLICT, "The file is being changed by someone else. Please try again.".into()))
 }
 
 /// The caller's role in a drive, or 404 if they can't see it.
@@ -122,15 +270,21 @@ fn role(app: &Shared, user: &User, drive_id: i64) -> Result<Role, (StatusCode, S
 
 /// The caller's effective role on an item of a drive (or on the drive root when
 /// `item` is `None`), taking restricted folders into account; 404 if they can't
-/// see it or the item isn't a live item of that drive.
+/// see it (also when it is a file that waits for approval) or the item isn't a
+/// live item of that drive.
 pub(crate) fn role_at(app: &Shared, user: &User, drive_id: i64, item: Option<i64>) -> Result<Role, (StatusCode, String)> {
-    if let Some(id) = item {
-        let it = app.store.drive_item(id).map_err(internal)?.ok_or_else(not_found)?;
-        if it.drive_id != drive_id {
-            return Err(not_found());
-        }
+    let it = match item {
+        Some(id) => Some(app.store.drive_item(id).map_err(internal)?.filter(|it| it.drive_id == drive_id).ok_or_else(not_found)?),
+        None => None,
+    };
+    let role = app.store.item_role(user.id, drive_id, item).map_err(internal)?.ok_or_else(not_found)?;
+    // A file that waits for approval is there for those who may change it.
+    if let Some(it) = it
+        && app.store.hidden_until_approved(&it, role).map_err(internal)?
+    {
+        return Err(not_found());
     }
-    app.store.item_role(user.id, drive_id, item).map_err(internal)?.ok_or_else(not_found)
+    Ok(role)
 }
 
 /// Whether the caller can see an item at all: they have access, and it isn't
@@ -142,16 +296,20 @@ pub(crate) fn visible(app: &Shared, user: &User, it: &crate::cloud::Item) -> boo
     }
 }
 
-/// After a file's contents changed (`by` is `None` for a guest): in a library
-/// that requires approval the file waits for an owner, and the owners hear
-/// about it.
-pub(crate) fn file_changed(app: &Shared, item: i64, by: Option<&User>) {
-    let Ok(Some("pending")) = app.store.file_changed_for_approval(item, by.map(|u| u.id).unwrap_or(0)) else { return };
-    let Ok(Some(it)) = app.store.drive_item(item) else { return };
+/// After files came into a drive or were changed there (`by` is `None` for a
+/// guest): in a library where they wait for approval now, the owners hear of
+/// it. Of many at once the first ones are enough: they are all in the library.
+pub(crate) fn ask_for_approval(app: &Shared, drive_id: i64, files: &[i64], by: Option<&User>) {
+    let waits = app.store.status_of_new(drive_id, by.map_or(Author::Guest(0), |u| Author::Account(u.id)));
+    if !matches!(waits, Ok(Some("pending"))) {
+        return;
+    }
     let actor = by.map(crate::activity::display_name).unwrap_or_else(|| "Guest".into());
-    let link = format!("/sharepoint/{}{}", it.drive_id, it.parent_id.map(|p| format!("/{p}")).unwrap_or_default());
-    for m in app.store.drive_members(it.drive_id).unwrap_or_default().into_iter().filter(|m| m.role == "owner") {
-        let _ = app.store.add_activity(m.user_id, (by.map(|u| u.id).unwrap_or(0), &actor), "approval_requested", &it.name, "", &link);
+    for it in files.iter().take(20).filter_map(|f| app.store.drive_item(*f).ok().flatten()) {
+        let link = format!("/sharepoint/{}{}", it.drive_id, it.parent_id.map(|p| format!("/{p}")).unwrap_or_default());
+        for m in app.store.drive_members(it.drive_id).unwrap_or_default().into_iter().filter(|m| m.role == "owner") {
+            let _ = app.store.add_activity(m.user_id, (by.map(|u| u.id).unwrap_or(0), &actor), "approval_requested", &it.name, "", &link);
+        }
     }
 }
 
@@ -247,56 +405,52 @@ pub fn delete_library(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// GET /cloud/tree?drive= — every item of a drive the caller can see, in
 /// one answer (sync clients compare it with their copy instead of listing
 /// folder by folder). Each item has its `parent`; trashed ones are left out.
-pub fn tree(app: &Shared, user: &User, query: &str) -> ApiResult {
+pub fn tree(app: &Shared, user: &User, query: &str) -> Response {
+    match tree_text(app, user, query) {
+        Ok(text) => ([(header::CONTENT_TYPE, "application/json")], text).into_response(),
+        Err(e) => super::json_response(Err(e)),
+    }
+}
+
+/// The answer of [`tree`]. Written as text at once: as values, a large drive
+/// takes many times the memory.
+fn tree_text(app: &Shared, user: &User, query: &str) -> Result<Vec<u8>, (StatusCode, String)> {
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Line<'a> {
+        id: i64,
+        drive: i64,
+        parent: Option<i64>,
+        kind: &'a str,
+        name: &'a str,
+        size: i64,
+        content_type: &'a str,
+        doc: Option<i64>,
+        updated: i64,
+    }
     let drive_id: i64 = query_param(query, "drive").and_then(|v| v.parse().ok()).ok_or_else(|| bad("drive required"))?;
     let role = role_at(app, user, drive_id, None)?;
     // Read before the items: a change while they are read gives a newer
     // number, so a client that keeps the tree for this number asks again.
     let seq = crate::drive_changes::wait_now(drive_id);
-    if role.can_admin() {
-        // The drive's owner sees everything (no restricted folder or approval
-        // hides anything from them): the whole drive in one query instead of
-        // several per folder. Sync clients ask for it on every pass.
-        let mut children: std::collections::HashMap<Option<i64>, Vec<crate::cloud::Item>> = std::collections::HashMap::new();
-        for it in app.store.drive_items_all(drive_id).map_err(internal)? {
-            children.entry(it.parent_id).or_default().push(it);
-        }
-        let mut out = Vec::new();
-        let mut stack = vec![None];
-        while let Some(parent) = stack.pop() {
-            for it in children.remove(&parent).unwrap_or_default() {
-                if it.kind == "folder" {
-                    stack.push(Some(it.id));
-                }
-                out.push(item_json(&it));
-                if out.len() > 200_000 {
-                    return Err(bad("too many items"));
-                }
-            }
-        }
-        return Ok(json!({ "items": out, "seq": seq }));
+    if app.store.drive_count(drive_id).map_err(internal)? > MOST_IN_TREE {
+        return Err(bad("too many items"));
     }
-    let mut out = Vec::new();
-    let mut stack = vec![None];
-    while let Some(parent) = stack.pop() {
-        let Ok(r) = role_at(app, user, drive_id, parent) else { continue };
-        for it in app.store.drive_items(drive_id, parent).map_err(internal)? {
-            if it.kind == "folder" && app.store.is_restricted(it.id).unwrap_or(false) && !visible(app, user, &it) {
-                continue;
+    let make = || {
+        let view = app.store.view(user.id, drive_id, None, role)?;
+        let mut out = br#"{"items":["#.to_vec();
+        for (i, seen) in view.list.iter().enumerate() {
+            if i > 0 {
+                out.push(b',');
             }
-            if app.store.hidden_until_approved(&it, r).unwrap_or(true) {
-                continue;
-            }
-            if it.kind == "folder" {
-                stack.push(Some(it.id));
-            }
-            out.push(item_json(&it));
-            if out.len() > 200_000 {
-                return Err(bad("too many items"));
-            }
+            let it = &seen.item;
+            let line = Line { id: it.id, drive: it.drive_id, parent: it.parent_id, kind: &it.kind, name: &it.name, size: it.size, content_type: &it.content_type, doc: it.doc_id, updated: it.updated };
+            serde_json::to_writer(&mut out, &line)?;
         }
-    }
-    Ok(json!({ "items": out, "seq": seq }))
+        out.extend_from_slice(format!("],\"seq\":{seq}}}").as_bytes());
+        anyhow::Ok(out)
+    };
+    make().map_err(|e| if e.is::<crate::drive_view::NoRoom>() { (StatusCode::SERVICE_UNAVAILABLE, e.to_string()) } else { internal(e) })
 }
 
 /// GET /cloud/wait?drives=1,2&known=1:<n>,2:<n> — waits (at most 50 s) until
@@ -328,14 +482,9 @@ pub fn items(app: &Shared, user: &User, query: &str) -> ApiResult {
     let r = role_at(app, user, drive_id, parent)?;
     let drive_role = app.store.role_in_drive(user.id, drive_id).map_err(internal)?;
     // Restricted subfolders the caller has no access to are left out.
-    let items: Vec<_> = app
-        .store
-        .drive_items(drive_id, parent)
-        .map_err(internal)?
-        .into_iter()
-        .filter(|it| it.kind != "folder" || !app.store.is_restricted(it.id).unwrap_or(false) || visible(app, user, it))
-        .filter(|it| !app.store.hidden_until_approved(it, r).unwrap_or(true))
-        .collect();
+    let inside = app.store.seen_in(user.id, drive_id, parent, r).map_err(internal)?;
+    let items: Vec<&Item> = inside.items.iter().map(|(it, _)| it).collect();
+    let restricted = app.store.restricted_folders(drive_id).map_err(internal)?;
     // The breadcrumb starts at the first folder the caller can see, so someone
     // given access to one folder doesn't see the names above it.
     let path: Vec<(i64, String)> = match parent {
@@ -350,11 +499,15 @@ pub fn items(app: &Shared, user: &User, query: &str) -> ApiResult {
         }
         None => Vec::new(),
     };
-    let checkouts = app.store.checkouts_in_folder(drive_id, parent).map_err(internal)?;
-    let fields = app.store.fields_in_folder(drive_id, parent).map_err(internal)?;
+    use std::collections::{HashMap, HashSet};
+    let checkouts: HashMap<i64, _> = app.store.checkouts_in_folder(drive_id, parent).map_err(internal)?.into_iter().collect();
+    let mut fields: HashMap<i64, serde_json::Map<String, Value>> = HashMap::new();
+    for (item, column, value) in app.store.fields_in_folder(drive_id, parent).map_err(internal)? {
+        fields.entry(item).or_default().insert(column.to_string(), json!(value));
+    }
     let columns = app.store.drive_columns(drive_id).map_err(internal)?;
-    let approvals = app.store.approvals_in_folder(drive_id, parent).map_err(internal)?;
-    let favs = app.store.favorite_ids(user.id).map_err(internal)?;
+    let approvals: HashMap<i64, _> = app.store.approvals_in_folder(drive_id, parent).map_err(internal)?.into_iter().collect();
+    let favs: HashSet<i64> = app.store.favorite_ids(user.id).map_err(internal)?.into_iter().collect();
     let require_approval = app.store.requires_approval(drive_id).map_err(internal)?;
     let labels = app.store.item_labels(&items.iter().map(|it| it.id).collect::<Vec<_>>()).map_err(internal)?;
     let linked = app.store.linked_items(drive_id).map_err(internal)?;
@@ -373,9 +526,9 @@ pub fn items(app: &Shared, user: &User, query: &str) -> ApiResult {
         "items": items.iter().map(|it| {
             let mut v = item_json(it);
             if it.kind == "folder" {
-                v["restricted"] = json!(app.store.is_restricted(it.id).unwrap_or(false));
+                v["restricted"] = json!(restricted.contains(&it.id));
             }
-            if let Some((_, c)) = checkouts.iter().find(|(id, _)| *id == it.id) {
+            if let Some(c) = checkouts.get(&it.id) {
                 v["checkedOut"] = json!({ "id": c.user_id, "name": c.name, "email": c.email, "since": c.since, "mine": c.user_id == user.id });
             }
             if favs.contains(&it.id) {
@@ -390,11 +543,10 @@ pub fn items(app: &Shared, user: &User, query: &str) -> ApiResult {
             if let Some(l) = labels.get(&it.id) {
                 v["label"] = json!(l);
             }
-            if require_approval && let Some((_, a)) = approvals.iter().find(|(id, _)| *id == it.id) {
+            if require_approval && let Some(a) = approvals.get(&it.id) {
                 v["approval"] = json!({ "status": a.status, "note": a.note, "by": a.submitted_by, "at": a.submitted_at, "mine": a.submitted_by == user.id });
             }
-            let f: serde_json::Map<String, Value> = fields.iter().filter(|(i, _, _)| *i == it.id).map(|(_, c, val)| (c.to_string(), json!(val))).collect();
-            if !f.is_empty() {
+            if let Some(f) = fields.remove(&it.id) {
                 v["fields"] = Value::Object(f);
             }
             v
@@ -519,13 +671,19 @@ pub fn delete_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 pub fn trash(app: &Shared, user: &User, query: &str) -> ApiResult {
     let drive_id: i64 = query_param(query, "drive").and_then(|v| v.parse().ok()).ok_or_else(|| bad("drive required"))?;
     role(app, user, drive_id)?;
-    let items = app.store.trashed_items(drive_id).map_err(internal)?;
-    Ok(json!({ "items": items.iter().filter(|it| visible(app, user, it)).map(item_json).collect::<Vec<_>>(), "binDays": app.retention().bin_days }))
+    let bin = app.store.bin(user.id, drive_id, i64::MAX).map_err(internal)?;
+    Ok(json!({ "items": bin.items.iter().map(|b| item_json(&b.item)).collect::<Vec<_>>(), "binDays": app.retention().bin_days }))
 }
 
 pub fn restore_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: ItemRef = parse(body)?;
-    let it = app.store.drive_item(b.item).map_err(internal)?.ok_or_else(not_found)?;
+    bring_back(app, user, b.item)?;
+    Ok(json!({ "ok": true }))
+}
+
+/// Takes an item out of the recycle bin.
+pub(crate) fn bring_back(app: &Shared, user: &User, item: i64) -> Result<(), (StatusCode, String)> {
+    let it = app.store.drive_item(item).map_err(internal)?.ok_or_else(not_found)?;
     if !role_at(app, user, it.drive_id, Some(it.id))?.can_write() {
         return Err(forbidden());
     }
@@ -537,45 +695,59 @@ pub fn restore_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     {
         return Err((StatusCode::CONFLICT, "The folder it was in is in the recycle bin too. Restore that folder first.".into()));
     }
-    app.store.restore_item(b.item).map_err(internal)?;
-    Ok(json!({ "ok": true }))
+    app.store.restore_item(it.id).map_err(internal)
 }
 
 pub fn trash_delete(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: ItemRef = parse(body)?;
-    let it = app.store.drive_item(b.item).map_err(internal)?.ok_or_else(not_found)?;
+    delete_for_good(app, user, b.item)?;
+    Ok(json!({ "ok": true }))
+}
+
+/// Deletes something in the recycle bin for good. Only there: what is on its way
+/// into the bin is asked for first (is someone working on it, is it the backup
+/// of a computer's own folder), and can be brought back.
+pub(crate) fn delete_for_good(app: &Shared, user: &User, item: i64) -> Result<(), (StatusCode, String)> {
+    let it = app.store.drive_item(item).map_err(internal)?.ok_or_else(not_found)?;
     if !role_at(app, user, it.drive_id, Some(it.id))?.can_write() {
         return Err(forbidden());
     }
+    if !app.store.is_trashed(it.id).map_err(internal)? {
+        return Err((StatusCode::CONFLICT, "This isn't in the recycle bin.".into()));
+    }
     ensure_nothing_closed(app, user, &it)?;
-    let files = app.store.delete_drive_item(b.item).map_err(internal)?;
-    for id in files {
+    erase(app, &it)
+}
+
+/// Removes an item with everything in it, and their contents.
+fn erase(app: &Shared, it: &Item) -> Result<(), (StatusCode, String)> {
+    for id in app.store.delete_drive_item(it.id).map_err(internal)? {
         purge_item_disk(app, it.drive_id, id);
     }
-    Ok(json!({ "ok": true }))
+    Ok(())
 }
 
 pub fn trash_empty(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let b: DriveRef = parse(body)?;
-    let r = role(app, user, b.drive)?;
-    if !r.can_write() {
+    if !role(app, user, b.drive)?.can_write() {
         return Err(forbidden());
     }
-    let mut files = Vec::new();
-    if r.can_admin() {
-        files = app.store.empty_trash(b.drive).map_err(internal)?;
-    } else {
-        // What lies in the bin from folders closed to the caller stays.
-        for it in app.store.trashed_items(b.drive).map_err(internal)? {
-            if role_at(app, user, b.drive, Some(it.id)).is_ok_and(|r| r.can_write()) && ensure_nothing_closed(app, user, &it).is_ok() {
-                files.extend(app.store.delete_drive_item(it.id).map_err(internal)?);
-            }
+    empty_bin(app, user, b.drive)?;
+    Ok(json!({ "ok": true }))
+}
+
+/// Deletes for good what is in a drive's recycle bin and the caller may change.
+/// What comes from folders closed to them stays.
+pub(crate) fn empty_bin(app: &Shared, user: &User, drive_id: i64) -> Result<(), (StatusCode, String)> {
+    let bin = app.store.bin(user.id, drive_id, i64::MAX).map_err(internal)?;
+    for b in bin.items.iter().filter(|b| b.role.can_write()) {
+        match ensure_nothing_closed(app, user, &b.item) {
+            Ok(()) => erase(app, &b.item)?,
+            Err((StatusCode::FORBIDDEN, _)) => {}
+            Err(e) => return Err(e),
         }
     }
-    for id in files {
-        purge_item_disk(app, b.drive, id);
-    }
-    Ok(json!({ "ok": true }))
+    Ok(())
 }
 
 // ------------------------------------------------------------------- members
@@ -657,11 +829,26 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &HeaderMap, body:
         if over_quota(app, user, it.drive_id, 0, body.len() as i64) {
             return json_err(StatusCode::INSUFFICIENT_STORAGE, "not enough storage");
         }
-        let path = drive_dir(app, it.drive_id).join(item.to_string());
-        let written = std::fs::OpenOptions::new().append(true).open(&path).and_then(|mut f| std::io::Write::write_all(&mut f, body));
-        let size = std::fs::metadata(&path).map(|m| m.len() as i64).unwrap_or(it.size);
-        if written.is_err() || app.store.set_file_meta(item, size, &it.content_type, user.id).is_err() {
-            return json_err(StatusCode::INTERNAL_SERVER_ERROR, "could not store file");
+        // Pieces come every few seconds: the owners of a library are asked for
+        // the first one after their last decision.
+        let asked = app.store.approval_of(item).is_ok_and(|a| a.is_some_and(|a| a.status == "pending"));
+        let size = {
+            let _turn = crate::filestore::turn(item);
+            let added = crate::filestore::append(&file_path(app, it.drive_id, item), body).map_err(anyhow::Error::from);
+            added.and_then(|size| {
+                let size = i64::try_from(size)?;
+                app.store.set_contents(item, &Contents { size, content_type: &it.content_type, by: user.id.into(), time: None }, || Ok(())).map(|_| size)
+            })
+        };
+        let size = match size {
+            Ok(size) => size,
+            Err(e) => {
+                let (code, msg) = not_stored(e);
+                return json_err(code, &msg);
+            }
+        };
+        if !asked {
+            ask_for_approval(app, it.drive_id, &[item], Some(user));
         }
         return (StatusCode::OK, axum::Json(json!({ "id": item, "size": size }))).into_response();
     }
@@ -688,35 +875,21 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &HeaderMap, body:
     }
     // Uploading over an existing file of the same name overwrites it and keeps
     // the previous contents as a version.
-    let existing = app.store.child_by_name(drive_id, parent, &name).ok().flatten().filter(|e| e.kind == "file");
-    if existing.as_ref().is_some_and(|e| app.store.locked_for(e.id, Some(user.id)).unwrap_or(true)) {
-        return json_err(StatusCode::LOCKED, "checked out by someone else");
-    }
-    let old_size = existing.as_ref().map(|e| e.size).unwrap_or(0);
-    if over_quota(app, user, drive_id, old_size, body.len() as i64) {
-        return json_err(StatusCode::INSUFFICIENT_STORAGE, "not enough storage");
-    }
-    let item = match &existing {
-        Some(e) => {
-            snapshot_version(app, drive_id, e.id, user.id);
-            if app.store.set_file_meta(e.id, body.len() as i64, content_type, user.id).is_err() {
-                return json_err(StatusCode::INTERNAL_SERVER_ERROR, "could not store file");
-            }
-            e.id
+    let may = |there: Option<&Item>| {
+        if let Some(e) = there {
+            ensure_unlocked(app, user, e.id)?;
         }
-        None => match app.store.create_drive_file(drive_id, parent, &name, body.len() as i64, content_type, user.id) {
-            Ok(id) => id,
-            Err(e) => return json_err(StatusCode::BAD_REQUEST, &e.to_string()),
-        },
+        if over_quota(app, user, drive_id, there.map_or(0, |e| e.size), body.len() as i64) {
+            return Err((StatusCode::INSUFFICIENT_STORAGE, "not enough storage".into()));
+        }
+        Ok(())
     };
-    let dir = drive_dir(app, drive_id);
-    if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(item.to_string()), body)).is_err() {
-        if existing.is_none() {
-            let _ = app.store.delete_drive_item(item);
-        }
-        return json_err(StatusCode::INTERNAL_SERVER_ERROR, "could not store file");
-    }
-    file_changed(app, item, Some(user));
+    let stored = Upload::of(app, drive_id, body, content_type, user.id).and_then(|up| store_under(app, drive_id, parent, &name, up, may));
+    let item = match stored {
+        Ok(stored) => stored.id,
+        Err((code, msg)) => return json_err(code, &msg),
+    };
+    ask_for_approval(app, drive_id, &[item], Some(user));
     (StatusCode::OK, axum::Json(json!({ "id": item }))).into_response()
 }
 
@@ -734,24 +907,22 @@ pub(crate) fn store_new_file(app: &Shared, user: &User, drive_id: i64, parent: O
         return Err((StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.".into()));
     }
     let name = crate::cloud::clean_name(name);
-    let (stem, ext) = match name.rsplit_once('.') {
-        Some((s, e)) if !s.is_empty() && e.len() <= 8 => (s.to_string(), format!(".{e}")),
-        _ => (name.clone(), String::new()),
-    };
-    let mut candidate = name;
-    let mut n = 2;
-    while app.store.child_by_name(drive_id, parent, &candidate).map_err(internal)?.is_some() {
-        candidate = format!("{stem} ({n}){ext}");
-        n += 1;
-    }
-    let id = app.store.create_drive_file(drive_id, parent, &candidate, data.len() as i64, content_type, user.id).map_err(|e| bad(e.to_string()))?;
-    let dir = drive_dir(app, drive_id);
-    if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(id.to_string()), data)).is_err() {
-        let _ = app.store.delete_drive_item(id);
-        return Err(internal(anyhow::anyhow!("could not store file")));
-    }
-    file_changed(app, id, Some(user));
+    let id = store_beside(app, drive_id, parent, &name, Upload::of(app, drive_id, data, content_type, user.id)?)?;
+    ask_for_approval(app, drive_id, &[id], Some(user));
     Ok(id)
+}
+
+/// Stores contents as a new file, with a number behind the name when that is
+/// taken.
+pub(crate) fn store_beside(app: &Shared, drive_id: i64, parent: Option<i64>, name: &str, mut up: Upload) -> Result<i64, (StatusCode, String)> {
+    for _ in 0..20 {
+        let free = app.store.free_name(drive_id, parent, name).map_err(internal)?;
+        match store_as(app, drive_id, parent, &free, up)? {
+            Ok(stored) => return Ok(stored.id),
+            Err(back) => up = back,
+        }
+    }
+    Err((StatusCode::CONFLICT, "The file could not be stored. Please try again.".into()))
 }
 
 /// Whether the caller can open a drive item (used by links to items, such as
@@ -772,55 +943,84 @@ pub fn download(app: &Shared, user: &User, item_id: &str) -> Response {
     serve_file(app, &it, inline_wanted(&it))
 }
 
+/// Files that go into one zip archive.
+#[derive(Default)]
+struct Archive {
+    files: Vec<crate::filebody::Entry>,
+    names: std::collections::HashSet<String>,
+    items: std::collections::HashSet<i64>,
+    total: u64,
+}
+
+impl Archive {
+    /// Adds a file under `path`; anything else is left out. `false` when all of
+    /// it gets too much to download at once: an archive with only a part of the
+    /// files would look complete.
+    fn add(&mut self, app: &Shared, it: &Item, path: String) -> bool {
+        const MOST_FILES: usize = 10_000;
+        const MOST_BYTES: u64 = 1024 * 1024 * 1024;
+        if it.kind != "file" || !self.items.insert(it.id) {
+            return true;
+        }
+        let file = file_path(app, it.drive_id, it.id);
+        let Ok(size) = std::fs::metadata(&file).map(|m| m.len()) else {
+            tracing::error!("the contents of the file {} in the drive {} are missing", it.id, it.drive_id);
+            return true;
+        };
+        self.total = self.total.saturating_add(size);
+        if self.files.len() >= MOST_FILES || self.total > MOST_BYTES {
+            return false;
+        }
+        let name = self.free(path);
+        self.names.insert(name.clone());
+        self.files.push(crate::filebody::Entry { name, path: file, size });
+        true
+    }
+
+    /// `path`, or `path (2)` and so on when the archive already has that name.
+    fn free(&self, path: String) -> String {
+        if !self.names.contains(&path) {
+            return path;
+        }
+        let (stem, ext) = match path.rfind('.') {
+            Some(i) if i > path.rfind('/').map(|j| j + 1).unwrap_or(0) => (&path[..i], &path[i..]),
+            _ => (path.as_str(), ""),
+        };
+        (2u64..).map(|n| format!("{stem} ({n}){ext}")).find(|c| !self.names.contains(c)).unwrap_or_default()
+    }
+}
+
 /// `GET /mail/api/cloud/zip?items=1,2,3` — several files (folders with
 /// everything in them) as one zip archive, for downloading a selection the
 /// way OneDrive does. Items the user can't see are left out.
 pub fn download_zip(app: &Shared, user: &User, query: &str) -> Response {
-    const MAX_TOTAL: u64 = 1024 * 1024 * 1024;
+    let too_big = || (StatusCode::PAYLOAD_TOO_LARGE, "The selection is too large to download at once.").into_response();
     let ids: Vec<i64> = query_param(query, "items").map(decode).unwrap_or_default().split(',').filter_map(|v| v.trim().parse().ok()).take(500).collect();
-    let mut files: Vec<crate::filebody::Entry> = Vec::new();
-    let mut total: u64 = 0;
-    let mut too_big = false;
-    // Walk each picked item; folders add their contents under their own name.
-    let mut stack: Vec<(crate::cloud::Item, String)> = ids.iter().filter_map(|id| app.store.drive_item(*id).ok().flatten()).filter(|it| visible(app, user, it) && !app.store.is_trashed(it.id).unwrap_or(true)).map(|it| { let n = it.name.clone(); (it, n) }).collect();
-    let mut seen = std::collections::HashSet::new();
-    while let Some((it, path)) = stack.pop() {
-        if !seen.insert(it.id) || files.len() >= 5000 {
+    let mut zip = Archive::default();
+    for top in ids.iter().filter_map(|id| can_open(app, user, *id)) {
+        if top.kind != "folder" {
+            if !zip.add(app, &top, top.name.clone()) {
+                return too_big();
+            }
             continue;
         }
-        match it.kind.as_str() {
-            "folder" => {
-                for child in app.store.drive_items(it.drive_id, Some(it.id)).unwrap_or_default() {
-                    if visible(app, user, &child) {
-                        let p = format!("{path}/{}", child.name);
-                        stack.push((child, p));
-                    }
-                }
+        let view = role_at(app, user, top.drive_id, Some(top.id)).and_then(|role| app.store.view(user.id, top.drive_id, Some(top.id), role).map_err(internal));
+        let view = match view {
+            Ok(view) => view,
+            Err((code, msg)) => return (code, msg).into_response(),
+        };
+        for (at, seen) in view.list.iter().enumerate() {
+            if !zip.add(app, &seen.item, format!("{}/{}", top.name, view.path(at))) {
+                return too_big();
             }
-            "file" => {
-                let file = file_path(app, it.drive_id, it.id);
-                let Ok(size) = std::fs::metadata(&file).map(|m| m.len()) else { continue };
-                total += size;
-                if total > MAX_TOTAL {
-                    too_big = true;
-                    break;
-                }
-                files.push(crate::filebody::Entry { name: unique_name(&files, &path), path: file, size });
-            }
-            _ => {}
         }
     }
-    if too_big {
-        return (StatusCode::PAYLOAD_TOO_LARGE, "The selection is too large to download at once.").into_response();
-    }
-    if files.is_empty() {
+    if zip.files.is_empty() {
         return (StatusCode::NOT_FOUND, "Not found").into_response();
     }
     // The archive is written while it is sent: nothing of it is kept in
     // memory, however many download at once.
-    let Some(mut r) = zip_answer(files) else {
-        return (StatusCode::PAYLOAD_TOO_LARGE, "The selection is too large to download at once.").into_response();
-    };
+    let Some(mut r) = zip_answer(zip.files) else { return too_big() };
     r.headers_mut().insert(header::CONTENT_DISPOSITION, HeaderValue::from_static("attachment; filename=\"Ondura.zip\""));
     r
 }
@@ -833,18 +1033,6 @@ fn zip_answer(files: Vec<crate::filebody::Entry>) -> Option<Response> {
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static("application/zip"));
     h.insert(header::CONTENT_LENGTH, HeaderValue::from(len));
     Some(r)
-}
-
-/// `path`, or `path (2)` and so on when the archive already has that name.
-fn unique_name(files: &[crate::filebody::Entry], path: &str) -> String {
-    if !files.iter().any(|f| f.name == path) {
-        return path.to_string();
-    }
-    let (stem, ext) = match path.rfind('.') {
-        Some(i) if i > path.rfind('/').map(|j| j + 1).unwrap_or(0) => (&path[..i], &path[i..]),
-        _ => (path, ""),
-    };
-    (2..).map(|n| format!("{stem} ({n}){ext}")).find(|c| !files.iter().any(|f| f.name == *c)).unwrap_or_default()
 }
 
 /// `GET /mail/api/cloud/thumb/{item}` — a small preview of a picture, PDF or
@@ -977,19 +1165,14 @@ pub fn restore_version(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     ensure_unlocked(app, user, it.id)?;
     let v = app.store.file_version(b.version).map_err(internal)?.filter(|v| v.item_id == b.item).ok_or_else(not_found)?;
     let vpath = versions_dir(app, it.drive_id, it.id).join(v.id.to_string());
-    if !vpath.exists() {
-        return Err(not_found());
-    }
     if over_quota(app, user, it.drive_id, it.size, v.size) {
         return Err((StatusCode::INSUFFICIENT_STORAGE, "not enough storage".into()));
     }
-    // Keep the current contents as a version, then copy the chosen one in.
-    snapshot_version(app, it.drive_id, it.id, user.id);
-    if std::fs::copy(&vpath, file_path(app, it.drive_id, it.id)).is_err() {
-        return Err(internal(anyhow::anyhow!("could not restore version")));
-    }
-    app.store.set_file_meta(it.id, v.size, &v.content_type, user.id).map_err(internal)?;
-    file_changed(app, it.id, Some(user));
+    // Taken first: keeping the current contents as a version can drop the
+    // oldest one, which may be this.
+    let new = New::like(&drive_dir(app, it.drive_id), &vpath).map_err(|e| if e.kind() == std::io::ErrorKind::NotFound { not_found() } else { not_stored(e.into()) })?;
+    store_over(app, it.id, Upload { new, content_type: &v.content_type, by: user.id.into(), time: None }, true, |_| Ok(()))?;
+    ask_for_approval(app, it.drive_id, &[it.id], Some(user));
     Ok(json!({ "ok": true }))
 }
 
@@ -1521,14 +1704,7 @@ pub fn shared_items(app: &Shared, token: &str, query: &str) -> ApiResult {
     if !sc.folder_ok(app, parent) {
         return Err(not_found());
     }
-    let items: Vec<_> = app
-        .store
-        .drive_items(sc.drive, parent)
-        .map_err(internal)?
-        .into_iter()
-        .filter(|it| !(it.kind == "folder" && app.store.is_restricted(it.id).unwrap_or(true)))
-        .filter(|it| !app.store.hidden_until_approved(it, Role::Viewer).unwrap_or(true))
-        .collect();
+    let inside = app.store.seen_in(Reader::Guest, sc.drive, parent, Role::Viewer).map_err(internal)?;
     // Breadcrumb within the share only (root-relative).
     let path: Vec<(i64, String)> = match parent {
         None => Vec::new(),
@@ -1541,7 +1717,7 @@ pub fn shared_items(app: &Shared, token: &str, query: &str) -> ApiResult {
         }
     };
     Ok(json!({
-        "items": items.iter().map(item_json).collect::<Vec<_>>(),
+        "items": inside.items.iter().map(|(it, _)| item_json(it)).collect::<Vec<_>>(),
         "path": path.iter().map(|(id, name)| json!({ "id": id, "name": name })).collect::<Vec<_>>(),
         "canWrite": sc.can_write,
         "hideDownload": sc.opts.hide_download,
@@ -1551,10 +1727,61 @@ pub fn shared_items(app: &Shared, token: &str, query: &str) -> ApiResult {
 
 /// Would storing `new` bytes (replacing `old`) push a metered drive over quota?
 pub(crate) fn guest_over_quota(app: &Shared, drive_id: i64, old: i64, new: i64) -> bool {
-    match app.store.drive_quota(drive_id) {
-        Ok(Some(q)) if q > 0 => app.store.drive_total_size(drive_id).unwrap_or(0) - old + new > q,
-        _ => false,
+    !app.store.fits(drive_id, old, new).unwrap_or(true)
+}
+
+/// Stores what a guest sends: over the file the link is for or that has the
+/// name in the folder, or as a new one.
+fn guest_store(app: &Shared, sc: &LinkScope, token: &str, query: &str, content_type: &str, body: &Bytes) -> Result<i64, (StatusCode, String)> {
+    let name = query_param(query, "name").map(decode).unwrap_or_default();
+    let (parent, name) = match sc.root.as_ref().filter(|_| !sc.is_folder()) {
+        Some(file) if file.kind == "file" => (file.parent_id, file.name.clone()),
+        Some(_) => return Err(not_found()),
+        None => {
+            let parent: Option<i64> = query_param(query, "parent").and_then(|v| v.parse().ok()).or(sc.root_id());
+            if !sc.folder_ok(app, parent) {
+                return Err(not_found());
+            }
+            (parent, crate::cloud::sanitize_name(&name).map_err(|e| bad(e.to_string()))?)
+        }
+    };
+    crate::antivirus::check_file(app, &format!("(share link {})", &token[..token.len().min(8)]), &name, body).map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, m))?;
+    let room = |old: i64| {
+        if guest_over_quota(app, sc.drive, old, body.len() as i64) {
+            return Err((StatusCode::INSUFFICIENT_STORAGE, "not enough storage".to_string()));
+        }
+        Ok(())
+    };
+    let mut up = Upload::of(app, sc.drive, body, content_type, Author::Guest(sc.by))?;
+    for _ in 0..5 {
+        let there = if sc.is_folder() { app.store.child_by_name(sc.drive, parent, &name).map_err(internal)? } else { sc.root.clone() };
+        // A file drop never replaces what someone else dropped, and a file
+        // the link doesn't show (labelled to stay inside, waiting for
+        // approval) isn't replaced through it either: a name that is taken
+        // gets a number.
+        let mine = |e: &Item| e.kind == "file" && !sc.opts.upload_only && (!sc.is_folder() || sc.reaches(app, e.id));
+        match there {
+            Some(e) if mine(&e) => {
+                if app.store.locked_for(e.id, None).map_err(internal)? {
+                    return Err((StatusCode::LOCKED, "checked out".into()));
+                }
+                room(e.size)?;
+                return store_over(app, e.id, up, true, |_| Ok(())).map(|stored| stored.id);
+            }
+            Some(_) => {
+                room(0)?;
+                return store_beside(app, sc.drive, parent, &name, up);
+            }
+            None => {
+                room(0)?;
+                match store_as(app, sc.drive, parent, &name, up)? {
+                    Ok(stored) => return Ok(stored.id),
+                    Err(back) => up = back,
+                }
+            }
+        }
     }
+    Err((StatusCode::CONFLICT, "The file is being changed by someone else. Please try again.".into()))
 }
 
 /// Upload through an edit share link, with no account. A folder or library
@@ -1573,64 +1800,11 @@ pub fn shared_upload(app: &Shared, token: &str, query: &str, headers: &HeaderMap
         return json_err(StatusCode::PAYLOAD_TOO_LARGE, "file too large");
     }
     let content_type = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty()).unwrap_or("application/octet-stream");
-    // Resolve where the upload lands and which file (if any) it overwrites.
-    let (parent, name, existing) = if sc.is_folder() {
-        let parent: Option<i64> = query_param(query, "parent").and_then(|v| v.parse().ok()).or(sc.root_id());
-        if !sc.folder_ok(app, parent) {
-            return json_err(StatusCode::NOT_FOUND, "not found");
-        }
-        let mut name = query_param(query, "name").map(decode).unwrap_or_default();
-        if sc.opts.upload_only {
-            // A file drop never replaces what someone else dropped: a name
-            // that is taken gets a number.
-            name = free_name(app, sc.drive, parent, &name);
-        }
-        let mut existing = app.store.child_by_name(sc.drive, parent, &name).ok().flatten().filter(|e| e.kind == "file");
-        if existing.as_ref().is_some_and(|e| !sc.reaches(app, e.id)) {
-            // A file the link doesn't show (labelled to stay inside, waiting
-            // for approval) isn't replaced through it either.
-            name = free_name(app, sc.drive, parent, &name);
-            existing = None;
-        }
-        (parent, name, existing)
-    } else {
-        let Some(root) = sc.root.clone().filter(|r| r.kind == "file") else {
-            return json_err(StatusCode::NOT_FOUND, "not found");
-        };
-        (root.parent_id, root.name.clone(), Some(root))
+    let item = match guest_store(app, &sc, token, query, content_type, body) {
+        Ok(item) => item,
+        Err((code, msg)) => return json_err(code, &msg),
     };
-    if existing.as_ref().is_some_and(|e| app.store.locked_for(e.id, None).unwrap_or(true)) {
-        return json_err(StatusCode::LOCKED, "checked out");
-    }
-    if let Err(msg) = crate::antivirus::check_file(app, &format!("(share link {})", &token[..token.len().min(8)]), &name, body) {
-        return json_err(StatusCode::UNPROCESSABLE_ENTITY, &msg);
-    }
-    let old_size = existing.as_ref().map(|e| e.size).unwrap_or(0);
-    if guest_over_quota(app, sc.drive, old_size, body.len() as i64) {
-        return json_err(StatusCode::INSUFFICIENT_STORAGE, "not enough storage");
-    }
-    let by = sc.by;
-    let item = match &existing {
-        Some(e) => {
-            snapshot_version(app, sc.drive, e.id, by);
-            if app.store.set_file_meta(e.id, body.len() as i64, content_type, by).is_err() {
-                return json_err(StatusCode::INTERNAL_SERVER_ERROR, "could not store file");
-            }
-            e.id
-        }
-        None => match app.store.create_drive_file(sc.drive, parent, &name, body.len() as i64, content_type, by) {
-            Ok(id) => id,
-            Err(e) => return json_err(StatusCode::BAD_REQUEST, &e.to_string()),
-        },
-    };
-    let dir = drive_dir(app, sc.drive);
-    if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(item.to_string()), body)).is_err() {
-        if existing.is_none() {
-            let _ = app.store.delete_drive_item(item);
-        }
-        return json_err(StatusCode::INTERNAL_SERVER_ERROR, "could not store file");
-    }
-    file_changed(app, item, None);
+    ask_for_approval(app, sc.drive, &[item], None);
     (StatusCode::OK, axum::Json(json!({ "id": item }))).into_response()
 }
 
@@ -1678,23 +1852,9 @@ fn link_expiry(app: &Shared, token: &str) -> Option<i64> {
     app.store.library_links(drive).ok()?.into_iter().find(|l| l.token == token)?.expires
 }
 
-/// `name`, or `name (2).ext` and so on when the folder already has it.
-fn free_name(app: &Shared, drive: i64, parent: Option<i64>, name: &str) -> String {
-    let taken = |n: &str| app.store.child_by_name(drive, parent, n).ok().flatten().is_some();
-    if !taken(name) {
-        return name.to_string();
-    }
-    let (stem, ext) = match name.rfind('.') {
-        Some(i) if i > 0 => (&name[..i], &name[i..]),
-        _ => (name, ""),
-    };
-    (2..1000).map(|n| format!("{stem} ({n}){ext}")).find(|n| !taken(n)).unwrap_or_else(|| format!("{stem} ({}){ext}", crate::store::now()))
-}
-
 /// `GET /cloud/shared/{token}/zip?parent=` — a folder reached through a
 /// share link, with everything in it the link reaches, as one zip archive.
 pub fn shared_zip(app: &Shared, token: &str, query: &str) -> Response {
-    const MAX_TOTAL: u64 = 1024 * 1024 * 1024;
     let nf = || (StatusCode::NOT_FOUND, "Not found").into_response();
     let Some(sc) = link_scope(app, token) else { return nf() };
     if !sc.is_folder() || sc.opts.upload_only {
@@ -1707,40 +1867,21 @@ pub fn shared_zip(app: &Shared, token: &str, query: &str) -> Response {
     if !sc.folder_ok(app, parent) {
         return nf();
     }
-    let mut files: Vec<crate::filebody::Entry> = Vec::new();
-    let mut total: u64 = 0;
-    let mut stack: Vec<(Option<i64>, String)> = vec![(parent, String::new())];
-    let mut seen = std::collections::HashSet::new();
-    while let Some((folder, prefix)) = stack.pop() {
-        if !seen.insert(folder) || files.len() >= 5000 {
-            continue;
-        }
-        for child in app.store.drive_items(sc.drive, folder).unwrap_or_default() {
-            if !sc.reaches(app, child.id) {
-                continue;
-            }
-            let path = if prefix.is_empty() { child.name.clone() } else { format!("{prefix}/{}", child.name) };
-            match child.kind.as_str() {
-                "folder" => stack.push((Some(child.id), path)),
-                "file" => {
-                    let file = file_path(app, child.drive_id, child.id);
-                    let Ok(size) = std::fs::metadata(&file).map(|m| m.len()) else { continue };
-                    total += size;
-                    if total > MAX_TOTAL {
-                        return (StatusCode::PAYLOAD_TOO_LARGE, "The folder is too large to download at once.").into_response();
-                    }
-                    files.push(crate::filebody::Entry { name: unique_name(&files, &path), path: file, size });
-                }
-                _ => {}
-            }
+    let too_big = || (StatusCode::PAYLOAD_TOO_LARGE, "The folder is too large to download at once.").into_response();
+    let view = match app.store.view(Reader::Guest, sc.drive, parent, Role::Viewer) {
+        Ok(view) => view,
+        Err(e) => return super::json_response(Err(internal(e))),
+    };
+    let mut zip = Archive::default();
+    for (at, seen) in view.list.iter().enumerate() {
+        if !zip.add(app, &seen.item, view.path(at)) {
+            return too_big();
         }
     }
-    if files.is_empty() {
+    if zip.files.is_empty() {
         return nf();
     }
-    let Some(mut r) = zip_answer(files) else {
-        return (StatusCode::PAYLOAD_TOO_LARGE, "The folder is too large to download at once.").into_response();
-    };
+    let Some(mut r) = zip_answer(zip.files) else { return too_big() };
     let _ = app.store.count_link_download(token);
     let name = match parent {
         Some(p) if Some(p) != sc.root_id() => app.store.drive_item(p).ok().flatten().map(|it| it.name).unwrap_or_else(|| sc.name.clone()),
@@ -2265,7 +2406,7 @@ mod tree_tests {
     }
 
     #[test]
-    fn the_owners_tree_in_one_query_matches_the_walk() {
+    fn everyone_gets_the_same_tree() {
         let (app, owner) = crate::app::App::test();
         let s = &app.store;
         let editor = s.create_user("eva@example.com", "Eva", "pw", "user").unwrap();
@@ -2281,10 +2422,12 @@ mod tree_tests {
         s.trash_item(gone, owner.id).unwrap();
         want.sort_unstable();
         let q = format!("drive={lib}");
-        let fast = tree(&app, &owner, &q).unwrap();
-        let walked = tree(&app, &editor, &q).unwrap();
-        assert_eq!(ids(&fast), want);
-        assert_eq!(ids(&walked), want);
-        assert_eq!(fast["seq"], walked["seq"]);
+        let tree = |who: &User| -> Value { serde_json::from_slice(&tree_text(&app, who, &q).unwrap()).unwrap() };
+        assert_eq!(ids(&tree(&owner)), want);
+        assert_eq!(ids(&tree(&editor)), want);
+        assert_eq!(tree(&owner)["seq"], tree(&editor)["seq"]);
+        // What sync clients look at.
+        let first = &tree(&owner)["items"][0];
+        assert_eq!((&first["kind"], &first["name"], &first["parent"]), (&json!("folder"), &json!("A"), &Value::Null));
     }
 }

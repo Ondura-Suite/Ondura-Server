@@ -487,7 +487,7 @@ static NUMBERED: OnceLock<HashSet<String>> = OnceLock::new();
 /// Tables a test takes away for a moment, to see what clients are told when
 /// the database can't answer. That PostgreSQL misses them is no mistake.
 #[cfg(test)]
-pub(crate) const TAKEN_AWAY: [&str; 3] = ["site_events", "dav_names", "calendar_shares"];
+pub(crate) const TAKEN_AWAY: [&str; 7] = ["site_events", "dav_names", "calendar_shares", "drive_items", "drive_restricted", "drive_approvals", "nc_notes"];
 
 impl Db {
     /// Never give the id of a deleted row to another one. PostgreSQL doesn't,

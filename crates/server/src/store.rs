@@ -278,7 +278,8 @@ CREATE TABLE IF NOT EXISTS drive_items (
     updated INTEGER NOT NULL,
     updated_by INTEGER NOT NULL,
     trashed INTEGER NOT NULL DEFAULT 0,
-    trashed_at INTEGER
+    trashed_at INTEGER,
+    stamp INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS drive_items_loc ON drive_items(drive_id, parent_id);
 CREATE INDEX IF NOT EXISTS drive_items_parent ON drive_items(parent_id);
@@ -2266,6 +2267,7 @@ pub struct Store {
     /// behind the writer.
     readers: Arc<Readers>,
     notify: broadcast::Sender<Notice>,
+    pub(crate) sums: Arc<crate::drive_view::Kept>,
 }
 
 #[derive(Default)]
@@ -2507,7 +2509,7 @@ impl Store {
             "INSERT INTO meta (key, value) VALUES ('schema_version', '{SCHEMA_VERSION}') ON CONFLICT (key) DO NOTHING"
         ))?;
         let (notify, _) = broadcast::channel(1024);
-        let store = Store { conn: Arc::new(Mutex::new(db)), readers: Arc::default(), notify };
+        let store = Store { conn: Arc::new(Mutex::new(db)), readers: Arc::default(), notify, sums: Arc::default() };
         // App passwords on their way to an app were kept readable here up to
         // 1.1.100; now they are only in memory (see `login_flows`).
         store.db().execute_batch("DROP TABLE IF EXISTS login_flows")?;
@@ -2851,6 +2853,7 @@ impl Store {
                 let Some(heir) = heir else { continue };
                 db.execute("UPDATE drives SET owner_id = ?2 WHERE id = ?1", params![lib, heir])?;
                 db.execute("UPDATE drive_members SET role = 'owner' WHERE drive_id = ?1 AND user_id = ?2", params![lib, heir])?;
+                crate::drive_changes::bump(lib);
             }
             db.execute(
                 "UPDATE collab_docs SET owner_id = (SELECT d.owner_id FROM drive_items i JOIN drives d ON d.id = i.drive_id WHERE i.doc_id = collab_docs.id LIMIT 1)
@@ -3959,6 +3962,20 @@ impl Store {
         let rows = self.db_read().query_all(
             "SELECT id, COALESCE(octet_length(data), 0) FROM items WHERE folder_id = ?1 AND kind = ?2 ORDER BY received DESC, id DESC LIMIT ?3",
             params![folder_id, kind.as_str(), limit],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(self.items_by_number(rows))
+    }
+
+    /// All contacts, tasks, notes or events in these folders, in the order they
+    /// came.
+    pub fn items_in(&self, folders: &[i64], kind: ItemKind) -> Result<Portions<'_, Item>> {
+        if folders.is_empty() {
+            return Ok(self.items_by_number(Vec::new()));
+        }
+        let rows = self.db_read().query_all(
+            &format!("SELECT id, COALESCE(octet_length(data), 0) FROM items WHERE folder_id IN ({}) AND kind = ?1 ORDER BY id", sql_list(folders)),
+            [kind.as_str()],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         Ok(self.items_by_number(rows))

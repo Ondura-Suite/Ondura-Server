@@ -117,17 +117,10 @@ impl Store {
     /// Labels of many items at once (for lists): item → label id.
     pub fn item_labels(&self, items: &[i64]) -> Result<std::collections::HashMap<i64, i64>> {
         let mut out = std::collections::HashMap::new();
-        if items.is_empty() {
-            return Ok(out);
-        }
         let db = self.db_read();
-        let st = db.prepare("SELECT item_id, label_id FROM item_labels")?;
-        let rows: Vec<(i64, i64)> = st.query_map(params![], |r| Ok((r.get(0)?, r.get(1)?)))?;
-        let want: std::collections::HashSet<i64> = items.iter().copied().collect();
-        for (i, l) in rows {
-            if want.contains(&i) {
-                out.insert(i, l);
-            }
+        for some in items.chunks(500) {
+            let sql = format!("SELECT item_id, label_id FROM item_labels WHERE item_id IN ({})", crate::store::sql_list(some));
+            out.extend(db.query_all(&sql, params![], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?);
         }
         Ok(out)
     }

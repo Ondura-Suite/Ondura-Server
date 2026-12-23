@@ -4,14 +4,17 @@
 //! edit or file drop, and revocable again. Sharing with other accounts goes
 //! through the web app and is not offered here.
 
+use std::collections::HashMap;
+
 use axum::body::Bytes;
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::Response;
 use serde_json::{json, Value};
 
-use super::{base_url, form_value, locate, Loc};
+use super::webdav::{item_type, Answer, Ctx, Halt, Place};
+use super::{base_url, form_value, DAV_FILES};
 use crate::app::Shared;
-use crate::cloud::{Item, ItemLink};
+use crate::cloud::{Item, ItemLink, Way};
 use crate::store::User;
 use crate::webmail::drive_api;
 
@@ -56,7 +59,8 @@ impl Params {
 }
 
 /// `/ocs/…/apps/files_sharing/api/v1/shares[/<id>]`.
-pub(super) fn handle(app: &Shared, user: &User, method: &Method, path: &str, query: &str, headers: &HeaderMap, body: &Bytes) -> Response {
+pub(super) fn handle(app: &Shared, user: &User, method: &Method, path: &str, query: &str, headers: &HeaderMap, body: &Bytes) -> Answer {
+    let c = Ctx::new(app, user, DAV_FILES)?;
     let v2 = path.starts_with("/ocs/v2.php");
     let rest = path.split_once("/apps/files_sharing/api/v1/shares").map(|(_, r)| r.trim_matches('/')).unwrap_or("");
     let form = if headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|c| c.starts_with("application/json")) {
@@ -76,49 +80,60 @@ pub(super) fn handle(app: &Shared, user: &User, method: &Method, path: &str, que
         String::from_utf8_lossy(body).into_owned()
     };
     let p = Params { query: query.to_string(), form };
+    let missing = || fail(v2, StatusCode::NOT_FOUND, "Wrong share ID, share does not exist");
     match (method.as_str(), rest) {
-        ("GET", "") => list(app, user, v2, &p),
-        ("POST", "") => create(app, user, v2, &p),
-        ("GET", id) => match find(app, user, id) {
-            Some((it, l)) => ocs_reply(v2, StatusCode::OK, "OK", json!([share_json(app, user, &it, &l)])),
-            None => fail(v2, StatusCode::NOT_FOUND, "Wrong share ID, share does not exist"),
+        ("GET", "") => list(&c, v2, &p),
+        ("POST", "") => create(&c, v2, &p),
+        ("GET", id) => match find(&c, id)? {
+            Some((it, l)) => Ok(ocs_reply(v2, StatusCode::OK, "OK", json!([share_json(&c, &it, &l, &way(&c, &it)?)?]))),
+            None => Ok(missing()),
         },
-        ("PUT", id) => update(app, user, v2, id, &p),
-        ("DELETE", id) => match find(app, user, id) {
+        ("PUT", id) => update(&c, v2, id, &p),
+        ("DELETE", id) => match find(&c, id)? {
             Some((_, l)) => match drive_api::revoke_item_link(app, user, &Bytes::from(json!({ "token": l.token }).to_string())) {
-                Ok(_) => ocs_reply(v2, StatusCode::OK, "OK", json!([])),
-                Err((s, m)) => fail(v2, s, &m),
+                Ok(_) => Ok(ocs_reply(v2, StatusCode::OK, "OK", json!([]))),
+                Err(e) => said(v2, e),
             },
-            None => fail(v2, StatusCode::NOT_FOUND, "Wrong share ID, share does not exist"),
+            None => Ok(missing()),
         },
-        _ => fail(v2, StatusCode::NOT_FOUND, "Invalid request"),
+        _ => Ok(fail(v2, StatusCode::NOT_FOUND, "Invalid request")),
+    }
+}
+
+/// Why the web app wouldn't do something, as this API says it.
+fn said(v2: bool, (status, message): (StatusCode, String)) -> Answer {
+    match status {
+        StatusCode::INTERNAL_SERVER_ERROR => Err((status, message).into()),
+        _ => Ok(fail(v2, status, &message)),
     }
 }
 
 /// The share with Nextcloud id `id` among the links this account made.
-fn find(app: &Shared, user: &User, id: &str) -> Option<(Item, ItemLink)> {
-    let id: i64 = id.parse().ok()?;
-    let (item, link) = app.store.item_links_by(user.id).ok()?.into_iter().find(|(_, l)| share_id(&l.token) == id)?;
-    Some((app.store.drive_item(item).ok()??, link))
+fn find(c: &Ctx, id: &str) -> Answer<Option<(Item, ItemLink)>> {
+    let Ok(id) = id.parse::<i64>() else { return Ok(None) };
+    let Some((item, link)) = c.app.store.item_links_by(c.user.id)?.into_iter().find(|(_, l)| share_id(&l.token) == id) else { return Ok(None) };
+    Ok(c.app.store.drive_item(item)?.map(|it| (it, link)))
 }
 
 /// The item at a Nextcloud path (as the app shows it: `/Photos/a.jpg`).
-pub(super) fn item_at(app: &Shared, user: &User, path: &str) -> Option<Item> {
-    let personal = app.store.ensure_personal_drive(user.id).ok()?;
-    let rel = path.trim_matches('/');
-    match locate(app, user, personal, rel)? {
-        Loc::Drive(t) if !t.rel.is_empty() => app.store.resolve_path(t.drive, &t.rel).ok().flatten(),
-        _ => None,
+pub(super) fn item_at(c: &Ctx, path: &str) -> Answer<Item> {
+    match c.locate(path.trim_matches('/'))? {
+        Place::In(t) => t.item().cloned(),
+        _ => Err(StatusCode::NOT_FOUND.into()),
     }
 }
 
-/// The Nextcloud path of an item: in the personal drive from the root, in a
-/// library under the virtual libraries folder.
-fn path_of(app: &Shared, user: &User, it: &Item) -> String {
-    super::dav_path_of(app, user, it).map(|p| format!("/{p}")).unwrap_or_else(|| {
-        let names: Vec<String> = app.store.drive_item_path(it.id).unwrap_or_default().into_iter().map(|(_, n)| n).collect();
-        format!("/{}", names.join("/"))
-    })
+/// What `item_at` finds, `None` when there is nothing.
+fn item_if_there(c: &Ctx, path: &str) -> Answer<Option<Item>> {
+    match item_at(c, path) {
+        Ok(it) => Ok(Some(it)),
+        Err(Halt::Said(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn way(c: &Ctx, it: &Item) -> Answer<Way> {
+    Ok(c.app.store.ways(&[it.id])?.remove(&it.id).unwrap_or_default())
 }
 
 /// A Nextcloud date (`YYYY-MM-DD`, or with a time) as the end of that day,
@@ -141,8 +156,10 @@ pub(crate) fn share_url(app: &Shared, token: &str) -> String {
     }
 }
 
-fn share_json(app: &Shared, user: &User, it: &Item, l: &ItemLink) -> Value {
-    let o = app.store.link_options(&l.token).unwrap_or_default();
+/// A link as the API shows it. `way` is where its item is.
+fn share_json(c: &Ctx, it: &Item, l: &ItemLink, way: &Way) -> Answer<Value> {
+    let (app, user) = (c.app, c.user);
+    let o = app.store.link_options(&l.token)?;
     let folder = it.kind == "folder";
     let permissions = if o.upload_only {
         PERM_CREATE
@@ -151,9 +168,12 @@ fn share_json(app: &Shared, user: &User, it: &Item, l: &ItemLink) -> Value {
     } else {
         PERM_READ
     };
-    let has_password = app.store.link_password_hash(&l.token).ok().flatten().is_some();
+    let has_password = app.store.link_password_hash(&l.token)?.is_some();
     let expiration = l.expires.and_then(|t| chrono::DateTime::from_timestamp(t, 0)).map(|d| d.format("%Y-%m-%d 00:00:00").to_string());
-    json!({
+    // In the personal drive from the root, in a library under the folder that
+    // holds them.
+    let path = c.path_to(it.drive_id, way)?.unwrap_or_else(|| way.names.join("/"));
+    Ok(json!({
         "id": share_id(&l.token).to_string(),
         "share_type": SHARE_TYPE_LINK,
         "uid_owner": user.email,
@@ -167,9 +187,9 @@ fn share_json(app: &Shared, user: &User, it: &Item, l: &ItemLink) -> Value {
         "parent": null,
         "expiration": expiration,
         "token": l.token,
-        "path": path_of(app, user, it),
+        "path": format!("/{path}"),
         "item_type": if folder { "folder" } else { "file" },
-        "mimetype": if folder { "httpd/unix-directory".to_string() } else { it.content_type.clone() },
+        "mimetype": if folder { "httpd/unix-directory".to_string() } else { item_type(it) },
         "has_preview": false,
         "storage_id": format!("home::{}", user.email),
         "storage": 1,
@@ -191,36 +211,37 @@ fn share_json(app: &Shared, user: &User, it: &Item, l: &ItemLink) -> Value {
         "mail_send": 0,
         "send_password_by_talk": false,
         "attributes": null,
-    })
+    }))
 }
 
 /// `GET shares[?path=…&subfiles=true]`: the links this account made, on one
 /// item, on the items in a folder, or all of them.
-fn list(app: &Shared, user: &User, v2: bool, p: &Params) -> Response {
-    let links = app.store.item_links_by(user.id).unwrap_or_default();
-    let filter: Option<(i64, bool)> = match p.get("path").filter(|s| !s.is_empty() && s != "/") {
-        Some(path) => match item_at(app, user, &path) {
+fn list(c: &Ctx, v2: bool, p: &Params) -> Answer {
+    let store = &c.app.store;
+    let filter = match p.get("path").filter(|s| !s.is_empty() && s != "/") {
+        Some(path) => match item_if_there(c, &path)? {
             Some(it) => Some((it.id, p.flag("subfiles").unwrap_or(false))),
-            None => return fail(v2, StatusCode::NOT_FOUND, "Wrong path, file/folder does not exist"),
+            None => return Ok(fail(v2, StatusCode::NOT_FOUND, "Wrong path, file/folder does not exist")),
         },
         None => None,
     };
+    let links = store.item_links_by(c.user.id)?;
+    let items = store.drive_items_with(&links.iter().map(|(item, _)| *item).collect::<Vec<_>>())?;
+    let wanted = |it: &Item| match filter {
+        None => true,
+        Some((id, false)) => it.id == id,
+        Some((id, true)) => it.parent_id == Some(id),
+    };
+    let items: HashMap<i64, Item> = items.into_iter().filter(|(_, it)| wanted(it)).collect();
+    let ways = store.ways(&items.keys().copied().collect::<Vec<_>>())?;
     let mut out = Vec::new();
-    for (item, l) in links {
-        let Ok(Some(it)) = app.store.drive_item(item) else { continue };
-        if app.store.is_trashed(it.id).unwrap_or(true) {
-            continue;
-        }
-        let keep = match filter {
-            None => true,
-            Some((id, false)) => it.id == id,
-            Some((id, true)) => it.parent_id == Some(id),
-        };
-        if keep {
-            out.push(share_json(app, user, &it, &l));
+    for (item, l) in &links {
+        let (Some(it), Some(way)) = (items.get(item), ways.get(item)) else { continue };
+        if !way.trashed {
+            out.push(share_json(c, it, l, way)?);
         }
     }
-    ocs_reply(v2, StatusCode::OK, "OK", Value::Array(out))
+    Ok(ocs_reply(v2, StatusCode::OK, "OK", Value::Array(out)))
 }
 
 /// What Nextcloud permissions ask a link to be: `(write, upload_only)`.
@@ -233,13 +254,13 @@ fn link_kind(perms: i64, folder: bool) -> (bool, bool) {
 }
 
 /// `POST shares`: a new public link on the item at `path`.
-fn create(app: &Shared, user: &User, v2: bool, p: &Params) -> Response {
+fn create(c: &Ctx, v2: bool, p: &Params) -> Answer {
     let share_type: i64 = p.get("shareType").and_then(|v| v.parse().ok()).unwrap_or(-1);
     if share_type != SHARE_TYPE_LINK {
-        return fail(v2, StatusCode::FORBIDDEN, "Only public links can be made here; share with people in the web app.");
+        return Ok(fail(v2, StatusCode::FORBIDDEN, "Only public links can be made here; share with people in the web app."));
     }
-    let Some(it) = p.get("path").and_then(|path| item_at(app, user, &path)) else {
-        return fail(v2, StatusCode::NOT_FOUND, "Wrong path, file/folder does not exist");
+    let Some(it) = item_if_there(c, &p.get("path").unwrap_or_default())? else {
+        return Ok(fail(v2, StatusCode::NOT_FOUND, "Wrong path, file/folder does not exist"));
     };
     let folder = it.kind == "folder";
     let perms = p.get("permissions").and_then(|v| v.parse().ok()).unwrap_or(PERM_READ);
@@ -248,7 +269,7 @@ fn create(app: &Shared, user: &User, v2: bool, p: &Params) -> Response {
         write = true;
     }
     let Ok(expires_at) = parse_date(&p.get("expireDate").unwrap_or_default()) else {
-        return fail(v2, StatusCode::BAD_REQUEST, "Invalid date, date format must be YYYY-MM-DD");
+        return Ok(fail(v2, StatusCode::BAD_REQUEST, "Invalid date, date format must be YYYY-MM-DD"));
     };
     let settings = drive_api::LinkSettings {
         write,
@@ -260,20 +281,26 @@ fn create(app: &Shared, user: &User, v2: bool, p: &Params) -> Response {
         label: p.get("label").unwrap_or_default(),
         note: p.get("note").unwrap_or_default(),
     };
-    match drive_api::make_item_link(app, user, it.id, &settings) {
-        Ok(token) => match app.store.item_links(it.id).ok().and_then(|ls| ls.into_iter().find(|l| l.token == token)) {
-            Some(l) => ocs_reply(v2, StatusCode::OK, "OK", share_json(app, user, &it, &l)),
-            None => fail(v2, StatusCode::INTERNAL_SERVER_ERROR, "The link could not be read back."),
-        },
-        Err((s, m)) => fail(v2, if s == StatusCode::BAD_REQUEST { StatusCode::BAD_REQUEST } else { StatusCode::FORBIDDEN }, &m),
+    match drive_api::make_item_link(c.app, c.user, it.id, &settings) {
+        Ok(token) => told(c, v2, &it, &token),
+        Err((s, m)) if s == StatusCode::BAD_REQUEST || s == StatusCode::INTERNAL_SERVER_ERROR => said(v2, (s, m)),
+        Err((_, m)) => Ok(fail(v2, StatusCode::FORBIDDEN, &m)),
+    }
+}
+
+/// The answer with a link that was made or changed.
+fn told(c: &Ctx, v2: bool, it: &Item, token: &str) -> Answer {
+    match c.app.store.item_links(it.id)?.into_iter().find(|l| l.token == token) {
+        Some(l) => Ok(ocs_reply(v2, StatusCode::OK, "OK", share_json(c, it, &l, &way(c, it)?)?)),
+        None => Ok(fail(v2, StatusCode::NOT_FOUND, "Wrong share ID, share does not exist")),
     }
 }
 
 /// `PUT shares/<id>`: change a link's permissions, password, expiry, label,
 /// note or hidden download; every parameter left out stays.
-fn update(app: &Shared, user: &User, v2: bool, id: &str, p: &Params) -> Response {
-    let Some((it, l)) = find(app, user, id) else {
-        return fail(v2, StatusCode::NOT_FOUND, "Wrong share ID, share does not exist");
+fn update(c: &Ctx, v2: bool, id: &str, p: &Params) -> Answer {
+    let Some((it, l)) = find(c, id)? else {
+        return Ok(fail(v2, StatusCode::NOT_FOUND, "Wrong share ID, share does not exist"));
     };
     let mut change = serde_json::Map::new();
     change.insert("token".into(), json!(l.token));
@@ -289,7 +316,7 @@ fn update(app: &Shared, user: &User, v2: bool, id: &str, p: &Params) -> Response
     if let Some(d) = p.get("expireDate") {
         match parse_date(&d) {
             Ok(t) => change.insert("expires_at".into(), json!(t.unwrap_or(0))),
-            Err(()) => return fail(v2, StatusCode::BAD_REQUEST, "Invalid date, date format must be YYYY-MM-DD"),
+            Err(()) => return Ok(fail(v2, StatusCode::BAD_REQUEST, "Invalid date, date format must be YYYY-MM-DD")),
         };
     }
     if let Some(pw) = p.get("password") {
@@ -304,12 +331,9 @@ fn update(app: &Shared, user: &User, v2: bool, id: &str, p: &Params) -> Response
     if let Some(v) = p.get("note") {
         change.insert("note".into(), json!(v));
     }
-    if let Err((s, m)) = drive_api::update_item_link(app, user, &Bytes::from(Value::Object(change).to_string())) {
-        return fail(v2, s, &m);
-    }
-    match app.store.item_links(it.id).ok().and_then(|ls| ls.into_iter().find(|x| x.token == l.token)) {
-        Some(l) => ocs_reply(v2, StatusCode::OK, "OK", share_json(app, user, &it, &l)),
-        None => fail(v2, StatusCode::NOT_FOUND, "Wrong share ID, share does not exist"),
+    match drive_api::update_item_link(c.app, c.user, &Bytes::from(Value::Object(change).to_string())) {
+        Ok(_) => told(c, v2, &it, &l.token),
+        Err(e) => said(v2, e),
     }
 }
 

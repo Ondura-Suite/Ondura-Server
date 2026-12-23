@@ -19,9 +19,11 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use super::drive_api::{file_path, file_changed, over_quota, role_at, snapshot_version, store_new_file};
+use super::drive_api::{ask_for_approval, contents, file_path, if_same, not_stored, over_quota, role_at, store_new_file, store_over, Upload};
 use super::{bad, internal, not_found, parse, ApiResult};
 use crate::app::Shared;
+use crate::cloud::Author;
+use crate::filestore::New;
 use crate::office::{format_of, signature};
 use crate::officejob::{self, Refused, ToWrite};
 use crate::sheetfile::{write_xlsx, Book};
@@ -101,7 +103,7 @@ fn keep_upload(app: &Shared, doc: i64, ext: &str, data: &[u8]) -> Result<String,
         return Err((StatusCode::PAYLOAD_TOO_LARGE, "The file is too large.".into()));
     }
     let name = upload_name(ext);
-    std::fs::write(dir.join(format!("{doc}-{name}")), data).map_err(|e| internal(e.into()))?;
+    New::of(&dir, data).and_then(|mut new| new.put(&dir.join(format!("{doc}-{name}")))).map_err(|e| not_stored(e.into()))?;
     Ok(name)
 }
 
@@ -195,7 +197,7 @@ pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
     }
     let lock = file_lock(it.id);
     let _held = lock.lock().unwrap_or_else(|e| e.into_inner());
-    let data = std::fs::read(&path).unwrap_or_default();
+    let data = contents(app, &it)?;
     let sig = signature(&data);
     let before = app.store.office_session(it.id).map_err(internal)?;
     let current = before.clone().filter(|s| s.sig == sig && app.store.doc(s.doc_id).ok().flatten().is_some());
@@ -204,15 +206,18 @@ pub fn open(app: &Shared, who: &Who, body: &Bytes) -> ApiResult {
         None => {
             let read = officejob::open(&who.key(), format, file_stem(&it.name), &data).map_err(unreadable)?;
             let (text, data) = (read.text, read.kept.unwrap_or(data));
+            // What the editor doesn't know comes from this copy when the file is
+            // written. Without it that would be lost, so there is no editing.
+            let copy = (format != "csv" && !data.is_empty()).then(|| New::of(&app.cfg.data_dir.join("office"), &data)).transpose().map_err(|e| not_stored(e.into()))?;
             let doc = app.store.start_office_session(it.id, by, &it.name, &text, &sig).map_err(internal)?;
             if let Some(old) = before {
                 forget_originals(app, &[old.doc_id]);
             }
-            if format != "csv" && !data.is_empty() {
-                let path = original_path(app, doc);
-                if std::fs::create_dir_all(path.parent().unwrap_or(&path)).and_then(|_| std::fs::write(&path, &data)).is_err() {
-                    tracing::warn!("could not keep a copy of {} for writing back", it.name);
-                }
+            if let Some(mut copy) = copy
+                && let Err(e) = copy.put(&original_path(app, doc))
+            {
+                let _ = app.store.delete_doc(doc);
+                return Err(not_stored(e.into()));
             }
             doc
         }
@@ -277,6 +282,13 @@ fn failed(doc: i64, rev: i64) {
     m.insert(doc, (rev, n));
 }
 
+/// Which contents a file has on the disk: another value as soon as there are
+/// other ones.
+fn on_disk(path: &std::path::Path) -> Option<(u64, u64, std::time::SystemTime)> {
+    use std::os::unix::fs::MetadataExt;
+    std::fs::metadata(path).and_then(|m| Ok((m.ino(), m.len(), m.modified()?))).ok()
+}
+
 /// Write revision `rev` of a file's document to the file. Answers `saved`,
 /// `stale` (the document moved on) or `conflict` (the file changed elsewhere).
 /// `who` names whose turn it takes.
@@ -300,9 +312,8 @@ fn write_back(app: &Shared, who: &str, user: Option<&User>, by: i64, item: i64, 
         return Err(unwritable(Refused::TooLarge));
     }
     let path = file_path(app, it.drive_id, it.id);
-    let stamp = || std::fs::metadata(&path).and_then(|m| Ok((m.len(), m.modified()?))).ok();
-    let before = stamp();
-    let old = std::fs::read(&path).unwrap_or_default();
+    let before = on_disk(&path);
+    let old = contents(app, &it)?;
     if signature(&old) != sess.sig {
         return Ok(json!({ "saved": false, "conflict": true }));
     }
@@ -311,7 +322,10 @@ fn write_back(app: &Shared, who: &str, user: Option<&User>, by: i64, item: i64, 
         (Some("csv"), Some(t)) => t.into_bytes(),
         (Some("whiteboard"), _) => doc.content.clone().into_bytes(),
         (Some(format), _) => {
-            let kept = std::fs::read(original_path(app, doc.id)).ok();
+            let kept = match std::fs::read(original_path(app, doc.id)) {
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                kept => Some(kept.map_err(|e| internal(e.into()))?),
+            };
             if format == "pdf" && kept.is_none() {
                 return Err(internal(anyhow::anyhow!("the opened file is gone")));
             }
@@ -329,24 +343,23 @@ fn write_back(app: &Shared, who: &str, user: Option<&User>, by: i64, item: i64, 
             data
         }
     };
-    if stamp() != before {
-        return Ok(json!({ "saved": false, "conflict": true }));
-    }
     if user.map_or_else(|| super::drive_api::guest_over_quota(app, it.drive_id, old.len() as i64, data.len() as i64), |u| over_quota(app, u, it.drive_id, old.len() as i64, data.len() as i64)) {
         return Err((StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.".into()));
     }
     // What the editor wrote is scanned like any stored file.
     let name = user.map_or_else(|| "(browser editor)".to_string(), |u| u.email.clone());
     crate::antivirus::check_file(app, &name, &it.name, &data).map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, m))?;
-    // Keep what was there before a round of editing as a version.
-    if sess.saved_at < crate::store::now() - VERSION_GAP {
-        snapshot_version(app, it.drive_id, it.id, by);
-    }
     let ctype = if it.content_type.is_empty() || it.content_type == "application/octet-stream" { match format_of(&it.name) { Some("xlsx") => XLSX_TYPE, Some("docx") => DOCX_TYPE, Some("pdf") => "application/pdf", Some("pptx") => PPTX_TYPE, Some("ods") => ODS_TYPE, Some("odt") => "application/vnd.oasis.opendocument.text", Some("odp") => "application/vnd.oasis.opendocument.presentation", Some("whiteboard") => crate::whiteboard::CONTENT_TYPE, _ => "text/csv" } } else { it.content_type.as_str() };
-    app.store.set_file_meta(it.id, data.len() as i64, ctype, by).map_err(internal)?;
-    std::fs::write(&path, &data).map_err(|e| internal(e.into()))?;
+    // Keep what was there before a round of editing as a version.
+    let keep = sess.saved_at < crate::store::now() - VERSION_GAP;
+    // Whose changes these are isn't known when nobody is there any more.
+    let author = user.map_or(Author::Guest(by), |u| Author::Account(u.id));
+    match store_over(app, it.id, Upload::of(app, it.drive_id, &data, ctype, author)?, keep, |_| if_same(on_disk(&path) == before)) {
+        Err((StatusCode::PRECONDITION_FAILED, _)) => return Ok(json!({ "saved": false, "conflict": true })),
+        stored => stored?,
+    };
     app.store.office_saved(it.id, &signature(&data), rev).map_err(internal)?;
-    file_changed(app, it.id, user);
+    ask_for_approval(app, it.drive_id, &[it.id], user);
     Ok(json!({ "saved": true }))
 }
 
@@ -473,15 +486,17 @@ pub fn revisions(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Ok(saved);
     }
     let path = file_path(app, it.drive_id, it.id);
-    let data = std::fs::read(&path).map_err(|e| internal(e.into()))?;
+    let before = on_disk(&path);
+    let data = contents(app, &it)?;
     let out = officejob::revisions(&key, odt, b.accept, b.id.as_deref(), &data).map_err(unreadable)?;
     if over_quota(app, user, it.drive_id, data.len() as i64, out.len() as i64) {
         return Err((StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.".into()));
     }
-    snapshot_version(app, it.drive_id, it.id, user.id);
-    app.store.set_file_meta(it.id, out.len() as i64, &it.content_type, user.id).map_err(internal)?;
-    std::fs::write(&path, &out).map_err(|e| internal(e.into()))?;
-    file_changed(app, it.id, Some(user));
+    match store_over(app, it.id, Upload::of(app, it.drive_id, &out, &it.content_type, user.id)?, true, |_| if_same(on_disk(&path) == before)) {
+        Err((StatusCode::PRECONDITION_FAILED, _)) => return Ok(json!({ "saved": false, "conflict": true })),
+        stored => stored?,
+    };
+    ask_for_approval(app, it.drive_id, &[it.id], Some(user));
     app.store.audit(&user.email, if b.accept { "office.revisions.accept" } else { "office.revisions.reject" }, &format!("{} (#{})", it.name, it.id));
     drop(held);
     open(app, &Who::User(user), &Bytes::from(json!({ "item": it.id }).to_string()))

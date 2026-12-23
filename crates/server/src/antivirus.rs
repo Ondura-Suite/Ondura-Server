@@ -183,14 +183,26 @@ fn check(app: &Shared, data: &[u8], mail: bool, who: &str, what: &str) -> Verdic
     }
 }
 
+impl Verdict {
+    /// `Err` with a message for the person when a file must not be stored.
+    pub fn refuses_file(self) -> std::result::Result<(), String> {
+        match self {
+            Verdict::Pass => Ok(()),
+            Verdict::Infected(v) => Err(format!("The file contains a virus ({v}) and was not stored.")),
+            Verdict::Unavailable => Err("Files can't be checked for viruses right now; please try again later.".into()),
+        }
+    }
+}
+
+/// Scans a file being stored.
+pub fn check_new(app: &Shared, who: &str, name: &str, data: &[u8]) -> Verdict {
+    check(app, data, false, who, name)
+}
+
 /// Scans a file being stored; `Err` with a message for the person when it
 /// must not be stored.
 pub fn check_file(app: &Shared, who: &str, name: &str, data: &[u8]) -> std::result::Result<(), String> {
-    match check(app, data, false, who, name) {
-        Verdict::Pass => Ok(()),
-        Verdict::Infected(v) => Err(format!("The file contains a virus ({v}) and was not stored.")),
-        Verdict::Unavailable => Err("Files can't be checked for viruses right now; please try again later.".into()),
-    }
+    check_new(app, who, name, data).refuses_file()
 }
 
 /// Scans a message a client stores itself (IMAP `APPEND`, EWS, drafts);

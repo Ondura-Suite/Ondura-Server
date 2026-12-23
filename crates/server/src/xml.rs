@@ -180,6 +180,7 @@ pub fn escape(s: &str) -> String {
             '\'' => out.push_str("&apos;"),
             // Characters not allowed in XML 1.0.
             c if (c as u32) < 0x20 && !matches!(c, '\t' | '\n' | '\r') => {}
+            '\u{FFFE}' | '\u{FFFF}' => {}
             c => out.push(c),
         }
     }

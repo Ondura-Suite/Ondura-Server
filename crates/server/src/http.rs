@@ -340,13 +340,13 @@ impl Room {
     /// Runs `make`, which reads something of `size` bytes, with that counted
     /// as the memory it needs meanwhile. `None` when there is no room for it.
     pub fn read<T>(&self, size: i64, make: impl FnOnce() -> T) -> Option<T> {
-        let size = usize::try_from(size).unwrap_or(0);
-        if !self.is_left() || !HANDLED.try_with(|h| h.room.grow(size)).unwrap_or(true) {
+        if !self.is_left() {
             return None;
         }
+        let taken = Taken::of(size)?;
         let made = make();
-        let _ = HANDLED.try_with(|h| h.room.shrink(size));
-        self.read.store(self.read.load(Ordering::Relaxed).saturating_sub(size), Ordering::Relaxed);
+        drop(taken);
+        self.spend(size);
         Some(made)
     }
 
@@ -361,6 +361,24 @@ impl Room {
     pub fn tell(&self, size: usize) {
         let left = if HANDLED.try_with(|h| h.room.grow(size)).unwrap_or(true) { self.told.load(Ordering::Relaxed).saturating_sub(size) } else { 0 };
         self.told.store(left, Ordering::Relaxed);
+    }
+}
+
+/// Memory that something takes while the request is handled, counted until
+/// this is dropped.
+pub struct Taken(usize);
+
+impl Taken {
+    /// `None` when there is no room for it.
+    pub fn of(size: i64) -> Option<Taken> {
+        let size = usize::try_from(size).unwrap_or(0);
+        HANDLED.try_with(|h| h.room.grow(size)).unwrap_or(true).then_some(Taken(size))
+    }
+}
+
+impl Drop for Taken {
+    fn drop(&mut self) {
+        let _ = HANDLED.try_with(|h| h.room.shrink(self.0));
     }
 }
 

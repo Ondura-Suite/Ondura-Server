@@ -4,15 +4,19 @@
 //! module owns the metadata in the database. The HTTP surface is in
 //! `webmail::drive_api`, and the whole feature is gated behind `[cloud] enabled`.
 
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, Ordering};
+
 use anyhow::{bail, Result};
 use serde::Serialize;
 
 use crate::db::{like_literal, params, OptionalExtension};
-use crate::store::{now, Store};
+use crate::store::{now, sql_list, Refused, Store};
 
 /// Levels of folders inside each other. Permissions, labels and the recycle
 /// bin are asked for at every level above an item.
 pub const MAX_DEPTH: usize = 100;
+const TOO_DEEP: &str = "Folders can be at most 100 levels deep.";
 
 /// An item (`?1`) and the folders it is in, from the inside out.
 const WAY_UP: &str = "WITH RECURSIVE up(id, parent_id, depth) AS (SELECT id, parent_id, 0 FROM drive_items WHERE id = ?1 \
@@ -87,7 +91,74 @@ pub struct Item {
     pub size: i64,
     pub content_type: String,
     pub doc_id: Option<i64>,
+    /// When it was last changed, as people see it. Sync clients set it to
+    /// the time the file has on the computer, so it can go back, or stay the
+    /// same although the contents are new.
     pub updated: i64,
+    /// Another number after every change (see [`stamp`]). What is made from
+    /// the contents or kept beside them (ETags, previews, the text for the
+    /// search) goes by this.
+    #[serde(skip)]
+    pub mark: i64,
+}
+
+/// Where an item is: from the top of its drive down to itself.
+#[derive(Debug, Default)]
+pub struct Way {
+    pub ids: Vec<i64>,
+    pub names: Vec<String>,
+    /// It or a folder it is in is in the recycle bin.
+    pub trashed: bool,
+}
+
+/// The mark a change leaves on an item: the time in microseconds, and never
+/// the same number twice.
+fn stamp() -> i64 {
+    static LAST: AtomicI64 = AtomicI64::new(0);
+    let now = chrono::Utc::now().timestamp_micros();
+    if LAST.fetch_max(now, Ordering::Relaxed) < now { now } else { LAST.fetch_add(1, Ordering::Relaxed) + 1 }
+}
+
+/// The column of an item's mark: items that didn't change since there are
+/// marks go by the time of their last change.
+pub(crate) const MARK: &str = "CASE WHEN stamp > 0 THEN stamp ELSE updated END";
+
+/// Who contents are from.
+#[derive(Debug, Clone, Copy)]
+pub enum Author {
+    Account(i64),
+    /// Someone without an account, on a share link this account made.
+    Guest(i64),
+}
+
+impl Author {
+    /// The account that stands for them.
+    pub fn account(self) -> i64 {
+        match self {
+            Author::Account(id) | Author::Guest(id) => id,
+        }
+    }
+}
+
+impl From<i64> for Author {
+    fn from(account: i64) -> Author {
+        Author::Account(account)
+    }
+}
+
+/// What is known about the contents of a file.
+pub struct Contents<'a> {
+    pub size: i64,
+    pub content_type: &'a str,
+    pub by: Author,
+    /// The time the file has where it comes from, when a sync client tells it.
+    pub time: Option<i64>,
+}
+
+/// The time of a file as a client tells it. Dates that can't be meant (the
+/// first day of 1970 is what broken clocks and archives give) aren't taken.
+pub fn file_time(t: i64) -> Option<i64> {
+    (86_400 < t && t < 253_402_300_800).then_some(t)
 }
 
 /// A recently updated item together with the drive it lives in.
@@ -186,7 +257,7 @@ pub struct Member {
     pub role: String,
 }
 
-fn item_from_row(r: &crate::db::Row) -> Result<Item> {
+pub(crate) fn item_from_row(r: &crate::db::Row) -> Result<Item> {
     Ok(Item {
         id: r.get(0)?,
         drive_id: r.get(1)?,
@@ -201,6 +272,10 @@ fn item_from_row(r: &crate::db::Row) -> Result<Item> {
         },
         doc_id: r.get(7)?,
         updated: r.get(8)?,
+        mark: match r.get(9)? {
+            0 => r.get(8)?,
+            stamp => stamp,
+        },
     })
 }
 
@@ -269,7 +344,7 @@ mod type_tests {
     }
 }
 
-const ITEM_COLUMNS: &str = "id, drive_id, parent_id, kind, name, size, content_type, doc_id, updated";
+pub(crate) const ITEM_COLUMNS: &str = "id, drive_id, parent_id, kind, name, size, content_type, doc_id, updated, stamp";
 
 impl Store {
     // -------------------------------------------------------------- drives
@@ -317,13 +392,15 @@ impl Store {
     pub fn create_library(&self, user_id: i64, name: &str) -> Result<i64> {
         let name = Some(library_name(name)).filter(|n| !n.is_empty()).unwrap_or_else(|| "New library".into());
         let ts = now();
-        let db = self.db();
-        let id: i64 = db.query_row(
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let id: i64 = tx.query_row(
             "INSERT INTO drives (kind, name, owner_id, created, updated) VALUES ('library', ?1, ?2, ?3, ?3) RETURNING id",
             params![name, user_id, ts],
             |r| r.get(0),
         )?;
-        db.execute("INSERT INTO drive_members (drive_id, user_id, role) VALUES (?1, ?2, 'owner')", params![id, user_id])?;
+        tx.execute("INSERT INTO drive_members (drive_id, user_id, role) VALUES (?1, ?2, 'owner')", params![id, user_id])?;
+        tx.commit()?;
         Ok(id)
     }
 
@@ -331,7 +408,7 @@ impl Store {
     pub fn rename_drive(&self, drive_id: i64, name: &str) -> Result<()> {
         let name = library_name(name);
         if name.is_empty() {
-            bail!("name is empty");
+            bail!(Refused("The name is empty."));
         }
         self.db().execute("UPDATE drives SET name = ?1, updated = ?2 WHERE id = ?3 AND kind = 'library'", params![name, now(), drive_id])?;
         Ok(())
@@ -340,18 +417,18 @@ impl Store {
     /// Delete a shared library and everything in it. Returns the ids of the
     /// file items whose on-disk contents the caller must remove.
     pub fn delete_library(&self, drive_id: i64) -> Result<Vec<i64>> {
-        let files: Vec<i64> = {
-            let db = self.db();
-            let st = db.prepare("SELECT id FROM drive_items WHERE drive_id = ?1 AND kind = 'file'")?;
-            st.query_map([drive_id], |r| r.get::<_, i64>(0))?
-        };
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let files = tx.query_all("SELECT id FROM drive_items WHERE drive_id = ?1 AND kind = 'file'", [drive_id], |r| r.get::<_, i64>(0))?;
         // collab_docs referenced by doc items, then the drive (items cascade).
-        let db = self.db();
-        db.execute(
+        tx.execute(
             "DELETE FROM collab_docs WHERE id IN (SELECT doc_id FROM drive_items WHERE drive_id = ?1 AND doc_id IS NOT NULL)",
             [drive_id],
         )?;
-        db.execute("DELETE FROM drives WHERE id = ?1 AND kind = 'library'", [drive_id])?;
+        tx.execute("DELETE FROM drives WHERE id = ?1 AND kind = 'library'", [drive_id])?;
+        tx.commit()?;
+        drop(db);
+        crate::drive_changes::bump(drive_id);
         Ok(files)
     }
 
@@ -390,11 +467,13 @@ impl Store {
              ON CONFLICT (drive_id, user_id) DO UPDATE SET role = excluded.role",
             params![drive_id, user_id, role.as_str()],
         )?;
+        crate::drive_changes::bump(drive_id);
         Ok(())
     }
 
     pub fn remove_drive_member(&self, drive_id: i64, user_id: i64) -> Result<()> {
         self.db().execute("DELETE FROM drive_members WHERE drive_id = ?1 AND user_id = ?2 AND role <> 'owner'", params![drive_id, user_id])?;
+        crate::drive_changes::bump(drive_id);
         Ok(())
     }
 
@@ -521,17 +600,37 @@ impl Store {
     }
 
     /// Find a direct child of a folder by exact name (case-sensitive), for
-    /// path-based access such as WebDAV.
+    /// path-based access such as WebDAV. Of several with the same name it is
+    /// always the oldest.
     pub fn child_by_name(&self, drive_id: i64, parent: Option<i64>, name: &str) -> Result<Option<Item>> {
+        let sql = format!("SELECT {ITEM_COLUMNS} FROM drive_items WHERE drive_id = ?1 AND trashed = 0 AND name = ?2 AND parent_id");
         let db = self.db_read();
         match parent {
-            None => db
-                .query_row(&format!("SELECT {ITEM_COLUMNS} FROM drive_items WHERE drive_id = ?1 AND parent_id IS NULL AND trashed = 0 AND name = ?2"), params![drive_id, name], item_from_row)
-                .optional(),
-            Some(p) => db
-                .query_row(&format!("SELECT {ITEM_COLUMNS} FROM drive_items WHERE drive_id = ?1 AND parent_id = ?3 AND trashed = 0 AND name = ?2"), params![drive_id, name, p], item_from_row)
-                .optional(),
+            None => db.query_opt(&format!("{sql} IS NULL ORDER BY id LIMIT 1"), params![drive_id, name], item_from_row),
+            Some(p) => db.query_opt(&format!("{sql} = ?3 ORDER BY id LIMIT 1"), params![drive_id, name, p], item_from_row),
         }
+    }
+
+    /// `name`, or `name (2).ext` and so on when the folder has it already.
+    pub fn free_name(&self, drive_id: i64, parent: Option<i64>, name: &str) -> Result<String> {
+        if self.child_by_name(drive_id, parent, name)?.is_none() {
+            return Ok(name.to_string());
+        }
+        // All names at once: asking for one number after the other takes
+        // longer with every file that comes under the same name.
+        let sql = "SELECT name FROM drive_items WHERE drive_id = ?1 AND trashed = 0 AND parent_id";
+        let there: std::collections::HashSet<String> = match parent {
+            None => self.db_read().query_all(&format!("{sql} IS NULL"), [drive_id], |r| r.get(0))?,
+            Some(p) => self.db_read().query_all(&format!("{sql} = ?2"), params![drive_id, p], |r| r.get(0))?,
+        }
+        .into_iter()
+        .collect();
+        let (stem, ext) = match name.rfind('.') {
+            Some(i) if i > 0 && name.len() - i <= 9 => name.split_at(i),
+            _ => (name, ""),
+        };
+        let mut free = (2u64..).map(|n| format!("{stem} ({n}){ext}")).filter(|n| !there.contains(n));
+        free.next().ok_or_else(|| anyhow::anyhow!("no name left"))
     }
 
     /// Resolve a `/`-separated path to an item in a drive. An empty path means
@@ -551,34 +650,79 @@ impl Store {
         Ok(last)
     }
 
+    /// The items along a `/`-separated path down to the last one there is,
+    /// from a folder on (which comes first), or from the drive root.
+    pub fn way_down(&self, drive_id: i64, from: Option<Item>, path: &str) -> Result<Vec<Item>> {
+        let mut way: Vec<Item> = from.into_iter().collect();
+        for seg in path.split('/').filter(|s| !s.is_empty()) {
+            match self.child_by_name(drive_id, way.last().map(|it| it.id), seg)? {
+                Some(it) => way.push(it),
+                None => break,
+            }
+        }
+        Ok(way)
+    }
+
     /// Ensure every folder along a `/`-separated path exists, creating missing
     /// ones; returns the id of the deepest folder (`None` for the root).
     pub fn ensure_folders(&self, drive_id: i64, path: &str, by: i64) -> Result<Option<i64>> {
         let mut parent = None;
         for seg in path.split('/').filter(|s| !s.is_empty()) {
-            match self.child_by_name(drive_id, parent, seg)? {
-                Some(it) if it.kind == "folder" => parent = Some(it.id),
-                Some(_) => bail!("path component is not a folder"),
-                None => parent = Some(self.create_drive_folder(drive_id, parent, seg, by)?),
-            }
+            let there = match self.child_by_name(drive_id, parent, seg)? {
+                None => self.add_drive_folder(drive_id, parent, seg, by)?,
+                Some(it) => Err((it.id, it.kind)),
+            };
+            parent = match there {
+                Ok(new) => Some(new),
+                Err((id, kind)) if kind == "folder" => Some(id),
+                Err(_) => bail!(Refused("There is a file where a folder should be.")),
+            };
         }
         Ok(parent)
     }
 
-    /// Replace a file item's content metadata after its bytes were rewritten.
-    pub fn set_file_meta(&self, id: i64, size: i64, content_type: &str, by: i64) -> Result<()> {
-        self.db().execute(
-            "UPDATE drive_items SET size = ?1, content_type = ?2, updated = ?3, updated_by = ?4 WHERE id = ?5",
-            params![size, content_type, now(), by, id],
-        )?;
-        self.item_changed(id);
-        Ok(())
+    /// What in a folder has this name (its id and kind). Asked in the
+    /// transaction that then writes: of two uploads at the same moment, each
+    /// would otherwise make a file of its own.
+    fn taken(tx: &crate::db::Tx<'_>, drive_id: i64, parent: Option<i64>, name: &str) -> Result<Option<(i64, String)>> {
+        let sql = "SELECT id, kind FROM drive_items WHERE drive_id = ?1 AND trashed = 0 AND name = ?2 AND parent_id";
+        let row = |r: &crate::db::Row| Ok((r.get(0)?, r.get(1)?));
+        match parent {
+            None => tx.query_opt(&format!("{sql} IS NULL ORDER BY id LIMIT 1"), params![drive_id, name], row),
+            Some(p) => tx.query_opt(&format!("{sql} = ?3 ORDER BY id LIMIT 1"), params![drive_id, name, p], row),
+        }
     }
 
-    /// Set an item's modification time (WebDAV `X-OC-Mtime`), to preserve the
-    /// original timestamp of an uploaded photo.
+    /// What is kept about the contents of a file. `put` replaces them, before
+    /// anyone can see that they are other ones, and in a library that requires
+    /// approval they wait for it by then. Returns the file's new mark.
+    pub fn set_contents(&self, id: i64, c: &Contents, put: impl FnOnce() -> Result<()>) -> Result<i64> {
+        let drive_id = self.drive_of(id)?.ok_or(Refused("This isn't there any more."))?;
+        let status = self.status_of_new(drive_id, c.by)?;
+        let mark = stamp();
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let n = tx.execute(
+            "UPDATE drive_items SET size = ?1, content_type = ?2, updated = ?3, updated_by = ?4, stamp = ?5 WHERE id = ?6",
+            params![c.size, c.content_type, c.time.unwrap_or_else(now), c.by.account(), mark, id],
+        )?;
+        if n == 0 {
+            bail!(Refused("This isn't there any more."));
+        }
+        if let Some(status) = status {
+            Self::set_status(&tx, &[id], status, c.by)?;
+        }
+        put()?;
+        tx.commit()?;
+        drop(db);
+        self.item_changed(id);
+        Ok(mark)
+    }
+
+    /// Set an item's modification time (WebDAV `lastmodified`), to preserve
+    /// the original timestamp of an uploaded photo.
     pub fn set_item_mtime(&self, id: i64, mtime: i64) -> Result<()> {
-        self.db().execute("UPDATE drive_items SET updated = ?1 WHERE id = ?2", params![mtime, id])?;
+        self.db().execute("UPDATE drive_items SET updated = ?1, stamp = ?2 WHERE id = ?3", params![mtime, stamp(), id])?;
         self.item_changed(id);
         Ok(())
     }
@@ -605,7 +749,7 @@ impl Store {
         let mut own = 1;
         if let Some(item) = item {
             if way.contains(&item) {
-                bail!("a folder can't be moved into itself");
+                bail!(Refused("A folder can't be moved into itself."));
             }
             own = tx.query_row(
                 "WITH RECURSIVE sub(id, depth) AS (SELECT id, 1 FROM drive_items WHERE id = ?1 AND kind = 'folder' \
@@ -616,7 +760,25 @@ impl Store {
             )?;
         }
         if way.len() as i64 + own > MAX_DEPTH as i64 {
-            bail!("folders can be at most {MAX_DEPTH} levels deep");
+            bail!(Refused(TOO_DEEP));
+        }
+        Ok(())
+    }
+
+    /// Whether a drive has room for `new` bytes in place of `old`. A personal
+    /// drive holds as much as its owner may store (0: any amount); libraries
+    /// aren't metered.
+    pub fn fits(&self, drive_id: i64, old: i64, new: i64) -> Result<bool> {
+        Ok(match self.drive_quota(drive_id)? {
+            Some(quota) if quota > 0 => self.drive_total_size(drive_id)?.saturating_sub(old).saturating_add(new) <= quota,
+            _ => true,
+        })
+    }
+
+    /// Refuses a name for an item that something else in the folder has.
+    fn check_free(tx: &crate::db::Tx<'_>, id: i64, drive_id: i64, parent: Option<i64>, name: &str) -> Result<()> {
+        if Self::taken(tx, drive_id, parent, name)?.is_some_and(|(there, _)| there != id) {
+            bail!(Refused("There is something with this name already."));
         }
         Ok(())
     }
@@ -624,13 +786,15 @@ impl Store {
     /// Move an item to a new parent folder and name in one step (WebDAV MOVE).
     pub fn relocate_item(&self, id: i64, parent: Option<i64>, name: &str, by: i64) -> Result<()> {
         let name = sanitize_name(name)?;
+        let drive_id = self.drive_of(id)?.ok_or(Refused("This isn't there any more."))?;
         {
             let mut db = self.db();
             let tx = db.transaction()?;
             Self::check_drive_place(&tx, Some(id), parent)?;
+            Self::check_free(&tx, id, drive_id, parent, &name)?;
             tx.execute(
-                "UPDATE drive_items SET parent_id = ?1, name = ?2, updated = ?3, updated_by = ?4 WHERE id = ?5",
-                params![parent, name.as_str(), now(), by, id],
+                "UPDATE drive_items SET parent_id = ?1, name = ?2, updated = ?3, updated_by = ?4, stamp = ?5 WHERE id = ?6",
+                params![parent, name.as_str(), now(), by, stamp(), id],
             )?;
             tx.commit()?;
         }
@@ -643,28 +807,53 @@ impl Store {
         crate::drive_changes::bump(drive_id);
     }
 
-    /// Tells sync clients that the drive of `item` changed.
-    fn item_changed(&self, item: i64) {
-        if let Ok(Some(drive)) = self.db_read().query_row("SELECT drive_id FROM drive_items WHERE id = ?1", [item], |r| r.get::<_, i64>(0)).optional() {
+    /// Tells sync clients that the drive of `item` changed. Always after the
+    /// change: who looks before it is written would take what was there for
+    /// the new state, and not hear of it again.
+    pub(crate) fn item_changed(&self, item: i64) {
+        if let Ok(Some(drive)) = self.drive_of(item) {
             crate::drive_changes::bump(drive);
         }
     }
 
+    /// The drive an item is in.
+    fn drive_of(&self, item: i64) -> Result<Option<i64>> {
+        self.db_read().query_row("SELECT drive_id FROM drive_items WHERE id = ?1", [item], |r| r.get(0)).optional()
+    }
+
     pub fn create_drive_folder(&self, drive_id: i64, parent: Option<i64>, name: &str, by: i64) -> Result<i64> {
         let name = sanitize_name(name)?;
-        let ts = now();
         let mut db = self.db();
         let tx = db.transaction()?;
-        Self::check_drive_place(&tx, None, parent)?;
-        let id: i64 = tx.query_row(
-            "INSERT INTO drive_items (drive_id, parent_id, kind, name, created, created_by, updated, updated_by) \
-             VALUES (?1, ?2, 'folder', ?3, ?4, ?5, ?4, ?5) RETURNING id",
-            params![drive_id, parent, name, ts, by],
-            |r| r.get(0),
-        )?;
+        let id = Self::insert_folder(&tx, drive_id, parent, &name, by)?;
         tx.commit()?;
         Self::touch_drive(&db, drive_id);
         Ok(id)
+    }
+
+    /// A new folder, unless something there has that name: then its id and
+    /// kind (`Err`).
+    pub fn add_drive_folder(&self, drive_id: i64, parent: Option<i64>, name: &str, by: i64) -> Result<std::result::Result<i64, (i64, String)>> {
+        let name = sanitize_name(name)?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        if let Some(there) = Self::taken(&tx, drive_id, parent, &name)? {
+            return Ok(Err(there));
+        }
+        let id = Self::insert_folder(&tx, drive_id, parent, &name, by)?;
+        tx.commit()?;
+        Self::touch_drive(&db, drive_id);
+        Ok(Ok(id))
+    }
+
+    fn insert_folder(tx: &crate::db::Tx<'_>, drive_id: i64, parent: Option<i64>, name: &str, by: i64) -> Result<i64> {
+        Self::check_drive_place(tx, None, parent)?;
+        tx.query_row(
+            "INSERT INTO drive_items (drive_id, parent_id, kind, name, created, created_by, updated, updated_by, stamp) \
+             VALUES (?1, ?2, 'folder', ?3, ?4, ?5, ?4, ?5, ?6) RETURNING id",
+            params![drive_id, parent, name, now(), by, stamp()],
+            |r| r.get(0),
+        )
     }
 
     /// Create a collaborative document as an item in a drive; returns the item
@@ -675,26 +864,56 @@ impl Store {
         let ts = now();
         let db = self.db();
         let id: i64 = db.query_row(
-            "INSERT INTO drive_items (drive_id, parent_id, kind, name, doc_id, created, created_by, updated, updated_by) \
-             VALUES (?1, ?2, 'doc', ?3, ?4, ?5, ?6, ?5, ?6) RETURNING id",
-            params![drive_id, parent, name, doc_id, ts, by],
+            "INSERT INTO drive_items (drive_id, parent_id, kind, name, doc_id, created, created_by, updated, updated_by, stamp) \
+             VALUES (?1, ?2, 'doc', ?3, ?4, ?5, ?6, ?5, ?6, ?7) RETURNING id",
+            params![drive_id, parent, name, doc_id, ts, by, stamp()],
             |r| r.get(0),
         )?;
         Self::touch_drive(&db, drive_id);
         Ok((id, doc_id))
     }
 
-    /// Record a newly uploaded file; the caller writes the bytes to disk.
-    pub fn create_drive_file(&self, drive_id: i64, parent: Option<i64>, name: &str, size: i64, content_type: &str, by: i64) -> Result<i64> {
+    /// Record a new file, unless something in the folder has that name
+    /// (`None`). `put` puts its contents where they are kept, before anyone
+    /// can see the file. In a library that requires approval it waits for it
+    /// from the start. Returns its id and mark.
+    pub fn add_drive_file(&self, drive_id: i64, parent: Option<i64>, name: &str, c: &Contents, put: impl FnOnce(i64) -> Result<()>) -> Result<Option<(i64, i64)>> {
         let name = sanitize_name(name)?;
-        let ts = now();
-        let db = self.db();
-        let id: i64 = db.query_row(
-            "INSERT INTO drive_items (drive_id, parent_id, kind, name, size, content_type, created, created_by, updated, updated_by) \
-             VALUES (?1, ?2, 'file', ?3, ?4, ?5, ?6, ?7, ?6, ?7) RETURNING id",
-            params![drive_id, parent, name, size, content_type, ts, by],
+        let status = self.status_of_new(drive_id, c.by)?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        if Self::taken(&tx, drive_id, parent, &name)?.is_some() {
+            return Ok(None);
+        }
+        let (id, mark) = Self::insert_file(&tx, drive_id, parent, &name, c)?;
+        if let Some(status) = status {
+            Self::set_status(&tx, &[id], status, c.by)?;
+        }
+        put(id)?;
+        tx.commit()?;
+        Self::touch_drive(&db, drive_id);
+        Ok(Some((id, mark)))
+    }
+
+    fn insert_file(tx: &crate::db::Tx<'_>, drive_id: i64, parent: Option<i64>, name: &str, c: &Contents) -> Result<(i64, i64)> {
+        let (ts, mark) = (now(), stamp());
+        let id = tx.query_row(
+            "INSERT INTO drive_items (drive_id, parent_id, kind, name, size, content_type, created, created_by, updated, updated_by, stamp) \
+             VALUES (?1, ?2, 'file', ?3, ?4, ?5, ?6, ?7, ?8, ?7, ?9) RETURNING id",
+            params![drive_id, parent, name, c.size, c.content_type, ts, c.by.account(), c.time.unwrap_or(ts), mark],
             |r| r.get(0),
         )?;
+        Ok((id, mark))
+    }
+
+    /// A file without contents on the disk.
+    #[cfg(test)]
+    pub fn create_drive_file(&self, drive_id: i64, parent: Option<i64>, name: &str, size: i64, content_type: &str, by: i64) -> Result<i64> {
+        let name = sanitize_name(name)?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let (id, _) = Self::insert_file(&tx, drive_id, parent, &name, &Contents { size, content_type, by: by.into(), time: None })?;
+        tx.commit()?;
         Self::touch_drive(&db, drive_id);
         Ok(id)
     }
@@ -702,7 +921,7 @@ impl Store {
     pub fn rename_drive_item(&self, id: i64, name: &str, by: i64) -> Result<()> {
         let name = sanitize_name(name)?;
         let db = self.db();
-        db.execute("UPDATE drive_items SET name = ?1, updated = ?2, updated_by = ?3 WHERE id = ?4", params![name.as_str(), now(), by, id])?;
+        db.execute("UPDATE drive_items SET name = ?1, updated = ?2, updated_by = ?3, stamp = ?4 WHERE id = ?5", params![name.as_str(), now(), by, stamp(), id])?;
         // Keep a wrapped collab document's title in step with the item name.
         db.execute(
             "UPDATE collab_docs SET name = ?1 WHERE id = (SELECT doc_id FROM drive_items WHERE id = ?2)",
@@ -720,7 +939,7 @@ impl Store {
             let mut db = self.db();
             let tx = db.transaction()?;
             Self::check_drive_place(&tx, Some(id), parent)?;
-            tx.execute("UPDATE drive_items SET parent_id = ?1, updated = ?2, updated_by = ?3 WHERE id = ?4", params![parent, now(), by, id])?;
+            tx.execute("UPDATE drive_items SET parent_id = ?1, updated = ?2, updated_by = ?3, stamp = ?4 WHERE id = ?5", params![parent, now(), by, stamp(), id])?;
             tx.commit()?;
         }
         self.item_changed(id);
@@ -734,25 +953,34 @@ impl Store {
 
     /// Move an item (with its subtree) into another drive, under `parent` there
     /// and with a new name. Returns the ids of the files in the subtree, whose
-    /// contents the caller moves to the new drive's directory.
+    /// contents the caller moves to the new drive's directory. In a library
+    /// that requires approval they wait for it like new ones.
     pub fn move_to_drive(&self, id: i64, drive_id: i64, parent: Option<i64>, name: &str, by: i64) -> Result<Vec<i64>> {
         let name = sanitize_name(name)?;
-        self.item_changed(id);
+        let from = self.drive_of(id)?;
+        let status = self.status_of_new(drive_id, by.into())?;
         let mut db = self.db();
         let tx = db.transaction()?;
         Self::check_drive_place(&tx, Some(id), parent)?;
+        Self::check_free(&tx, id, drive_id, parent, &name)?;
         let files = Self::subtree_files(&tx, id)?;
+        if let Some(status) = status {
+            Self::set_status(&tx, &files, status, by.into())?;
+        }
         tx.execute(&format!("{SUBTREE} UPDATE drive_items SET drive_id = ?2 WHERE id IN (SELECT id FROM sub)"), params![id, drive_id])?;
         // Own permissions and metadata values belong to the old library.
         for table in ["drive_item_acl", "drive_restricted", "drive_item_fields"] {
             tx.execute(&format!("{SUBTREE} DELETE FROM {table} WHERE item_id IN (SELECT id FROM sub)"), [id])?;
         }
         tx.execute(
-            "UPDATE drive_items SET parent_id = ?1, name = ?2, updated = ?3, updated_by = ?4 WHERE id = ?5",
-            params![parent, name.as_str(), now(), by, id],
+            "UPDATE drive_items SET parent_id = ?1, name = ?2, updated = ?3, updated_by = ?4, stamp = ?5 WHERE id = ?6",
+            params![parent, name.as_str(), now(), by, stamp(), id],
         )?;
         tx.commit()?;
         Self::touch_drive(&db, drive_id);
+        if let Some(from) = from {
+            crate::drive_changes::bump(from);
+        }
         Ok(files)
     }
 
@@ -761,86 +989,64 @@ impl Store {
         tx.query_all(&format!("{SUBTREE} SELECT i.id FROM drive_items i JOIN sub ON sub.id = i.id WHERE i.kind = 'file'"), [id], |r| r.get(0))
     }
 
-    /// A fingerprint of everything below a folder (or the drive root when
-    /// `folder` is `None`): the newest change time and the number of live items.
-    /// Sync clients compare folder ETags to decide where to look for changes, so
-    /// a folder's ETag must change whenever anything inside it does.
-    pub fn subtree_state(&self, drive_id: i64, folder: Option<i64>) -> Result<(i64, i64)> {
-        let db = self.db_read();
-        let tail = "SELECT COALESCE(MAX(i.updated), 0), COUNT(CASE WHEN i.trashed = 0 THEN 1 END) FROM drive_items i JOIN sub ON i.id = sub.id";
-        match folder {
-            Some(f) => db.query_row(
-                &format!("WITH RECURSIVE sub(id) AS (SELECT id FROM drive_items WHERE parent_id = ?1 UNION SELECT d.id FROM drive_items d JOIN sub ON d.parent_id = sub.id) {tail}"),
-                [f],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            ),
-            None => db.query_row(
-                &format!("WITH RECURSIVE sub(id) AS (SELECT id FROM drive_items WHERE drive_id = ?1 AND parent_id IS NULL UNION SELECT d.id FROM drive_items d JOIN sub ON d.parent_id = sub.id) {tail}"),
-                [drive_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            ),
-        }
-    }
-
     /// Delete an item (recursively for folders). Returns the ids of the file
     /// items whose on-disk contents the caller must remove.
     pub fn delete_drive_item(&self, id: i64) -> Result<Vec<i64>> {
-        self.item_changed(id);
+        let from = self.drive_of(id)?;
         let mut db = self.db();
         let tx = db.transaction()?;
         let files = Self::subtree_files(&tx, id)?;
         tx.execute(&format!("{SUBTREE} DELETE FROM collab_docs WHERE id IN (SELECT i.doc_id FROM drive_items i JOIN sub ON sub.id = i.id WHERE i.kind = 'doc')"), [id])?;
         tx.execute(&format!("{SUBTREE} DELETE FROM drive_items WHERE id IN (SELECT id FROM sub)"), [id])?;
         tx.commit()?;
+        drop(db);
+        if let Some(from) = from {
+            crate::drive_changes::bump(from);
+        }
         Ok(files)
     }
 
     /// Move an item (and, implicitly, its subtree) to the recycle bin.
     pub fn trash_item(&self, id: i64, by: i64) -> Result<()> {
-        self.db().execute("UPDATE drive_items SET trashed = 1, trashed_at = ?1, updated_by = ?2 WHERE id = ?3", params![now(), by, id])?;
+        self.db().execute("UPDATE drive_items SET trashed = 1, trashed_at = ?1, updated_by = ?2, stamp = ?3 WHERE id = ?4", params![now(), by, stamp(), id])?;
         self.item_changed(id);
         Ok(())
     }
 
-    /// Restore a trashed item. If its parent is gone or still trashed, it is
-    /// restored to the drive root.
+    /// Restore a trashed item. If the folder it was in is gone or in the
+    /// recycle bin too, it comes back at the top of the drive. When something
+    /// else has its name by now it gets a number: of two with one name, sync
+    /// clients would only see one.
     pub fn restore_item(&self, id: i64) -> Result<()> {
-        let db = self.db();
-        let parent: Option<i64> = db.query_row("SELECT parent_id FROM drive_items WHERE id = ?1", [id], |r| r.get(0)).optional()?.flatten();
-        let parent_ok = match parent {
-            None => true,
-            Some(p) => db.query_row("SELECT 1 FROM drive_items WHERE id = ?1 AND trashed = 0", [p], |r| r.get::<_, i64>(0)).optional()?.is_some(),
-        };
-        if parent_ok {
-            db.execute("UPDATE drive_items SET trashed = 0, trashed_at = NULL WHERE id = ?1", [id])?;
-        } else {
-            db.execute("UPDATE drive_items SET trashed = 0, trashed_at = NULL, parent_id = NULL WHERE id = ?1", [id])?;
+        let Some(it) = self.drive_item(id)? else { bail!(Refused("This isn't there any more.")) };
+        if self.trashed_at(id)?.is_none() {
+            return Ok(());
         }
-        drop(db);
+        let parent = match it.parent_id {
+            Some(p) if !self.is_trashed(p)? => Some(p),
+            _ => None,
+        };
+        let name = self.free_name(it.drive_id, parent, &it.name)?;
+        self.db().execute(
+            "UPDATE drive_items SET trashed = 0, trashed_at = NULL, parent_id = ?1, name = ?2, stamp = ?3 WHERE id = ?4",
+            params![parent, name, stamp(), id],
+        )?;
         self.item_changed(id);
         Ok(())
+    }
+
+    /// When an item was moved to the recycle bin; `None` when it isn't in there
+    /// (or only with a folder it is in).
+    pub fn trashed_at(&self, id: i64) -> Result<Option<i64>> {
+        self.db_read().query_opt("SELECT COALESCE(trashed_at, updated) FROM drive_items WHERE id = ?1 AND trashed = 1", [id], |r| r.get(0))
     }
 
     /// The items currently in a drive's recycle bin, most recent first.
+    #[cfg(test)]
     pub fn trashed_items(&self, drive_id: i64) -> Result<Vec<Item>> {
         let db = self.db_read();
         let st = db.prepare(&format!("SELECT {ITEM_COLUMNS} FROM drive_items WHERE drive_id = ?1 AND trashed = 1 ORDER BY trashed_at DESC, id DESC"))?;
         st.query_map([drive_id], item_from_row)
-    }
-
-    /// Permanently delete every trashed item in a drive (and their subtrees).
-    /// Returns the file ids whose on-disk contents the caller must remove.
-    pub fn empty_trash(&self, drive_id: i64) -> Result<Vec<i64>> {
-        let roots: Vec<i64> = {
-            let db = self.db_read();
-            let st = db.prepare("SELECT id FROM drive_items WHERE drive_id = ?1 AND trashed = 1")?;
-            st.query_map([drive_id], |r| r.get::<_, i64>(0))?
-        };
-        let mut files = Vec::new();
-        for id in roots {
-            files.extend(self.delete_drive_item(id)?);
-        }
-        Ok(files)
     }
 
     /// Recently updated files and documents across every drive the user can see
@@ -861,9 +1067,9 @@ impl Store {
         st.query_map(params![user_id, limit], |r| {
             Ok(RecentItem {
                 item: item_from_row(r)?,
-                drive_id: r.get(9)?,
-                drive_name: r.get(10)?,
-                drive_kind: r.get(11)?,
+                drive_id: r.get(10)?,
+                drive_name: r.get(11)?,
+                drive_kind: r.get(12)?,
             })
         })
     }
@@ -891,9 +1097,9 @@ impl Store {
         st.query_map(params![user_id, needle, limit, lower], |r| {
             Ok(RecentItem {
                 item: item_from_row(r)?,
-                drive_id: r.get(9)?,
-                drive_name: r.get(10)?,
-                drive_kind: r.get(11)?,
+                drive_id: r.get(10)?,
+                drive_name: r.get(11)?,
+                drive_kind: r.get(12)?,
             })
         })
     }
@@ -956,6 +1162,28 @@ impl Store {
         let gone: Vec<i64> = all.into_iter().skip(usize::try_from(keep).unwrap_or(0)).collect();
         for id in &gone {
             db.execute("DELETE FROM drive_file_versions WHERE id = ?1", [*id])?;
+        }
+        Ok(gone)
+    }
+
+    /// Drops the oldest versions in a drive until all of them together take at
+    /// most `room` bytes. Returns the file and version ids of those dropped,
+    /// whose contents the caller removes.
+    pub fn trim_drive_versions(&self, drive_id: i64, room: i64) -> Result<Vec<(i64, i64)>> {
+        let from = "FROM drive_file_versions v JOIN drive_items i ON i.id = v.item_id WHERE i.drive_id = ?1";
+        let mut total: i64 = self.db_read().query_row(&format!("SELECT CAST(COALESCE(SUM(v.size), 0) AS BIGINT) {from}"), [drive_id], |r| r.get(0))?;
+        if total <= room {
+            return Ok(Vec::new());
+        }
+        let all = self.db_read().query_all(&format!("SELECT v.item_id, v.id, v.size {from} ORDER BY v.created, v.id"), [drive_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
+        let mut gone = Vec::new();
+        for (item, version, size) in all {
+            if total <= room {
+                break;
+            }
+            self.delete_file_version(version)?;
+            total -= size;
+            gone.push((item, version));
         }
         Ok(gone)
     }
@@ -1047,6 +1275,59 @@ impl Store {
         Ok(())
     }
 
+    /// These items, as far as they are there.
+    pub fn drive_items_with(&self, ids: &[i64]) -> Result<HashMap<i64, Item>> {
+        let mut items = HashMap::new();
+        for some in ids.chunks(500) {
+            let found = self.db_read().query_all(&format!("SELECT {ITEM_COLUMNS} FROM drive_items WHERE id IN ({})", sql_list(some)), params![], item_from_row)?;
+            items.extend(found.into_iter().map(|it| (it.id, it)));
+        }
+        Ok(items)
+    }
+
+    /// Where these items are in their drives.
+    pub fn ways(&self, items: &[i64]) -> Result<HashMap<i64, Way>> {
+        let mut ways: HashMap<i64, Way> = HashMap::new();
+        for some in items.chunks(500) {
+            let rows: Vec<(i64, i64, String, i64)> = self.db_read().query_all(
+                &format!(
+                    "WITH RECURSIVE up(item, id, parent_id, name, trashed, depth) AS ( \
+                         SELECT id, id, parent_id, name, trashed, 0 FROM drive_items WHERE id IN ({}) \
+                         UNION ALL SELECT up.item, d.id, d.parent_id, d.name, d.trashed, up.depth + 1 FROM drive_items d JOIN up ON d.id = up.parent_id WHERE up.depth < 1000) \
+                     SELECT item, id, name, trashed FROM up ORDER BY item, depth DESC",
+                    sql_list(some)
+                ),
+                params![],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            )?;
+            for (item, id, name, trashed) in rows {
+                let way = ways.entry(item).or_default();
+                way.ids.push(id);
+                way.names.push(name);
+                way.trashed |= trashed != 0;
+            }
+        }
+        Ok(ways)
+    }
+
+    /// What the files in each of these items take together.
+    pub fn sizes_below(&self, items: &[i64]) -> Result<HashMap<i64, i64>> {
+        let mut sizes = HashMap::new();
+        for some in items.chunks(500) {
+            sizes.extend(self.db_read().query_all(
+                &format!(
+                    "WITH RECURSIVE sub(item, id) AS (SELECT id, id FROM drive_items WHERE id IN ({}) \
+                         UNION SELECT sub.item, d.id FROM drive_items d JOIN sub ON d.parent_id = sub.id) \
+                     SELECT sub.item, CAST(SUM(i.size) AS BIGINT) FROM drive_items i JOIN sub ON sub.id = i.id WHERE i.kind = 'file' GROUP BY sub.item",
+                    sql_list(some)
+                ),
+                params![],
+                |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)),
+            )?);
+        }
+        Ok(sizes)
+    }
+
     /// Breadcrumb trail from the drive root down to `id` (inclusive), each a
     /// `(id, name)` pair.
     pub fn drive_item_path(&self, id: i64) -> Result<Vec<(i64, String)>> {
@@ -1081,13 +1362,13 @@ fn odd(c: char) -> bool {
     c.is_control() || matches!(c, '\u{202D}' | '\u{202E}')
 }
 
-fn sanitize_name(name: &str) -> Result<String> {
+pub(crate) fn sanitize_name(name: &str) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
-        bail!("name is empty");
+        bail!(Refused("The name is empty."));
     }
     if name.len() > 255 || name.contains(['/', '\\']) || name.contains(odd) || name == "." || name == ".." {
-        bail!("invalid name");
+        bail!(Refused("This name can't be used."));
     }
     Ok(name.to_string())
 }
@@ -1283,10 +1564,26 @@ mod tests {
         assert_eq!(s.drive_items(d, Some(folder)).unwrap().len(), 1);
         assert!(s.trashed_items(d).unwrap().is_empty());
 
-        // Emptying the bin hard-deletes trashed subtrees and returns file ids.
+        // It came back beside the new one, under another name: of two with one
+        // name, sync clients would only see one.
+        assert_eq!(s.drive_item(folder).unwrap().unwrap().name, "Docs (2)");
+        assert_eq!(s.child_by_name(d, None, "Docs").unwrap().unwrap().id, fresh);
+        // What isn't in the bin stays what it is.
+        s.restore_item(folder).unwrap();
+        assert_eq!(s.drive_item(folder).unwrap().unwrap().name, "Docs (2)");
+
+        // A file from a folder that is in the bin as well, somewhere above,
+        // comes back where it can be found.
+        let deep = s.create_drive_folder(d, Some(folder), "Deep", user.id).unwrap();
+        let note = s.create_drive_file(d, Some(deep), "note.txt", 1, "text/plain", user.id).unwrap();
+        s.trash_item(note, user.id).unwrap();
         s.trash_item(folder, user.id).unwrap();
-        let files = s.empty_trash(d).unwrap();
-        assert_eq!(files, vec![file]);
+        s.restore_item(note).unwrap();
+        assert_eq!(s.drive_item(note).unwrap().unwrap().parent_id, None);
+        assert!(!s.is_trashed(note).unwrap());
+
+        // Deleting it for good takes the subtree along and tells the files.
+        assert_eq!(s.delete_drive_item(folder).unwrap(), vec![file]);
         assert!(s.drive_item(folder).unwrap().is_none());
         assert!(s.trashed_items(d).unwrap().is_empty());
     }

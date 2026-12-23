@@ -8,6 +8,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use super::drive_api::not_stored;
 use super::mail_api::query_param;
 use super::{bad, internal, not_found, parse, ApiResult};
 use crate::app::Shared;
@@ -389,12 +390,14 @@ pub fn upload_file(app: &Shared, user: &User, query: &str, headers: &axum::http:
         return Err(forbidden("You can only view this list."));
     }
     let ct = headers.get(axum::http::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty()).unwrap_or("application/octet-stream");
+    crate::antivirus::check_file(app, &user.email, &name, body).map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, m))?;
     let by = if user.name.is_empty() { user.email.clone() } else { user.name.clone() };
-    let id = app.store.add_item_file(it.id, list.site_id, &name, ct, body.len() as i64, &by).map_err(|e| bad(e.to_string()))?;
     let dir = files_dir(app, list.site_id);
-    if std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(dir.join(id.to_string()), body)).is_err() {
+    let mut new = crate::filestore::New::of(&dir, body).map_err(|e| not_stored(e.into()))?;
+    let id = app.store.add_item_file(it.id, list.site_id, &name, ct, body.len() as i64, &by).map_err(|e| bad(e.to_string()))?;
+    if let Err(e) = new.put(&dir.join(id.to_string())) {
         let _ = app.store.delete_item_file(id, &by);
-        return Err(internal(anyhow::anyhow!("could not store file")));
+        return Err(not_stored(e.into()));
     }
     Ok(json!({ "files": app.store.item_files(it.id).map_err(internal)? }))
 }

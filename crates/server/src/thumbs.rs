@@ -10,7 +10,7 @@
 //! OpenDocument files need nothing outside the server: a drawing of the first
 //! page from their text, or the picture the file carries (`officeprev`).
 //!
-//! Results are cached under `<data_dir>/thumbs/<item>-<updated>.<png|jpg|svg>`;
+//! Results are cached under `<data_dir>/thumbs/<item>-<mark>.<png|jpg|svg>`;
 //! a failed attempt leaves a `.fail` marker so it isn't retried until the
 //! file changes.
 
@@ -85,8 +85,8 @@ pub async fn thumbnail(app: &Shared, it: &Item, source_file: &Path) -> Option<(P
         return None;
     }
     let dir = cache_dir(app);
-    let cached = || CACHE_EXT.iter().map(|(ext, ct)| (dir.join(format!("{}-{}.{ext}", it.id, it.updated)), *ct)).find(|(p, _)| p.exists());
-    let fail = dir.join(format!("{}-{}.fail", it.id, it.updated));
+    let cached = || CACHE_EXT.iter().map(|(ext, ct)| (dir.join(format!("{}-{}.{ext}", it.id, it.mark)), *ct)).find(|(p, _)| p.exists());
+    let fail = dir.join(format!("{}-{}.fail", it.id, it.mark));
     if let Some(hit) = cached() {
         return Some(hit);
     }
@@ -98,11 +98,11 @@ pub async fn thumbnail(app: &Shared, it: &Item, source_file: &Path) -> Option<(P
         return Some(hit);
     }
     std::fs::create_dir_all(&dir).ok()?;
-    let Some(_tries) = Tries::start(&app.cfg.data_dir, &format!("preview-{}-{}", it.id, it.updated)) else {
+    let Some(_tries) = Tries::start(&app.cfg.data_dir, &format!("preview-{}-{}", it.id, it.mark)) else {
         let _ = std::fs::write(&fail, b"");
         return None;
     };
-    let png = dir.join(format!("{}-{}.png", it.id, it.updated));
+    let png = dir.join(format!("{}-{}.png", it.id, it.mark));
     let mut ok = false;
     if kind == Source::Pdf {
         ok = render_pdf(it, source_file, &png).await;
@@ -112,7 +112,7 @@ pub async fn thumbnail(app: &Shared, it: &Item, source_file: &Path) -> Option<(P
         let pic = tokio::task::spawn_blocking(move || crate::officejob::preview(&ext, &data)).await.ok().flatten();
         if let Some((content_type, pic)) = pic {
             let ext = CACHE_EXT.iter().find(|(_, ct)| *ct == content_type).map(|(e, _)| *e).unwrap_or("png");
-            ok = std::fs::write(dir.join(format!("{}-{}.{ext}", it.id, it.updated)), &pic).is_ok();
+            ok = std::fs::write(dir.join(format!("{}-{}.{ext}", it.id, it.mark)), &pic).is_ok();
         }
     }
     let made = cached();
@@ -209,7 +209,7 @@ pub fn has_preview(app: &Shared, it: &Item) -> bool {
 
 /// A scaled-down picture of a picture or video whose longer side is at most
 /// `want` pixels (rounded up to one of the fixed sizes), turned upright by
-/// its orientation. Cached as `<item>-<updated>-<size>.<jpg|png>` next to
+/// its orientation. Cached as `<item>-<mark>-<size>.<jpg|png>` next to
 /// the other previews.
 pub async fn image_preview(app: &Shared, it: &Item, source_file: &Path, want: u32) -> Option<(PathBuf, &'static str)> {
     let kind = picture_kind(&it.content_type, &it.name)?;
@@ -218,7 +218,7 @@ pub async fn image_preview(app: &Shared, it: &Item, source_file: &Path, want: u3
     }
     let size = IMAGE_SIZES.iter().copied().find(|s| *s >= want).unwrap_or(IMAGE_SIZES[IMAGE_SIZES.len() - 1]);
     let dir = cache_dir(app);
-    let base = format!("{}-{}-{size}", it.id, it.updated);
+    let base = format!("{}-{}-{size}", it.id, it.mark);
     let cached = || [("jpg", "image/jpeg"), ("png", "image/png")].into_iter().map(|(ext, ct)| (dir.join(format!("{base}.{ext}")), ct)).find(|(p, _)| p.exists());
     let fail = dir.join(format!("{base}.fail"));
     if let Some(hit) = cached() {
@@ -260,7 +260,7 @@ pub async fn image_preview(app: &Shared, it: &Item, source_file: &Path, want: u3
     // Previews of earlier contents of this file are no longer needed.
     if let Ok(entries) = std::fs::read_dir(&dir) {
         let prefix = format!("{}-", it.id);
-        let current = format!("{}-{}-", it.id, it.updated);
+        let current = format!("{}-{}-", it.id, it.mark);
         for e in entries.flatten() {
             let name = e.file_name().to_string_lossy().to_string();
             if name.starts_with(&prefix) && !name.starts_with(&current) {
@@ -555,7 +555,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let video = dir.join("clip.mp4");
         if have_ffmpeg() && make("ffmpeg", &["-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=10:duration=2", "-pix_fmt", "yuv420p", video.to_str().unwrap()]) {
-            let it = Item { id: 70, drive_id: 1, parent_id: None, kind: "file".into(), name: "clip.mp4".into(), size: 1, content_type: "video/mp4".into(), doc_id: None, updated: 5 };
+            let it = Item { id: 70, drive_id: 1, parent_id: None, kind: "file".into(), name: "clip.mp4".into(), size: 1, content_type: "video/mp4".into(), doc_id: None, updated: 5, mark: 5 };
             assert!(has_preview(&app, &it));
             let (jpg, ct) = image_preview(&app, &it, &video, 200).await.expect("video preview");
             assert_eq!(ct, "image/jpeg");
@@ -563,7 +563,7 @@ mod tests {
             assert_eq!((pic.width(), pic.height()), (256, 144));
             // Not a video after all: tried once.
             std::fs::write(&video, b"nope").unwrap();
-            let broken = Item { updated: 6, ..it };
+            let broken = Item { mark: 6, ..it };
             assert!(image_preview(&app, &broken, &video, 200).await.is_none());
             assert!(app.cfg.data_dir.join("thumbs/70-6-256.fail").exists());
         }
@@ -571,7 +571,7 @@ mod tests {
         let heic = dir.join("p.heic");
         image::RgbImage::from_pixel(400, 200, image::Rgb([200, 30, 30])).save(&png).unwrap();
         if heif_tool().is_some() && make("heif-enc", &["-o", heic.to_str().unwrap(), png.to_str().unwrap()]) {
-            let it = Item { id: 71, drive_id: 1, parent_id: None, kind: "file".into(), name: "p.heic".into(), size: 1, content_type: "application/octet-stream".into(), doc_id: None, updated: 5 };
+            let it = Item { id: 71, drive_id: 1, parent_id: None, kind: "file".into(), name: "p.heic".into(), size: 1, content_type: "application/octet-stream".into(), doc_id: None, updated: 5, mark: 5 };
             let (jpg, _) = image_preview(&app, &it, &heic, 1000).await.expect("heic preview");
             let pic = image::open(&jpg).unwrap();
             assert_eq!((pic.width(), pic.height()), (400, 200));
@@ -588,17 +588,17 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let src = dir.join("a.pdf");
         std::fs::write(&src, minimal_pdf()).unwrap();
-        let it = Item { id: 42, drive_id: 1, parent_id: None, kind: "file".into(), name: "a.pdf".into(), size: 1, content_type: "application/pdf".into(), doc_id: None, updated: 5 };
+        let it = Item { id: 42, drive_id: 1, parent_id: None, kind: "file".into(), name: "a.pdf".into(), size: 1, content_type: "application/pdf".into(), doc_id: None, updated: 5, mark: 5 };
         let (png, ct) = thumbnail(&app, &it, &src).await.expect("preview");
         assert_eq!(ct, "image/png");
         assert!(std::fs::read(&png).unwrap().starts_with(b"\x89PNG"));
         // A changed file gets a new preview; the old one goes.
-        let newer = Item { updated: 6, ..it.clone() };
+        let newer = Item { mark: 6, ..it.clone() };
         let (png2, _) = thumbnail(&app, &newer, &src).await.unwrap();
         assert!(png2.exists() && !png.exists());
         // Broken files are tried once.
         std::fs::write(&src, b"not a pdf").unwrap();
-        let broken = Item { updated: 7, ..it };
+        let broken = Item { mark: 7, ..it };
         assert!(thumbnail(&app, &broken, &src).await.is_none());
         assert!(app.cfg.data_dir.join("thumbs/42-7.fail").exists());
         forget(&app, 42);
@@ -613,7 +613,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let src = dir.join("a.rtf");
         std::fs::write(&src, br"{\rtf1\ansi Angebot\par Zeile}").unwrap();
-        let it = Item { id: 43, drive_id: 1, parent_id: None, kind: "file".into(), name: "Angebot.rtf".into(), size: 1, content_type: "application/rtf".into(), doc_id: None, updated: 1 };
+        let it = Item { id: 43, drive_id: 1, parent_id: None, kind: "file".into(), name: "Angebot.rtf".into(), size: 1, content_type: "application/rtf".into(), doc_id: None, updated: 1, mark: 1 };
         let (path, ct) = thumbnail(&app, &it, &src).await.expect("preview");
         assert_eq!(ct, "image/svg+xml");
         assert!(std::fs::read_to_string(path).unwrap().contains(">Angebot</text>"));

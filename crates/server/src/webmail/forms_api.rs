@@ -15,6 +15,7 @@ use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
+use super::drive_api::not_stored;
 use super::{ApiResult, bad, internal, not_found, parse};
 use crate::app::Shared;
 use crate::forms::{Form, clean_answers, is_open, responses_csv};
@@ -124,10 +125,11 @@ pub fn upload(app: &Shared, user: Option<User>, method: &Method, token: &str, qu
     crate::antivirus::check_file(app, &who, &name, body).map_err(|m| (StatusCode::UNPROCESSABLE_ENTITY, m))?;
     let ft = crate::forms::token();
     let dir = files_dir(app, f.id);
-    std::fs::create_dir_all(&dir).map_err(|e| internal(e.into()))?;
+    let mut new = crate::filestore::New::of(&dir, body).map_err(|e| not_stored(e.into()))?;
     let ctype = super::mail_api::query_param(query, "type").map(super::mail_api::decode).unwrap_or_default();
     app.store.add_form_file(f.id, q, &ft, &name, body.len() as i64, &ctype).map_err(|e| bad(e.to_string()))?;
-    std::fs::write(dir.join(&ft), body).map_err(|e| internal(e.into()))?;
+    // Not there after all: the clean-up takes a file nobody sent with it.
+    new.put(&dir.join(&ft)).map_err(|e| not_stored(e.into()))?;
     Ok(json!({ "f": ft, "name": crate::forms::file_name(&name), "size": body.len() }))
 }
 

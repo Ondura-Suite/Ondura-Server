@@ -77,8 +77,13 @@ upload reliably.
 - **WebDAV** at `/remote.php/dav/files/<user>/…` and `/remote.php/webdav/…`:
   `OPTIONS`, `PROPFIND` (Depth 0/1), `GET`, `HEAD`, `PUT`, `MKCOL`, `DELETE`,
   `MOVE`, `COPY`, `PROPPATCH`, `LOCK`/`UNLOCK`, `REPORT` and `SEARCH`.
-  `X-OC-Mtime` is honoured so an uploaded photo keeps its original timestamp;
-  uploads answer with `ETag`, `OC-ETag` and `OC-FileId`.
+  `X-OC-Mtime` is honoured so an uploaded photo keeps its original timestamp
+  (from 1970 to 9999; others are ignored); uploads answer with `ETag`,
+  `OC-ETag` and `OC-FileId`.
+  - `PUT` heeds `If-Match` and `If-None-Match`, and the `MOVE` that ends a
+    chunked upload the `If` header the desktop client sends: a file someone
+    else changed meanwhile isn't replaced (`412`), the client then asks which
+    of the two to keep.
   - `PROPFIND` answers carry, besides the WebDAV properties, the Nextcloud
     ones the apps read: `oc:id` and `oc:fileid`, `oc:permissions`, `oc:size`
     (for folders the size of everything in them), `oc:favorite`,
@@ -93,9 +98,11 @@ upload reliably.
     accepted and not kept.
   - `GET` takes a `Range` header (one range), so videos play and seek in the
     apps and interrupted downloads resume.
-  - `COPY` copies a file, or a folder with everything in it, within a drive
-    or to another one (`Overwrite: F` is respected; a replaced item goes to
-    the recycle bin). Online documents aren't copied.
+  - `COPY` copies a file, or a folder with everything in it (up to 10,000
+    items), within a drive or to another one (`Overwrite: F` is respected; a
+    replaced item goes to the recycle bin). Online documents aren't copied.
+    When something of it doesn't work out, nothing is copied and what would
+    have been replaced comes back.
   - `LOCK` is pretended, as Nextcloud does: the answer has a lock token, but
     nothing is held. It is there for clients that only write with a lock,
     such as Finder. Ondura's own lock is the check-out in the web app.
@@ -110,7 +117,8 @@ upload reliably.
   (`d:displayname`), type (`d:getcontenttype`), size, modification time
   (`d:getlastmodified`), `oc:favorite` and `oc:fileid`; `orderby` and
   `limit` (`nresults`, `firstresult`) are honoured. Conditions on other
-  properties don't narrow the result.
+  properties don't narrow the result. A search takes at most 250 conditions
+  (`400`), ten seconds and 200,000 items (`507`).
 - **Previews** — `GET /index.php/core/preview?fileId=<id>&x=<w>&y=<h>`,
   `/index.php/core/preview.png?file=<path>&x=…&y=…` and the older
   `/index.php/apps/files/api/v1/thumbnail/<w>/<h>/<path>`. Pictures (JPEG,
@@ -131,9 +139,11 @@ upload reliably.
   `nc:trashbin-deletion-time`); entries are named `<name>.d<id>`. `MOVE` of
   an entry to `/remote.php/dav/trashbin/<user>/restore/<name>` restores it,
   `DELETE` of an entry deletes it for good, `DELETE` of `trash` empties
-  everything listed. The contents of a deleted folder aren't listed. It is
-  the same recycle bin as in the web app (see `cloud.md`), with the same
-  retention.
+  everything listed. The contents of a deleted folder aren't listed, and of
+  very many items only the newest 10,000. It is the same recycle bin as in the
+  web app (see `cloud.md`), with the same retention and the same rules: what
+  someone else has checked out stays, and a restored item whose name is taken
+  gets a number.
 - **Versions** — `/remote.php/dav/versions/<user>/versions/<fileid>` lists a
   file's earlier versions (newest first, with `nc:version-author`), `GET` of
   one downloads it, and `MOVE` of one to
@@ -144,15 +154,21 @@ upload reliably.
   account's picture from the web app (`404` when there is none; the apps
   then draw initials).
 - **Chunked uploads (v2)** at `/remote.php/dav/uploads/<user>/<transfer>/…`:
-  `MKCOL` opens a transfer, `PUT` stores numbered chunks, and `MOVE …/.file`
-  to a destination assembles them into the final file (its type taken from
-  the name).
+  `MKCOL` opens a transfer, `PUT` stores numbered chunks (`DELETE` takes one
+  back, `PROPFIND` lists them, for clients that go on after a break), and
+  `MOVE …/.file` to a destination assembles them, in the order of their
+  numbers, into the final file (its type taken from the name). With
+  `OC-Total-Length`, which the apps send, chunks that don't add up to that are
+  refused (`400`) instead of becoming a damaged file. Unfinished uploads count
+  toward the quota and are removed after two days without a new chunk; an
+  account can have 200 of them with 20,000 chunks in all, 10,000 in one.
 
 ## Folder layout
 
 - The WebDAV home is the personal drive.
 - `Ondura Sites/` is a virtual folder with one folder per library the user is a
-  member of (two libraries with the same name get the library id appended). A
+  member of (libraries with the same name get their number appended, `Team (12)`;
+  one that is itself called that gets its own behind it). A
   personal item named `Ondura Sites` (or `SharePoint`, the folder's name before
   1.0.112, which requests may still use) at the root of the personal drive is not
   reachable over WebDAV.
@@ -178,10 +194,35 @@ upload reliably.
 - `DELETE` moves the item to that drive's recycle bin, and an item replaced by a
   `MOVE` goes there too, so nothing removed from a synced device is lost.
 - Overwriting a file keeps the previous contents as a version (see `cloud.md`).
-- Folder ETags change whenever anything inside the folder changes, so the
-  desktop client finds changes in subfolders.
+- Folder ETags change whenever anything inside the folder changes that the
+  account can see, so the desktop client finds changes in subfolders. That
+  includes a folder that is opened or closed to the account and a file that is
+  approved, and doesn't depend on the dates of the files.
+- Files that wait for approval (see `cloud.md`) aren't there for accounts that
+  may only read the library. What is moved or copied into such a library waits
+  like an upload.
+- Online documents have no contents a file could have and aren't listed. Of
+  several items with one name in a folder, which the web app allows, the oldest
+  is listed.
+- The backup of a computer's own folders (see `cloud.md`) can't be deleted or
+  moved: that would empty them on the computer.
 - Personal-drive uploads are checked against the account's quota; libraries are
   not metered.
+
+## When something doesn't work
+
+A sync client makes the device look like what the server tells it, so it is
+never told that something is gone when the server only couldn't find out:
+
+- When the database or the disk doesn't answer, every request gets `503` with
+  `Retry-After`, never `404` and never a list with something missing. The
+  client leaves its files alone and tries again. The same goes for a file
+  whose contents are missing on the server's disk; the log names it.
+- A list is complete or there is none: one that would be longer than 64 MB
+  (some 50,000 files right in one folder) is refused with `507`.
+- `507` is also the answer when the quota is used up or less than 5 % of the
+  disk (at most 1 GB) would stay free.
+- The log has the reason (`a request to the Nextcloud interface failed`).
 
 ## Nextcloud Notes
 
@@ -223,7 +264,9 @@ the server address (login flow or e-mail and app password). The account needs
   leaves fields out, `pruneBefore` sends notes not changed since then as bare
   `{"id"}`. The answer carries `ETag` (`If-None-Match` gives `304`) and
   `Last-Modified`. `chunkSize` is accepted, but everything comes in one
-  answer (no `X-Notes-Chunk-Cursor`).
+  answer (no `X-Notes-Chunk-Cursor`), however many there are. The apps delete
+  their copies of notes that aren't in it: when some can't be read, the answer
+  is an error.
 - `GET /notes/<id>` — one note, with `ETag` (`If-None-Match` gives `304`).
 - `POST /notes` — create from `title`, `content`, `category`, `favorite`,
   `modified` (JSON, form or query). Without a title the first line of the

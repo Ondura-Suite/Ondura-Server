@@ -10,7 +10,7 @@
 use anyhow::{bail, Result};
 use serde::Serialize;
 
-use crate::cloud::{ItemLink, Member, Role, SUBTREE};
+use crate::cloud::{Author, ItemLink, Member, Role, SUBTREE};
 use crate::db::{params, OptionalExtension};
 use crate::store::{now, Store};
 
@@ -100,6 +100,12 @@ impl Store {
         Ok(self.db_read().query_row("SELECT 1 FROM drive_restricted WHERE item_id = ?1", [item], |r| r.get::<_, i64>(0)).optional()?.is_some())
     }
 
+    /// The folders of a drive that have their own permissions.
+    pub fn restricted_folders(&self, drive_id: i64) -> Result<std::collections::HashSet<i64>> {
+        let all = self.db_read().query_all("SELECT r.item_id FROM drive_restricted r JOIN drive_items i ON i.id = r.item_id WHERE i.drive_id = ?1", [drive_id], |r| r.get(0))?;
+        Ok(all.into_iter().collect())
+    }
+
     /// The user's effective role on `item` (or the drive root when `None`):
     /// the drive role, unless a restricted folder above decides otherwise.
     pub fn item_role(&self, user_id: i64, drive_id: i64, item: Option<i64>) -> Result<Option<Role>> {
@@ -110,7 +116,7 @@ impl Store {
         let Some(item) = item else { return Ok(drive_role) };
         let Some(folder) = self.restriction_of(item)? else { return Ok(drive_role) };
         let role: Option<String> = self
-            .db()
+            .db_read()
             .query_row("SELECT role FROM drive_item_acl WHERE item_id = ?1 AND user_id = ?2", params![folder, user_id], |r| r.get(0))
             .optional()?;
         Ok(role.map(|r| Role::parse(&r)))
@@ -137,26 +143,29 @@ impl Store {
     /// Give a folder its own permissions (`on`), starting from a copy of the
     /// library's members, or make it inherit from the library again.
     pub fn set_restricted(&self, item: i64, on: bool) -> Result<()> {
-        let db = self.db();
-        if !on {
-            db.execute("DELETE FROM drive_item_acl WHERE item_id = ?1", [item])?;
-            db.execute("DELETE FROM drive_restricted WHERE item_id = ?1", [item])?;
-            return Ok(());
+        {
+            let mut db = self.db();
+            let tx = db.transaction()?;
+            let kind: Option<String> = tx.query_opt("SELECT kind FROM drive_items WHERE id = ?1", [item], |r| r.get(0))?;
+            if kind.as_deref() != Some("folder") {
+                bail!("only folders can have their own permissions");
+            }
+            let is_on = tx.query_opt("SELECT 1 FROM drive_restricted WHERE item_id = ?1", [item], |r| r.get::<_, i64>(0))?.is_some();
+            if on && !is_on {
+                tx.execute("INSERT INTO drive_restricted (item_id) VALUES (?1)", [item])?;
+                tx.execute(
+                    "INSERT INTO drive_item_acl (item_id, user_id, role) \
+                     SELECT ?1, m.user_id, m.role FROM drive_members m JOIN drive_items i ON i.drive_id = m.drive_id \
+                     WHERE i.id = ?1 AND m.role <> 'owner'",
+                    [item],
+                )?;
+            } else if !on {
+                tx.execute("DELETE FROM drive_item_acl WHERE item_id = ?1", [item])?;
+                tx.execute("DELETE FROM drive_restricted WHERE item_id = ?1", [item])?;
+            }
+            tx.commit()?;
         }
-        let kind: Option<String> = db.query_row("SELECT kind FROM drive_items WHERE id = ?1", [item], |r| r.get(0)).optional()?;
-        if kind.as_deref() != Some("folder") {
-            bail!("only folders can have their own permissions");
-        }
-        if db.query_row("SELECT 1 FROM drive_restricted WHERE item_id = ?1", [item], |r| r.get::<_, i64>(0)).optional()?.is_some() {
-            return Ok(());
-        }
-        db.execute("INSERT INTO drive_restricted (item_id) VALUES (?1)", [item])?;
-        db.execute(
-            "INSERT INTO drive_item_acl (item_id, user_id, role) \
-             SELECT ?1, m.user_id, m.role FROM drive_members m JOIN drive_items i ON i.drive_id = m.drive_id \
-             WHERE i.id = ?1 AND m.role <> 'owner'",
-            [item],
-        )?;
+        self.item_changed(item);
         Ok(())
     }
 
@@ -197,11 +206,13 @@ impl Store {
              ON CONFLICT (item_id, user_id) DO UPDATE SET role = excluded.role",
             params![item, user_id, role.as_str()],
         )?;
+        self.item_changed(item);
         Ok(())
     }
 
     pub fn remove_item_acl(&self, item: i64, user_id: i64) -> Result<()> {
         self.db().execute("DELETE FROM drive_item_acl WHERE item_id = ?1 AND user_id = ?2", params![item, user_id])?;
+        self.item_changed(item);
         Ok(())
     }
 
@@ -270,7 +281,7 @@ impl Store {
     /// `user_id` (`None`: by anyone at all, for guests).
     pub fn locked_for(&self, item: i64, user_id: Option<i64>) -> Result<bool> {
         let found: Option<i64> = self
-            .db()
+            .db_read()
             .query_row(
                 &format!("{SUBTREE} SELECT 1 FROM drive_checkouts c JOIN sub ON c.item_id = sub.id WHERE c.user_id <> ?2 LIMIT 1"),
                 params![item, user_id.unwrap_or(-1)],
@@ -377,6 +388,7 @@ impl Store {
              ON CONFLICT (drive_id) DO UPDATE SET require_approval = excluded.require_approval",
             params![drive_id, on as i64],
         )?;
+        crate::drive_changes::bump(drive_id);
         Ok(())
     }
 
@@ -404,26 +416,41 @@ impl Store {
         }
     }
 
-    /// Record that `by` changed a file. In a library that requires approval the
-    /// file waits for approval (`Some("pending")`), unless `by` owns the
-    /// library, whose changes count as approved (`Some("approved")`). `None`
-    /// when the library doesn't require approval.
-    pub fn file_changed_for_approval(&self, item: i64, by: i64) -> Result<Option<&'static str>> {
-        let Some(it) = self.drive_item(item)? else { return Ok(None) };
-        if it.kind != "file" || !self.requires_approval(it.drive_id)? {
+    /// The approval state of what `by` puts into the files of a drive: it
+    /// waits, except what comes from an owner. `None` where files need no
+    /// approval.
+    pub(crate) fn status_of_new(&self, drive_id: i64, by: Author) -> Result<Option<&'static str>> {
+        if !self.requires_approval(drive_id)? {
             return Ok(None);
         }
-        let owner = self.role_in_drive(by, it.drive_id)?.is_some_and(|r| r.can_admin());
-        let status = if owner { "approved" } else { "pending" };
+        let owner = match by {
+            Author::Account(id) => self.role_in_drive(id, drive_id)?.is_some_and(|r| r.can_admin()),
+            // The owner who made the link hasn't seen it.
+            Author::Guest(_) => false,
+        };
+        Ok(Some(if owner { "approved" } else { "pending" }))
+    }
+
+    pub(crate) fn set_status(tx: &crate::db::Tx<'_>, files: &[i64], status: &str, by: Author) -> Result<()> {
         let ts = now();
-        let (reviewed_by, reviewed_at) = if owner { (Some(by), Some(ts)) } else { (None, None) };
-        self.db().execute(
-            "INSERT INTO drive_approvals (item_id, status, submitted_by, submitted_at, reviewed_by, reviewed_at, note) VALUES (?1, ?2, ?3, ?4, ?5, ?6, '') \
-             ON CONFLICT (item_id) DO UPDATE SET status = excluded.status, submitted_by = excluded.submitted_by, submitted_at = excluded.submitted_at, \
-             reviewed_by = excluded.reviewed_by, reviewed_at = excluded.reviewed_at, note = ''",
-            params![item, status, by, ts, reviewed_by, reviewed_at],
-        )?;
-        Ok(Some(status))
+        let by = match by {
+            Author::Account(id) => id,
+            Author::Guest(_) => 0,
+        };
+        let (reviewed_by, reviewed_at) = if status == "approved" { (Some(by), Some(ts)) } else { (None, None) };
+        for some in files.chunks(500) {
+            let ids = crate::store::sql_list(some);
+            tx.execute(
+                &format!(
+                    "INSERT INTO drive_approvals (item_id, status, submitted_by, submitted_at, reviewed_by, reviewed_at, note) \
+                     SELECT id, ?1, ?2, ?3, ?4, ?5, '' FROM drive_items WHERE id IN ({ids}) \
+                     ON CONFLICT (item_id) DO UPDATE SET status = excluded.status, submitted_by = excluded.submitted_by, submitted_at = excluded.submitted_at, \
+                     reviewed_by = excluded.reviewed_by, reviewed_at = excluded.reviewed_at, note = ''"
+                ),
+                params![status, by, ts, reviewed_by, reviewed_at],
+            )?;
+        }
+        Ok(())
     }
 
     /// An owner's decision on a waiting file.
@@ -435,6 +462,7 @@ impl Store {
         if n == 0 {
             bail!("nothing to approve");
         }
+        self.item_changed(item);
         Ok(())
     }
 
@@ -530,12 +558,14 @@ impl Store {
 
     /// The user's favorite items (live ones), most recently added first.
     pub fn favorites(&self, user_id: i64) -> Result<Vec<crate::cloud::Item>> {
-        let ids: Vec<i64> = {
-            let db = self.db_read();
-            let st = db.prepare("SELECT f.item_id FROM drive_favorites f JOIN drive_items i ON i.id = f.item_id WHERE f.user_id = ?1 AND i.trashed = 0 ORDER BY f.created DESC")?;
-            st.query_map([user_id], |r| r.get(0))?
-        };
-        Ok(ids.into_iter().filter_map(|id| self.drive_item(id).ok().flatten()).collect())
+        self.db_read().query_all(
+            &format!(
+                "SELECT {} FROM drive_favorites f JOIN drive_items i ON i.id = f.item_id WHERE f.user_id = ?1 AND i.trashed = 0 ORDER BY f.created DESC, i.id DESC",
+                crate::cloud::ITEM_COLUMNS.split(", ").map(|c| format!("i.{c}")).collect::<Vec<_>>().join(", ")
+            ),
+            [user_id],
+            crate::cloud::item_from_row,
+        )
     }
 
     pub fn favorite_ids(&self, user_id: i64) -> Result<Vec<i64>> {

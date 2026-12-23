@@ -551,7 +551,7 @@ fn over_quota(app: &Shared, owner: i64, new: i64) -> bool {
 fn file_error(e: FileError) -> (StatusCode, String) {
     match e {
         FileError::TooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "The file is too large.".into()),
-        FileError::Other(e) => internal(e),
+        FileError::Other(e) => super::drive_api::not_stored(e),
     }
 }
 
@@ -626,7 +626,7 @@ pub fn from_drive(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
                 "folder" => {
                     let mut p = path.clone();
                     p.push(x.name.clone());
-                    for child in app.store.drive_items(x.drive_id, Some(x.id)).unwrap_or_default() {
+                    for child in app.store.drive_items(x.drive_id, Some(x.id)).map_err(internal)? {
                         if super::drive_api::visible(app, user, &child) {
                             stack.push((child, p.clone()));
                         } else {

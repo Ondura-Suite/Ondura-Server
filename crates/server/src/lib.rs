@@ -39,6 +39,7 @@ pub mod digest;
 pub mod dirsync;
 pub mod dlp;
 pub mod drive_changes;
+pub mod drive_view;
 pub mod dns;
 pub mod docxbib;
 pub mod docxfile;
@@ -55,6 +56,7 @@ pub mod eas;
 pub mod federation;
 pub mod fetch;
 pub mod filebody;
+pub mod filestore;
 pub mod filetext;
 pub mod focused;
 pub mod ews;
@@ -937,10 +939,15 @@ pub(crate) async fn jobs_loop(feeds: Arc<App>) -> Result<()> {
             let app = feeds.clone();
             let _ = tokio::task::spawn_blocking(move || webmail::forms_api::purge_pending(&app)).await;
         }
-        // Once a day: chunked uploads that were never finished.
+        // Once a day: chunked uploads that were never finished, and what is
+        // left of files that weren't stored when the server was stopped.
         if rounds % 288 == 2 {
             let app = feeds.clone();
-            let _ = tokio::task::spawn_blocking(move || nextcloud::purge_stale_uploads(&app)).await;
+            let _ = tokio::task::spawn_blocking(move || {
+                nextcloud::chunks::purge(&app);
+                filestore::tidy(&app);
+            })
+            .await;
         }
         // Once a day: old mail into the online archives.
         if rounds % 288 == 2 {

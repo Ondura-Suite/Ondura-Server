@@ -9,287 +9,393 @@
 //! - `REPORT` with `oc:filter-files` on a folder: the account's favorites
 //!   below it (`oc:favorite` rule). Tag rules find nothing (no tags here).
 
+use std::cell::OnceCell;
 use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
 
+use axum::body::Bytes;
 use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
 
-use super::{dav_dirs, dav_path_of, entry_state, item_type, join, locate, multistatus, pct_decode, response_xml, Loc, Props, Target, DAV_FILES, LIBRARIES_DIR, MULTISTATUS_OPEN};
-use crate::app::Shared;
+use super::webdav::{item_type, join, names, parse_time, Answer, Ctx, Halt, Listing, Place, What, LIBRARIES_DIR, OLD_LIBRARIES_DIR};
 use crate::cloud::Item;
-use crate::store::User;
+use crate::drive_view::View;
 use crate::xml::Node;
 
 /// Most items a search looks through.
-const MAX_SCAN: usize = 200_000;
+const MAX_SCAN: i64 = 200_000;
+/// How long it may take.
+const MAX_TIME: Duration = Duration::from_secs(10);
+/// Most items it finds.
+const MAX_FOUND: usize = 50_000;
+/// Most comparisons it consists of.
+const MAX_CONDITIONS: usize = 250;
+/// How many things the results are put in order by.
+const MAX_ORDERS: usize = 5;
 
-/// A found item with what its `<d:response>` needs.
-struct Hit {
-    item: Item,
-    rel: String,
-    drive: i64,
-    tag: String,
-    perms: &'static str,
+/// A folder that is searched.
+struct Part {
+    /// The path the account reaches it by.
+    path: String,
+    view: View,
+    /// Whether only what is right in it counts.
+    flat: bool,
 }
 
-/// Everything below `start` (or the drive root) in a drive, depth first,
-/// that the account can see. `deep` false: only the direct children.
-fn walk(app: &Shared, user: &User, t: &Target, start: Option<i64>, base_rel: &str, deep: bool, out: &mut Vec<Hit>) {
-    let mut stack: Vec<(Option<i64>, String, Target)> = vec![(start, base_rel.to_string(), Target { drive: t.drive, rel: t.rel.clone(), writable: t.writable, base: t.base.clone(), root: t.root.clone() })];
-    while let Some((parent, rel, tgt)) = stack.pop() {
-        let Ok(items) = app.store.drive_items(tgt.drive, parent) else { continue };
-        for it in items {
-            if out.len() >= MAX_SCAN {
-                return;
-            }
-            if tgt.is_home() && (it.name == LIBRARIES_DIR || it.name == super::OLD_LIBRARIES_DIR) {
-                continue;
-            }
-            let Some((tag, perms)) = entry_state(app, user, &tgt, &it) else { continue };
-            let child_rel = join(&rel, &it.name);
-            if it.kind == "folder" && deep {
-                let writable = perms.contains('C');
-                let sub = Target { drive: tgt.drive, rel: join(&tgt.rel, &it.name), writable, base: tgt.base.clone(), root: tgt.root.clone() };
-                stack.push((Some(it.id), child_rel.clone(), sub));
-            }
-            out.push(Hit { drive: tgt.drive, rel: child_rel, item: it, tag, perms });
-        }
-    }
-}
-
-/// The items in a scope (a DAV-relative folder): the folder's contents, and
-/// for the home also the libraries.
-fn scope_items(app: &Shared, user: &User, personal: i64, scope: &str, deep: bool) -> Vec<Hit> {
-    let mut out = Vec::new();
-    let Some(loc) = locate(app, user, personal, scope) else { return out };
-    let libs = match loc {
-        Loc::Libraries => true,
-        Loc::Drive(t) => {
-            let start = if t.rel.is_empty() {
-                None
-            } else {
-                // A folder shared on its own starts at that folder.
-                match app.store.resolve_path(t.drive, &t.rel).ok().flatten() {
-                    Some(it) if it.kind == "folder" => Some(it.id),
-                    _ => return out,
-                }
+/// What is in a scope (a path as the account sees it): the folder's contents,
+/// and for the home also the libraries.
+fn scope(c: &Ctx, path: &str, deep: bool) -> Answer<Vec<Part>> {
+    let store = &c.app.store;
+    let mut parts = Vec::new();
+    let mut left = MAX_SCAN;
+    let all = match c.locate(path)? {
+        Place::Nowhere => return Ok(parts),
+        Place::Sites => true,
+        Place::In(t) => {
+            // A folder that isn't there has nothing in it.
+            let folder = match t.found() {
+                Ok(None) => None,
+                Ok(Some(it)) if it.kind == "folder" => Some(it.id),
+                _ => return Ok(parts),
             };
-            walk(app, user, &t, start, scope, deep, &mut out);
-            t.is_home() && deep
+            left -= store.drive_count(t.drive)?;
+            if left < 0 {
+                return Err(too_much());
+            }
+            let view = store.view(c.user.id, t.drive, folder, t.role)?;
+            let home = t.path.is_empty();
+            parts.push(Part { path: t.path, view, flat: !deep });
+            home && deep
         }
     };
-    if libs {
-        for d in dav_dirs(app, user) {
-            let rel = format!("{LIBRARIES_DIR}/{}", d.name);
-            if let Some(Loc::Drive(t)) = locate(app, user, personal, &rel) {
-                let start = d.item;
-                walk(app, user, &t, start, &rel, true, &mut out);
-            }
+    for d in c.dirs()?.iter().filter(|_| all) {
+        // The own files are all looked through, the libraries as far as that
+        // goes.
+        let count = store.drive_count(d.drive)?;
+        if count > left {
+            continue;
         }
+        left -= count;
+        parts.push(Part { path: d.path(), view: store.view(c.user.id, d.drive, d.top, d.role)?, flat: false });
     }
-    out
+    Ok(parts)
+}
+
+fn too_much() -> Halt {
+    (StatusCode::INSUFFICIENT_STORAGE, "There is too much to look through for this search.".to_string()).into()
 }
 
 // ---------------------------------------------------------------- SEARCH
 
-/// The value of a property of an item, for comparing.
-enum Val {
-    Num(i64),
-    Text(String),
+/// A property items are compared by.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Prop {
+    Name,
+    Type,
+    Owner,
+    Time,
+    Size,
+    Favorite,
+    Id,
 }
 
-fn prop_name(n: &Node) -> Option<&str> {
-    n.child("prop").and_then(|p| p.children.first()).map(|c| c.name.as_str())
-}
+impl Prop {
+    fn named(name: &str) -> Option<Prop> {
+        Some(match name {
+            "displayname" | "name" => Prop::Name,
+            "getcontenttype" | "mimetype" => Prop::Type,
+            "owner-id" => Prop::Owner,
+            "getlastmodified" | "upload_time" | "creation_time" | "lastmodified" => Prop::Time,
+            "getcontentlength" | "size" => Prop::Size,
+            "favorite" => Prop::Favorite,
+            "fileid" | "id" => Prop::Id,
+            _ => return None,
+        })
+    }
 
-fn value(h: &Hit, favorite: bool, owner: &str, prop: &str) -> Option<Val> {
-    let it = &h.item;
-    Some(match prop {
-        "displayname" | "name" => Val::Text(it.name.clone()),
-        "getcontenttype" | "mimetype" => Val::Text(if it.kind == "folder" { "httpd/unix-directory".into() } else { item_type(it) }),
-        "getlastmodified" | "upload_time" | "creation_time" | "lastmodified" => Val::Num(it.updated),
-        "getcontentlength" | "size" => Val::Num(it.size),
-        "favorite" => Val::Num(i64::from(favorite)),
-        "fileid" | "id" => Val::Num(it.id),
-        "owner-id" => Val::Text(owner.to_string()),
-        _ => return None,
-    })
-}
-
-/// A literal as the type of what it is compared with: times as Unix seconds
-/// or a date, numbers as numbers.
-fn literal(v: &Val, text: &str) -> Val {
-    match v {
-        Val::Num(_) => Val::Num(super::parse_time(text).or_else(|| chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").ok().and_then(|d| d.and_hms_opt(0, 0, 0)).map(|d| d.and_utc().timestamp())).unwrap_or(0)),
-        Val::Text(_) => Val::Text(text.to_string()),
+    /// The property that a condition or an order is about.
+    fn of(n: &Node) -> Option<Option<Prop>> {
+        n.child("prop").and_then(|p| p.children.first()).map(|p| Prop::named(&p.name))
     }
 }
 
-/// SQL `LIKE`: `%` any run, `_` one character, case ignored.
-/// Stepped through the text once with the places in the pattern reached
-/// so far: the pattern is the client's, and one with thousands of `%`
-/// must take neither a call inside a call for each of them nor time that
-/// doubles with each.
-fn like(text: &str, pattern: &str) -> bool {
-    let t: Vec<char> = text.to_lowercase().chars().collect();
-    let p: Vec<char> = pattern.to_lowercase().chars().collect();
-    if p.len() > 1024 {
-        return false;
+/// An item with what it is compared by.
+struct Row<'a> {
+    it: &'a Item,
+    favorite: bool,
+    /// The account, in small letters.
+    owner: &'a [char],
+    name: OnceCell<Vec<char>>,
+    kind: OnceCell<Vec<char>>,
+}
+
+/// Text to compare without regard to capital letters.
+fn small(text: &str) -> Vec<char> {
+    text.to_lowercase().chars().collect()
+}
+
+impl Row<'_> {
+    fn text(&self, p: Prop) -> Option<&[char]> {
+        match p {
+            Prop::Name => Some(self.name.get_or_init(|| small(&self.it.name))),
+            Prop::Type => Some(self.kind.get_or_init(|| small(&if self.it.kind == "folder" { "httpd/unix-directory".into() } else { item_type(self.it) }))),
+            Prop::Owner => Some(self.owner),
+            _ => None,
+        }
     }
-    let spread = |at: &mut [bool]| {
-        for i in 0..p.len() {
-            if at[i] && p[i] == '%' {
-                at[i + 1] = true;
+
+    fn number(&self, p: Prop) -> i64 {
+        match p {
+            Prop::Time => self.it.updated,
+            Prop::Size => self.it.size,
+            Prop::Favorite => i64::from(self.favorite),
+            _ => self.it.id,
+        }
+    }
+}
+
+/// What an item has to be, read once from the question.
+enum Cond {
+    All(Vec<Cond>),
+    Any(Vec<Cond>),
+    Not(Box<Cond>),
+    Folder,
+    Always(bool),
+    Like(Prop, Vec<char>),
+    Text(Prop, fn(Ordering) -> bool, Vec<char>),
+    Number(Prop, fn(Ordering) -> bool, i64),
+}
+
+impl Cond {
+    /// `left` is how many more there may be.
+    fn read(n: &Node, left: &mut usize) -> Option<Cond> {
+        *left = left.checked_sub(1)?;
+        let mut all = || n.children.iter().map(|c| Cond::read(c, left)).collect::<Option<Vec<_>>>();
+        Some(match n.name.as_str() {
+            "and" => Cond::All(all()?),
+            "or" => Cond::Any(all()?),
+            "not" => match n.children.first() {
+                Some(c) => Cond::Not(Box::new(Cond::read(c, left)?)),
+                None => Cond::Always(true),
+            },
+            "is-collection" => Cond::Folder,
+            "is-defined" => Cond::Always(Prop::of(n).flatten().is_some()),
+            op @ ("eq" | "lt" | "lte" | "gt" | "gte" | "like") => {
+                let Some(prop) = Prop::of(n) else { return Some(Cond::Always(false)) };
+                // Properties this server doesn't have don't narrow the search.
+                let Some(prop) = prop else { return Some(Cond::Always(true)) };
+                let literal = n.text_of("literal").unwrap_or("");
+                let is: fn(Ordering) -> bool = match op {
+                    "lt" => Ordering::is_lt,
+                    "lte" => Ordering::is_le,
+                    "gt" => Ordering::is_gt,
+                    "gte" => Ordering::is_ge,
+                    _ => Ordering::is_eq,
+                };
+                match prop {
+                    Prop::Name | Prop::Type | Prop::Owner if op == "like" => Cond::Like(prop, small(literal)),
+                    Prop::Name | Prop::Type | Prop::Owner => Cond::Text(prop, is, small(literal)),
+                    _ => Cond::Number(prop, is, number(literal)),
+                }
+            }
+            _ => Cond::Always(true),
+        })
+    }
+
+    fn holds(&self, r: &Row) -> bool {
+        match self {
+            Cond::All(all) => all.iter().all(|c| c.holds(r)),
+            Cond::Any(any) => any.iter().any(|c| c.holds(r)),
+            Cond::Not(c) => !c.holds(r),
+            Cond::Folder => r.it.kind == "folder",
+            Cond::Always(yes) => *yes,
+            Cond::Like(p, pattern) => r.text(*p).is_some_and(|t| like(t, pattern)),
+            Cond::Text(p, is, text) => r.text(*p).is_some_and(|t| is(t.cmp(text.as_slice()))),
+            Cond::Number(p, is, n) => is(r.number(*p).cmp(n)),
+        }
+    }
+}
+
+/// Times as Unix seconds or a date, numbers as numbers.
+fn number(text: &str) -> i64 {
+    let day = || chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d").ok().and_then(|d| d.and_hms_opt(0, 0, 0)).map(|d| d.and_utc().timestamp());
+    parse_time(text).or_else(day).unwrap_or(0)
+}
+
+/// SQL `LIKE`: `%` any run, `_` one character. The pattern is the client's:
+/// what doesn't fit after a `%` is tried one place further, and only for the
+/// last one there was, so that thousands of them take no longer than their
+/// number times the length of the text.
+fn like(text: &[char], pattern: &[char]) -> bool {
+    let (mut t, mut p) = (0, 0);
+    let mut last = None;
+    while t < text.len() {
+        match pattern.get(p) {
+            Some('%') => {
+                p += 1;
+                last = Some((p, t));
+            }
+            Some(c) if *c == '_' || *c == text[t] => {
+                p += 1;
+                t += 1;
+            }
+            _ => {
+                let Some((after, from)) = last else { return false };
+                (p, t) = (after, from + 1);
+                last = Some((after, t));
             }
         }
+    }
+    pattern[p..].iter().all(|c| *c == '%')
+}
+
+/// The path that a search scope (`/files/<user>/<path>`, possibly as a full
+/// address) stands for.
+fn scope_path(href: &str) -> Option<String> {
+    let (_, path) = href.split_once("/files/")?;
+    // The first one is the name of the account.
+    Some(names(path.split_once('/').map(|(_, rest)| rest).unwrap_or("")))
+}
+
+/// What a result is put in order by.
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
+enum Key {
+    None,
+    Number(i64),
+    Text(Vec<char>),
+}
+
+pub(super) fn search(c: &Ctx, body: &Bytes) -> Answer {
+    let started = Instant::now();
+    let bad = || Halt::from(StatusCode::BAD_REQUEST);
+    let doc = Node::parse(&String::from_utf8_lossy(body)).map_err(|_| bad())?;
+    let question = doc.find("basicsearch").ok_or_else(bad)?;
+    let from = question.find("scope").ok_or_else(bad)?;
+    let path = from.text_of("href").and_then(scope_path).ok_or_else(bad)?;
+    let deep = from.text_of("depth").is_none_or(|d| d.eq_ignore_ascii_case("infinity"));
+    let cond = match question.child("where").and_then(|w| w.children.first()) {
+        Some(n) => Cond::read(n, &mut MAX_CONDITIONS.clone()).ok_or_else(bad)?,
+        None => Cond::Always(true),
     };
-    let mut at = vec![false; p.len() + 1];
-    at[0] = true;
-    spread(&mut at);
-    for c in t {
-        let mut next = vec![false; p.len() + 1];
-        for i in 0..p.len() {
-            if !at[i] {
+    // Without an order, newest first.
+    let mut orders: Vec<(Option<Prop>, bool)> = question
+        .child("orderby")
+        .map(|o| o.children_named("order").filter_map(|o| Prop::of(o).map(|p| (p, o.child("descending").is_some()))).take(MAX_ORDERS).collect())
+        .unwrap_or_default();
+    if orders.is_empty() {
+        orders.push((Some(Prop::Time), true));
+    }
+    let limit = |name: &str| question.child("limit").and_then(|l| l.text_of(name)).and_then(|v| v.parse::<usize>().ok());
+
+    let parts = scope(c, &path, deep)?;
+    let favorites: HashSet<i64> = c.app.store.favorite_ids(c.user.id)?.into_iter().collect();
+    let owner = small(&c.user.email);
+    let mut found: Vec<(Vec<Key>, &Part, usize)> = Vec::new();
+    for part in &parts {
+        // What can't be reached, with everything in it.
+        let mut closed = vec![false; part.view.list.len()];
+        for (at, seen) in part.view.list.iter().enumerate() {
+            let it = &seen.item;
+            closed[at] = match seen.up {
+                Some(up) => closed[up],
+                None => part.path.is_empty() && (it.name == LIBRARIES_DIR || it.name == OLD_LIBRARIES_DIR),
+            };
+            if closed[at] || it.kind == "doc" || (part.flat && seen.up.is_some()) {
                 continue;
             }
-            match p[i] {
-                '%' => next[i] = true,
-                x if x == '_' || x == c => next[i + 1] = true,
-                _ => {}
+            if started.elapsed() > MAX_TIME {
+                return Err(too_much());
+            }
+            let row = Row { it, favorite: favorites.contains(&it.id), owner: &owner, name: OnceCell::new(), kind: OnceCell::new() };
+            if cond.holds(&row) {
+                let key = |p: &Option<Prop>| match p {
+                    None => Key::None,
+                    Some(p) => row.text(*p).map_or_else(|| Key::Number(row.number(*p)), |t| Key::Text(t.to_vec())),
+                };
+                found.push((orders.iter().map(|(p, _)| key(p)).collect(), part, at));
             }
         }
-        spread(&mut next);
-        at = next;
     }
-    at[p.len()]
-}
-
-fn matches(n: &Node, h: &Hit, favorite: bool, owner: &str) -> bool {
-    match n.name.as_str() {
-        "and" => n.children.iter().all(|c| matches(c, h, favorite, owner)),
-        "or" => n.children.iter().any(|c| matches(c, h, favorite, owner)),
-        "not" => !n.children.first().is_some_and(|c| matches(c, h, favorite, owner)),
-        "is-collection" => h.item.kind == "folder",
-        "is-defined" => prop_name(n).is_some_and(|p| value(h, favorite, owner, p).is_some()),
-        op @ ("eq" | "lt" | "lte" | "gt" | "gte" | "like") => {
-            let Some(prop) = prop_name(n) else { return false };
-            // Properties this server doesn't have don't narrow the search.
-            let Some(v) = value(h, favorite, owner, prop) else { return true };
-            let lit = literal(&v, n.text_of("literal").unwrap_or(""));
-            let ord = match (&v, &lit) {
-                (Val::Num(a), Val::Num(b)) => a.cmp(b),
-                (Val::Text(a), Val::Text(b)) => {
-                    if op == "like" {
-                        return like(a, b);
-                    }
-                    a.to_lowercase().cmp(&b.to_lowercase())
-                }
-                _ => return false,
-            };
-            match op {
-                "eq" | "like" => ord == Ordering::Equal,
-                "lt" => ord == Ordering::Less,
-                "lte" => ord != Ordering::Greater,
-                "gt" => ord == Ordering::Greater,
-                _ => ord != Ordering::Less,
-            }
-        }
-        _ => true,
-    }
-}
-
-/// The DAV-relative folder a search scope (`/files/<user>/<path>`, possibly
-/// as a full URL) stands for.
-fn scope_rel(href: &str) -> Option<String> {
-    let path = &href[href.find("/files/")? + "/files/".len()..];
-    // Drop the account segment.
-    let rest = path.split_once('/').map(|(_, r)| r).unwrap_or("");
-    Some(rest.split('/').filter(|s| !s.is_empty()).map(pct_decode).collect::<Vec<_>>().join("/"))
-}
-
-pub(super) fn search(app: &Shared, user: &User, personal: i64, body: &[u8]) -> Response {
-    let bad = || (StatusCode::BAD_REQUEST, "").into_response();
-    let Ok(doc) = Node::parse(&String::from_utf8_lossy(body)) else { return bad() };
-    let Some(bs) = doc.find("basicsearch") else { return bad() };
-    let scope = bs.find("scope");
-    let Some(rel) = scope.and_then(|s| s.text_of("href")).and_then(scope_rel) else { return bad() };
-    let deep = scope.and_then(|s| s.text_of("depth")).is_none_or(|d| d.eq_ignore_ascii_case("infinity"));
-    let mut hits = scope_items(app, user, personal, &rel, deep);
-    let favorites: std::collections::HashSet<i64> = app.store.favorite_ids(user.id).unwrap_or_default().into_iter().collect();
-    if let Some(cond) = bs.child("where").and_then(|w| w.children.first()) {
-        hits.retain(|h| matches(cond, h, favorites.contains(&h.item.id), &user.email));
-    }
-    // Order: each `order` in turn; without one, newest first.
-    let orders: Vec<(String, bool)> = bs
-        .child("orderby")
-        .map(|o| o.children_named("order").filter_map(|o| prop_name(o).map(|p| (p.to_string(), o.child("descending").is_some()))).collect())
-        .unwrap_or_default();
-    let orders = if orders.is_empty() { vec![("getlastmodified".to_string(), true)] } else { orders };
-    hits.sort_by(|a, b| {
-        for (prop, desc) in &orders {
-            let fa = favorites.contains(&a.item.id);
-            let fb = favorites.contains(&b.item.id);
-            let ord = match (value(a, fa, &user.email, prop), value(b, fb, &user.email, prop)) {
-                (Some(Val::Num(x)), Some(Val::Num(y))) => x.cmp(&y),
-                (Some(Val::Text(x)), Some(Val::Text(y))) => x.to_lowercase().cmp(&y.to_lowercase()),
-                _ => Ordering::Equal,
-            };
-            let ord = if *desc { ord.reverse() } else { ord };
-            if ord != Ordering::Equal {
-                return ord;
-            }
-        }
-        Ordering::Equal
+    found.sort_by(|(a, ..), (b, ..)| {
+        let each = orders.iter().zip(a.iter().zip(b)).map(|((_, down), (a, b))| if *down { b.cmp(a) } else { a.cmp(b) });
+        each.fold(Ordering::Equal, Ordering::then)
     });
-    let limit = bs.child("limit");
-    let first: usize = limit.and_then(|l| l.text_of("firstresult")).and_then(|v| v.parse().ok()).unwrap_or(0);
-    let n: usize = limit.and_then(|l| l.text_of("nresults")).and_then(|v| v.parse().ok()).unwrap_or(usize::MAX);
-    let props = Props::new(app, user, personal, DAV_FILES);
-    let mut out = String::from(MULTISTATUS_OPEN);
-    for h in hits.iter().skip(first).take(n) {
-        out.push_str(&response_xml(&props, &h.rel, Some(&h.item), Some(h.drive), &h.tag, h.perms));
+    let mut out = Listing::new(c, None)?;
+    for (_, part, at) in found.iter().skip(limit("firstresult").unwrap_or(0)).take(limit("nresults").unwrap_or(MAX_FOUND).min(MAX_FOUND)) {
+        let seen = &part.view.list[*at];
+        let sum = part.view.sum(*at);
+        let what = if seen.item.kind == "folder" { What::Folder(&seen.item, Some(&sum)) } else { What::File(&seen.item) };
+        out.add(&join(&part.path, &part.view.path(*at)), &what, seen.role)?;
     }
-    out.push_str("</d:multistatus>");
-    multistatus(out)
+    Ok(out.send())
 }
 
 // ---------------------------------------------------------------- REPORT
 
-pub(super) fn report(p: &Props, rel: &str, body: &[u8]) -> Response {
-    let Ok(doc) = Node::parse(&String::from_utf8_lossy(body)) else { return (StatusCode::BAD_REQUEST, "").into_response() };
-    let Some(filter) = doc.find("filter-files") else { return (StatusCode::NOT_IMPLEMENTED, "").into_response() };
+pub(super) fn report(c: &Ctx, path: &str, body: &Bytes) -> Answer {
+    let doc = Node::parse(&String::from_utf8_lossy(body)).map_err(|_| StatusCode::BAD_REQUEST)?;
+    let filter = doc.find("filter-files").ok_or(StatusCode::NOT_IMPLEMENTED)?;
     let rules = filter.child("filter-rules");
     let favorites_only = rules.and_then(|r| r.text_of("favorite")).is_some_and(|v| v == "1");
     let tagged = rules.is_some_and(|r| r.child("systemtag").is_some());
-    let mut out = String::from(MULTISTATUS_OPEN);
+    let mut out = Listing::new(c, None)?;
     if favorites_only && !tagged {
-        for it in p.app.store.favorites(p.user.id).unwrap_or_default() {
-            let Some(path) = dav_path_of(p.app, p.user, &it) else { continue };
-            let below = rel.is_empty() || path == rel || path.starts_with(&format!("{rel}/"));
-            if !below {
+        let store = &c.app.store;
+        let favorites = store.favorites(c.user.id)?;
+        let ways = store.ways(&favorites.iter().map(|it| it.id).collect::<Vec<_>>())?;
+        let mut drives = HashMap::new();
+        for it in favorites.iter().filter(|it| it.kind != "doc") {
+            let Some(way) = ways.get(&it.id).filter(|w| !w.trashed) else { continue };
+            let access = match drives.entry(it.drive_id) {
+                std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
+                std::collections::hash_map::Entry::Vacant(e) => e.insert(store.access(c.user.id, it.drive_id)?),
+            };
+            let Some(role) = access.along(&way.ids) else { continue };
+            let Some(there) = c.path_to(it.drive_id, way)? else { continue };
+            if !path.is_empty() && there != path && !there.strip_prefix(path).is_some_and(|rest| rest.starts_with('/')) {
                 continue;
             }
-            let Some(Loc::Drive(t)) = locate(p.app, p.user, p.personal, &path) else { continue };
-            let Some((tag, perms)) = entry_state(p.app, p.user, &t, &it) else { continue };
-            out.push_str(&response_xml(p, &path, Some(&it), Some(it.drive_id), &tag, perms));
+            if it.kind == "folder" {
+                out.add(&there, &What::Folder(it, Some(&store.sum(c.user.id, it.drive_id, Some(it.id), role)?)), role)?;
+            } else {
+                out.add(&there, &What::File(it), role)?;
+            }
         }
     }
-    out.push_str("</d:multistatus>");
-    multistatus(out)
+    Ok(out.send())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::like;
+    use super::*;
 
     #[test]
     fn like_patterns() {
+        let like = |t: &str, p: &str| super::like(&small(t), &small(p));
         assert!(like("Report.PDF", "%.pdf") && like("report.pdf", "rep_rt%") && !like("report.pdf", "%.doc"));
         assert!(like("", "") && like("", "%") && !like("", "_") && like("abc", "a%c") && !like("abc", "a_"));
+        assert!(like("abcbc", "a%bc") && like("aXbXc", "a%x%c") && !like("abc", "abcd") && !like("abc", "ab"));
         // Thousands of wildcards neither overflow the stack nor take for ever.
-        assert!(!like("report.pdf", &"%".repeat(100_000)));
+        assert!(like("report.pdf", &"%".repeat(100_000)));
         let t = std::time::Instant::now();
         assert!(!like(&"a".repeat(2000), &format!("{}b", "%a".repeat(400))));
+        assert!(!like(&"a".repeat(255), &format!("{}b", "%a%".repeat(300_000))));
         assert!(t.elapsed().as_secs() < 5);
+    }
+
+    #[test]
+    fn a_question_has_an_end() {
+        let read = |xml: &str| Cond::read(&Node::parse(xml).unwrap().children[0], &mut MAX_CONDITIONS.clone());
+        let one = "<eq><prop><displayname/></prop><literal>a</literal></eq>";
+        assert!(read(&format!("<or>{}</or>", one.repeat(249))).is_some());
+        assert!(read(&format!("<or>{}</or>", one.repeat(250))).is_none());
+        assert!(read(&format!("{}{one}{}", "<not>".repeat(150), "</not>".repeat(150))).is_some());
+    }
+
+    #[test]
+    fn the_scope_is_a_path() {
+        assert_eq!(scope_path("/files/a@example.com/Photos/2026%20Alps/").as_deref(), Some("Photos/2026 Alps"));
+        assert_eq!(scope_path("https://cloud.example.com/remote.php/dav/files/a@example.com").as_deref(), Some(""));
+        assert_eq!(scope_path("/uploads/x"), None);
     }
 }

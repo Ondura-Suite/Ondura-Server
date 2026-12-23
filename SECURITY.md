@@ -153,6 +153,22 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   programs it is refused (`554 5.6.0`). After a hundred servers a message is
   taken to go round in a circle (`554 5.4.6`). Ten DKIM signatures are looked
   at. What is long to read doesn't hold up the other connections.
+- **Files.** Who may see a file is decided in one place for the web app,
+  the sync clients, links and the browser editors, with the permissions of the
+  folders above it and whether it waits for approval. In a library that
+  requires approval a file waits from the moment its contents are there, however
+  it got there; what a guest sends through a link counts as the guest's, also
+  when an owner made the link. New contents take the place of the old ones as a
+  whole and are scanned for viruses before that. Nothing is stored that would
+  leave the disk, on which the database and the mail often are too, without
+  room. Deleting for good works only on what is in the recycle bin, so it
+  can't be used to go past a colleague's check-out.
+- **Sync clients** make a device look like what they are told. A failure of
+  the database or the disk is therefore an error for them and never a missing
+  file or a shorter list, an upload in pieces that isn't complete becomes no
+  file, and a file that someone else changed meanwhile isn't replaced when the
+  client says which one it knows. Lists, searches, copies and unfinished
+  uploads have limits, and a search ends after ten seconds.
 - **Whom the spam filter trusts.** Mail from a contact goes past the filter,
   so a contact counts only with its complete address.
 - **Text from senders in what the server writes.** A subject, a name or
@@ -472,8 +488,11 @@ would bring `zip` and `rsa` along: DKIM keys are made and used with
 - Serve the Admin Center over HTTPS only; never expose port 80 directly except
   as a redirect, or set `behind_proxy = true` when a TLS-terminating proxy sits
   in front.
-- Keep the data directory private (`0700`, owned by `ondura`) and back up the
-  SQLite database regularly; it holds mail, PIM data and DKIM keys.
+- Keep the data directory private (`0700`, owned by `ondura`), and back up the
+  database (mail, PIM data, DKIM keys) together with that directory (the
+  contents of files, the archive, the key that seals S/MIME keys); see
+  [Backup and restore](docs/admin.md#backup-and-restore). Keep the backups as
+  private as the server.
 - Publish SPF, DKIM and DMARC records for every hosted domain (`ondura-server
   dns`).
 - Put the public listeners behind a firewall that permits only the mail and
