@@ -574,13 +574,19 @@ pub struct WriteOptions<'a> {
 
 /// iCalendar object for an event.
 pub fn write(e: &Event, opts: &WriteOptions<'_>) -> String {
-    let tz = e.zone();
-    let mut s = String::new();
-    s.push_str("BEGIN:VCALENDAR\r\nPRODID:-//MirraNET//Ondura Server//EN\r\nVERSION:2.0\r\n");
+    let mut s = String::from("BEGIN:VCALENDAR\r\nPRODID:-//MirraNET//Ondura Server//EN\r\nVERSION:2.0\r\n");
     s.push_str(&format!("METHOD:{}\r\n", opts.method));
     if !e.all_day {
-        s.push_str(&tzinfo::vtimezone(tz));
+        s.push_str(&tzinfo::vtimezone(e.zone()));
     }
+    write_blocks(&mut s, e, opts);
+    s.push_str("END:VCALENDAR\r\n");
+    s
+}
+
+/// The `VEVENT` blocks of an event: itself and the changed dates of a series.
+fn write_blocks(s: &mut String, e: &Event, opts: &WriteOptions<'_>) {
+    let tz = e.zone();
     let write_event = |s: &mut String, ev: &Event, rid: Option<i64>, with_rule: bool| {
         s.push_str("BEGIN:VEVENT\r\n");
         s.push_str(&fold(&format!("UID:{}", ev.uid)));
@@ -665,9 +671,9 @@ pub fn write(e: &Event, opts: &WriteOptions<'_>) -> String {
         s.push_str("END:VEVENT\r\n");
     };
     match opts.occurrence {
-        Some(original) => write_event(&mut s, &e.alone(original), Some(original), false),
+        Some(original) => write_event(s, &e.alone(original), Some(original), false),
         None => {
-            write_event(&mut s, e, None, true);
+            write_event(s, e, None, true);
             if e.recurrence.is_some() {
                 // Each changed date is written with what it has from the
                 // series. With very many of them, that is left out.
@@ -695,42 +701,27 @@ pub fn write(e: &Event, opts: &WriteOptions<'_>) -> String {
                     if let Some(v) = x.busy {
                         o.busy = v;
                     }
-                    write_event(&mut s, &o, Some(x.original_start), false);
+                    write_event(s, &o, Some(x.original_start), false);
                 }
             }
         }
     }
-    s.push_str("END:VCALENDAR\r\n");
-    s
 }
 
-/// Text body for invitation mails.
 /// Several events as one iCalendar file (`METHOD:PUBLISH`), for export. Each
 /// event is written as for an invitation; the time zone definitions they need
 /// are included once.
 pub fn write_many(events: &[Event], name: &str) -> String {
-    fn blocks<'a>(text: &'a str, begin: &str, end: &str) -> Vec<&'a str> {
-        let mut out = Vec::new();
-        let mut rest = text;
-        while let Some(i) = rest.find(begin) {
-            let j = rest[i..].find(end).map(|j| i + j + end.len()).unwrap_or(rest.len());
-            out.push(&rest[i..j]);
-            rest = &rest[j..];
-        }
-        out
-    }
     let mut zones: Vec<String> = Vec::new();
     let mut body = String::new();
     for e in events {
-        let one = write(e, &WriteOptions { method: "PUBLISH", reply_from: None, occurrence: None });
-        for z in blocks(&one, "BEGIN:VTIMEZONE\r\n", "END:VTIMEZONE\r\n") {
-            if !zones.iter().any(|x| x == z) {
-                zones.push(z.to_string());
+        if !e.all_day {
+            let zone = tzinfo::vtimezone(e.zone());
+            if !zones.contains(&zone) {
+                zones.push(zone);
             }
         }
-        for v in blocks(&one, "BEGIN:VEVENT\r\n", "END:VEVENT\r\n") {
-            body.push_str(v);
-        }
+        write_blocks(&mut body, e, &WriteOptions { method: "PUBLISH", reply_from: None, occurrence: None });
     }
     let mut s = String::from("BEGIN:VCALENDAR\r\nPRODID:-//MirraNET//Ondura Server//EN\r\nVERSION:2.0\r\nMETHOD:PUBLISH\r\n");
     s.push_str(&fold(&format!("X-WR-CALNAME:{}", escape(name))));
@@ -950,6 +941,22 @@ mod tests {
         assert_eq!(r.method, "REPLY");
         assert_eq!(r.events[0].attendees.len(), 1);
         assert_eq!(r.events[0].attendees[0].status, Response::Accepted);
+    }
+
+    /// A title from an invitation may read like the end of an entry. The
+    /// export was cut there, and the next event went into the broken one.
+    #[test]
+    fn a_text_ends_no_entry() {
+        let mut e = parse(INVITE).events.remove(0);
+        (e.subject, e.location, e.body) = ("END:VEVENT".into(), "BEGIN:VEVENT".into(), "END:VTIMEZONE".into());
+        let next = Event { uid: "next".into(), subject: "Next".into(), ..e.clone() };
+        let text = write_many(&[e, next], "END:VCALENDAR");
+        let lines = |l: &str| text.split("\r\n").filter(|x| *x == l).count();
+        // Each with its changed date.
+        assert_eq!((lines("BEGIN:VEVENT"), lines("END:VEVENT")), (4, 4), "{text}");
+        assert_eq!((lines("BEGIN:VTIMEZONE"), lines("END:VTIMEZONE"), lines("END:VCALENDAR")), (1, 1, 1));
+        let back = parse(&text).events;
+        assert_eq!(back.iter().map(|e| (e.subject.as_str(), e.location.as_str(), e.exceptions.len())).collect::<Vec<_>>(), [("END:VEVENT", "BEGIN:VEVENT", 2), ("Next", "BEGIN:VEVENT", 2)]);
     }
 
     /// A name, an address or a title with a line break in it must not add
