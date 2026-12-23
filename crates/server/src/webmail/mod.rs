@@ -1076,7 +1076,7 @@ struct LoginBody {
 /// The second step of a browser sign-in. `None` lets the sign-in continue;
 /// otherwise the response to send: `401` with `"mfa": true` asks the page for
 /// a code (none given, or a wrong one), `429` after too many wrong codes.
-pub(crate) fn second_step(app: &Shared, user: &User, code: Option<&str>) -> Option<Response> {
+pub(crate) fn second_step(app: &Shared, user: &User, code: Option<&str>, surface: &str, ip: IpAddr) -> Option<Response> {
     let ask = |code: &str, msg: &str| Some((StatusCode::UNAUTHORIZED, axum::Json(json!({ "error": msg, "code": code, "mfa": true }))).into_response());
     use crate::signin::PasswordStep;
     match app.store.password_step(user.id) {
@@ -1085,7 +1085,7 @@ pub(crate) fn second_step(app: &Shared, user: &User, code: Option<&str>) -> Opti
         PasswordStep::Passkey => Some(sign_in_error(StatusCode::FORBIDDEN, "passkeyNeeded", "This account needs two-step sign-in: sign in with your passkey. For a sign-in with the password, add an authenticator app in the web app.")),
         PasswordStep::Code => match code.map(str::trim).filter(|c| !c.is_empty()) {
             None => ask("codeNeeded", "Enter the code from your authenticator app."),
-            Some(c) => match app.store.totp_check(user.id, c) {
+            Some(c) => match crate::audit::check_code(app, user, c, surface, ip) {
                 Ok(crate::totp::CodeCheck::Ok) => None,
                 Ok(crate::totp::CodeCheck::Wrong) => ask("codeWrong", "The code is not correct."),
                 Ok(crate::totp::CodeCheck::Used) => ask("codeUsed", "This code was used already. Wait for the next code in your app."),
@@ -1130,7 +1130,7 @@ async fn login(app: &Shared, body: &Bytes, ip: IpAddr, headers: &HeaderMap) -> R
     if user.kind != "user" || !user.enabled {
         return sign_in_error(StatusCode::FORBIDDEN, "noWebmail", "This mailbox cannot be used for webmail sign-in.");
     }
-    if let Some(r) = second_step(app, &user, req.code.as_deref()) {
+    if let Some(r) = second_step(app, &user, req.code.as_deref(), "webmail", ip) {
         return r;
     }
     let token = match app.store.create_session_from(user.id, SESSION_LIFETIME, &session_origin("web", headers, ip)) {

@@ -26,13 +26,41 @@ const RECOVERY_CODES: usize = 10;
 /// whose clocks are up to a minute apart still agree, and a code typed in
 /// its last seconds still counts.
 const WINDOW: i64 = 2;
-/// Wrong codes allowed per account within `LOCK_WINDOW` before codes are
-/// refused for the rest of the window.
+/// After this many wrong codes in a row, codes are refused for a while.
 const MAX_FAILURES: u32 = 5;
-const LOCK_WINDOW: Duration = Duration::from_secs(15 * 60);
+/// How long: the first three times this, then twice as long each time, up to
+/// `LONGEST_LOCK`. Whoever is asked for a code has given the right password,
+/// and with the same short break every time could go on trying for months
+/// until one of a million codes fits.
+const LOCK: Duration = Duration::from_secs(15 * 60);
+const LONGEST_LOCK: Duration = Duration::from_secs(24 * 3600);
+/// Wrong codes are forgotten with a right one, or when none has followed for
+/// this long.
+const FORGET: Duration = Duration::from_secs(7 * 24 * 3600);
 
-/// Recent wrong codes, keyed by the account's secret (unique per setup).
-static FAILURES: Mutex<Option<HashMap<String, (u32, Instant)>>> = Mutex::new(None);
+/// Wrong codes since the last right one.
+struct Failures {
+    wrong: u32,
+    last: Instant,
+}
+
+impl Failures {
+    /// How much longer codes are refused.
+    fn lock_left(&self) -> Option<Duration> {
+        if self.wrong == 0 || !self.wrong.is_multiple_of(MAX_FAILURES) {
+            return None;
+        }
+        lock_time(self.wrong / MAX_FAILURES).checked_sub(self.last.elapsed()).filter(|d| !d.is_zero())
+    }
+}
+
+/// How long codes are refused the `nth` time in a row (from 1).
+fn lock_time(nth: u32) -> Duration {
+    LOCK.saturating_mul(1 << nth.saturating_sub(3).min(16)).min(LONGEST_LOCK)
+}
+
+/// Keyed by the account's secret (unique per setup).
+static FAILURES: Mutex<Option<HashMap<String, Failures>>> = Mutex::new(None);
 
 const B32: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
@@ -93,8 +121,8 @@ pub fn otpauth_uri(issuer: &str, account: &str, secret_b32: &str) -> String {
 fn locked(key: &str) -> Option<u64> {
     let mut g = FAILURES.lock().unwrap_or_else(|e| e.into_inner());
     let map = g.get_or_insert_with(HashMap::new);
-    map.retain(|_, (_, t)| t.elapsed() < LOCK_WINDOW);
-    map.get(key).filter(|(n, _)| *n >= MAX_FAILURES).map(|(_, t)| LOCK_WINDOW.saturating_sub(t.elapsed()).as_secs().max(1))
+    map.retain(|_, f| f.last.elapsed() < FORGET);
+    map.get(key).and_then(Failures::lock_left).map(|d| d.as_secs().max(1))
 }
 
 fn record(key: &str, ok: bool) {
@@ -103,8 +131,9 @@ fn record(key: &str, ok: bool) {
     if ok {
         map.remove(key);
     } else {
-        let e = map.entry(key.to_string()).or_insert((0, Instant::now()));
-        e.0 += 1;
+        let f = map.entry(key.to_string()).or_insert(Failures { wrong: 0, last: Instant::now() });
+        f.wrong = f.wrong.saturating_add(1);
+        f.last = Instant::now();
     }
 }
 
@@ -175,6 +204,16 @@ impl Store {
         let hashes: Vec<String> = codes.iter().map(|c| hash_recovery(c)).collect();
         self.db().execute("UPDATE totp SET enabled = 1, recovery = ?1, last_step = ?2 WHERE user_id = ?3", params![hashes.join("\n"), step, user_id])?;
         Ok(codes)
+    }
+
+    /// Takes codes again after too many wrong ones: the password has been
+    /// changed, so whoever tried them doesn't get that far any more.
+    pub fn totp_unlock(&self, user_id: i64) -> Result<()> {
+        let secret: Option<String> = self.db_read().query_row("SELECT secret FROM totp WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()?;
+        if let Some(secret) = secret {
+            record(&secret, true);
+        }
+        Ok(())
     }
 
     pub fn totp_disable(&self, user_id: i64) -> Result<()> {
@@ -302,8 +341,25 @@ mod tests {
         for _ in 0..MAX_FAILURES {
             let _ = s.totp_check(user.id, "123456");
         }
-        assert!(matches!(s.totp_check(user.id, &codes[1]).unwrap(), CodeCheck::Locked(n) if n > 0 && n <= LOCK_WINDOW.as_secs()));
-        record(&secret, true);
+        let locked_for = |s: &Store| match s.totp_check(user.id, &codes[1]).unwrap() {
+            CodeCheck::Locked(n) => Duration::from_secs(n),
+            other => panic!("{other:?}"),
+        };
+        let about = |left: Duration, all: Duration| left <= all && all - left < Duration::from_secs(60);
+        assert!(about(locked_for(s), LOCK));
+        // Each time codes are taken again five more are wrong: the breaks get
+        // longer, and a right code starts over.
+        for nth in 2..=12 {
+            FAILURES.lock().unwrap().as_mut().unwrap().get_mut(&secret).unwrap().last -= lock_time(nth - 1);
+            for _ in 0..MAX_FAILURES {
+                assert_eq!(s.totp_check(user.id, "123456").unwrap(), CodeCheck::Wrong);
+            }
+            assert!(about(locked_for(s), lock_time(nth)), "{nth}");
+        }
+        assert_eq!([1, 3, 4, 5, 9, 10, u32::MAX].map(|n| lock_time(n).as_secs() / 60), [15, 15, 30, 60, 960, 1440, 1440]);
+        // So does a new password.
+        s.set_password(user.id, "neu-und-lang").unwrap();
+        assert_eq!(s.totp_check(user.id, &codes[1]).unwrap(), CodeCheck::Ok);
 
         s.totp_disable(user.id).unwrap();
         assert!(!s.totp_enabled(user.id).unwrap());

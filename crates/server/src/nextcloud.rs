@@ -453,7 +453,7 @@ async fn login_flow(app: &Shared, method: &Method, rest: &str, query: &str, head
                     match app.store.password_step(u.id) {
                         _ if by_app_password => {}
                         PasswordStep::Enough => {}
-                        PasswordStep::Code if app.store.totp_check(u.id, &code).ok() == Some(crate::totp::CodeCheck::Ok) => {}
+                        PasswordStep::Code if crate::audit::check_code(app, &u, &code, "Nextcloud sign-in page", ip).ok() == Some(crate::totp::CodeCheck::Ok) => {}
                         PasswordStep::Code => return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], grant_page_error(login_token)).into_response(),
                         PasswordStep::Passkey | PasswordStep::SetUp => {
                             return (StatusCode::OK, [(header::CONTENT_TYPE, "text/html; charset=utf-8")], html_page("This account needs two-step sign-in, so the password alone doesn't connect an app. Sign in to the Ondura web app, make an app password under Settings, Security, and enter it here in place of your password.")).into_response();

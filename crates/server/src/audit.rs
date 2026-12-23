@@ -14,7 +14,8 @@ use serde::Serialize;
 use crate::app::Shared;
 use crate::auth::LoginError;
 use crate::db::{like_literal, params};
-use crate::store::{now, Store};
+use crate::store::{now, Store, User};
+use crate::totp::CodeCheck;
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Entry {
@@ -125,6 +126,18 @@ pub fn failed_sign_in(app: &Shared, email: &str, surface: &str, ip: IpAddr, lock
     if worth_an_entry(once, ip) {
         app.store.audit(&who, if locked { "login.locked" } else { "login.failed" }, &format!("{surface} {ip}"));
     }
+}
+
+/// Checks the code given after the right password, and records a wrong one:
+/// somebody else trying codes knows the password.
+pub fn check_code(app: &Shared, user: &User, code: &str, surface: &str, ip: IpAddr) -> Result<CodeCheck> {
+    let found = app.store.totp_check(user.id, code)?;
+    match found {
+        CodeCheck::Wrong => failed_sign_in(app, &user.email, &format!("{surface} (right password, wrong code)"), ip, false),
+        CodeCheck::Locked(_) => failed_sign_in(app, &user.email, &format!("{surface} (right password, too many wrong codes)"), ip, true),
+        CodeCheck::Ok | CodeCheck::Used => {}
+    }
+    Ok(found)
 }
 
 /// Record that a program was refused (`what`: which kind), with the reason,

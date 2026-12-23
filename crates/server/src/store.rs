@@ -2380,7 +2380,7 @@ impl Store {
         let hash = crate::auth::hash_password(password)?;
         self.db().execute("UPDATE users SET password = ?1 WHERE id = ?2", params![hash, id])?;
         crate::auth::forget(id);
-        Ok(())
+        self.totp_unlock(id)
     }
 
     /// Turn an account's mailbox on or off. With it off the account keeps its

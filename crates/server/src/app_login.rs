@@ -121,7 +121,7 @@ pub fn serve(app: &Shared, method: &Method, path: &str, headers: &HeaderMap, bod
             use crate::signin::PasswordStep;
             match app.store.password_step(u.id) {
                 PasswordStep::Enough => return grant(&u),
-                PasswordStep::Code if app.store.totp_check(u.id, &code).ok() == Some(crate::totp::CodeCheck::Ok) => return grant(&u),
+                PasswordStep::Code if crate::audit::check_code(app, &u, &code, "app sign-in page", ip).ok() == Some(crate::totp::CodeCheck::Ok) => return grant(&u),
                 PasswordStep::Code => {}
                 // Two-step sign-in is required and the password can't show
                 // it here: through the web app (passkey, or setting it up).

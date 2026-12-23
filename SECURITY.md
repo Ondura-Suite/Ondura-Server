@@ -311,6 +311,11 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 - **Administrators.** Every account with administrator rights needs
   two-step sign-in (authenticator app or passkey); without it the Admin
   Center stays closed and mail apps take app passwords only.
+- **Guessing codes.** Whoever is asked for a two-step code has given the
+  right password. Five wrong codes end that for 15 minutes, and from the
+  fourth time in a row on for twice as long each time, up to a day; with the
+  same short break every time, one of a million codes would fit after some
+  months. Every wrong code is in the audit log.
 - **Mail apps and the second step.** IMAP, POP3, SMTP, ActiveSync, EWS
   and the Nextcloud surface can't ask for a code. An account whose
   password alone no longer opens the web app (authenticator app set up,

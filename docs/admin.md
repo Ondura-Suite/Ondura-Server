@@ -511,9 +511,14 @@ on. Codes from two steps (one minute) before or after the server's time are
 taken, so a phone whose clock is a little off still works. Each code signs in
 once: entered again (in another browser, or in the Admin Center right after
 the web app) it is refused as *already used* (`codeUsed`), which doesn't count
-as a wrong code; the next code from the app works. After five wrong codes,
-codes are refused for 15 minutes (`codeLocked`, the page says how many minutes
-are left).
+as a wrong code; the next code from the app works. After five wrong codes in
+a row, codes are refused for 15 minutes (`codeLocked`, the page says how many
+minutes are left). Whoever gets that far has given the right password, so the
+break doesn't stay that short: from the fourth time on it takes twice as long
+each time, up to a day. A right code or a new password starts over, and so do
+seven days without a wrong code. Every wrong code is in the audit log as
+`login.failed` with *right password, wrong code*: if that wasn't the person,
+somebody knows the password, and it should be changed.
 
 Mail apps (IMAP, POP3, SMTP, ActiveSync, EWS) have no way to ask for a code.
 They sign in with the account password or with an **app password**: each
@@ -1207,7 +1212,7 @@ The *Audit log* page records who did what and when:
 | Actions | What |
 | --- | --- |
 | `admin.login`, `webmail.login` | Sign-ins to the Admin Center and the web app (with the address they came from). |
-| `login.failed`, `login.locked` | Wrong passwords and sign-ins refused because of too many failures (the typed address, which app, and the address they came from), from the web app, the Admin Center, mail programs, phones and the Ondura and Nextcloud apps. An app repeats a refused sign-in all the time, so the same one is written every ten minutes at most; on the mail ports only names of accounts are recorded, and one public address causes at most 100 entries in ten minutes. |
+| `login.failed`, `login.locked` | Wrong passwords, wrong two-step codes after the right password, and sign-ins refused because of too many failures (the typed address, which app, and the address they came from), from the web app, the Admin Center, mail programs, phones and the Ondura and Nextcloud apps. An app repeats a refused sign-in all the time, so the same one is written every ten minutes at most; on the mail ports only names of accounts are recorded, and one public address causes at most 100 entries in ten minutes. |
 | `mailbox.*`, `alias.*`, `domain.*`, `permission.*`, `device.*`, `transport-rule.*`, `settings.change`, … | Changes made in the Admin Center. |
 | `2fa.*`, `app-password.*`, `passkey.*` | Two-step sign-in turned on or off, app passwords created, passkeys added or removed. |
 | `smime.import`, `smime.delete` | S/MIME certificates imported or removed by their owner. |
