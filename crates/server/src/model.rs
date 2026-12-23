@@ -818,6 +818,22 @@ impl Event {
         (!exception.as_ref().is_some_and(|x| x.deleted)).then_some(Occurrence { original_start: original, start, end, exception })
     }
 
+    /// One date of the series as an event by itself, also a deleted one.
+    pub fn alone(&self, original: i64) -> Event {
+        let mut one = self.clone();
+        let x = std::mem::take(&mut one.exceptions).into_iter().find(|x| x.original_start == original).unwrap_or_default();
+        let lasts = one.recurrence.take().map_or(self.end.saturating_sub(self.start), |r| self.lasts(&r));
+        one.start = x.start.unwrap_or(original);
+        one.end = x.end.unwrap_or(one.start.saturating_add(lasts));
+        one.subject = x.subject.unwrap_or(one.subject);
+        one.location = x.location.unwrap_or(one.location);
+        if let Some(body) = x.body {
+            one.body = body;
+            one.body_html = None;
+        }
+        one
+    }
+
     /// The first and the last occurrence that aren't deleted.
     pub fn first_occurrence(&self) -> Option<Occurrence> {
         (0..=self.exceptions.len() as u64).find_map(|n| self.occurrence(self.nth_start(n)?))

@@ -665,25 +665,7 @@ pub fn write(e: &Event, opts: &WriteOptions<'_>) -> String {
         s.push_str("END:VEVENT\r\n");
     };
     match opts.occurrence {
-        Some(original) => {
-            let occ = e.occurrence(original);
-            let mut one = e.clone();
-            one.recurrence = None;
-            one.exceptions.clear();
-            if let Some(o) = occ {
-                one.start = o.start;
-                one.end = o.end;
-                if let Some(x) = o.exception {
-                    one.subject = x.subject.unwrap_or(one.subject);
-                    one.location = x.location.unwrap_or(one.location);
-                }
-            } else {
-                let d = e.end - e.start;
-                one.start = original;
-                one.end = original + d;
-            }
-            write_event(&mut s, &one, Some(original), false);
-        }
+        Some(original) => write_event(&mut s, &e.alone(original), Some(original), false),
         None => {
             write_event(&mut s, e, None, true);
             if e.recurrence.is_some() {

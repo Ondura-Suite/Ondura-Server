@@ -365,11 +365,13 @@ pub async fn send_invitations(app: &Shared, user: &User, e: &Event, method: &str
         ev.organizer = Some(user.person());
     }
     let ics = ical::write(&ev, &WriteOptions { method, reply_from: None, occurrence });
-    let text = ical::summary_text(&ev);
+    let about = occurrence.map(|original| ev.alone(original));
+    let about = about.as_ref().unwrap_or(&ev);
+    let text = ical::summary_text(about);
     let out = Outgoing {
         from: user.person(),
         to,
-        subject: method_subject(method, &ev.subject, None),
+        subject: method_subject(method, &about.subject, None),
         html: Some(mime::text_to_html(&text)),
         text,
         calendar: Some((method.to_string(), ics)),
