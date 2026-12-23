@@ -46,6 +46,7 @@ use serde_json::{json, Value};
 use crate::app::Shared;
 use crate::db::{params, OptionalExtension};
 use crate::drive_view::NoRoom;
+use crate::form::Form;
 use crate::http::Room;
 use crate::model::{FolderClass, ItemKind, Note};
 use crate::store::{now, sql_list, Item, Refused, Store, User};
@@ -64,8 +65,6 @@ const WRITER: &str = "nextcloud";
 /// Longest title and category part kept.
 const MAX_TITLE: usize = 200;
 const MAX_CATEGORY: usize = 80;
-/// The most parts of a form a file comes in. The apps send one.
-const MAX_FORM_PARTS: usize = 100;
 /// What the API says about a note besides its id.
 const FIELDS: [&str; 9] = ["etag", "readonly", "content", "title", "category", "favorite", "modified", "error", "errorType"];
 
@@ -608,59 +607,10 @@ fn uploaded_file<'a>(headers: &HeaderMap, body: &'a [u8]) -> Option<(String, Str
         let ct = if ct.is_empty() { "application/octet-stream" } else { ct };
         return (!body.is_empty()).then(|| ("attachment".into(), ct.to_string(), body));
     }
-    let boundary = ct.split(';').map(str::trim).find_map(|p| p.strip_prefix("boundary=").or_else(|| p.strip_prefix("BOUNDARY=")))?.trim_matches('"');
-    // RFC 2046, 5.1.1.
-    if !(1..=70).contains(&boundary.len()) {
-        return None;
-    }
-    let mut fallback = None;
-    for part in form_parts(body, format!("--{boundary}").as_bytes()) {
-        // What is said about a part is short.
-        let Some(end) = part.get(..16 * 1024).unwrap_or(part).windows(4).position(|w| w == b"\r\n\r\n") else { continue };
-        let head = String::from_utf8_lossy(&part[..end]).into_owned();
-        let data = &part[end + 4..];
-        let disp = head.lines().find(|l| l.to_ascii_lowercase().starts_with("content-disposition:")).unwrap_or("");
-        let field = disp_param(disp, "name");
-        let Some(filename) = disp_param(disp, "filename") else { continue };
-        let ptype = head
-            .lines()
-            .find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case("content-type")).map(|(_, v)| v.trim().to_string()))
-            .unwrap_or_else(|| "application/octet-stream".into());
-        let f = (filename, ptype, data);
-        if field.as_deref() == Some("file") {
-            return Some(f);
-        }
-        fallback.get_or_insert(f);
-    }
-    fallback
-}
-
-fn disp_param(disp: &str, key: &str) -> Option<String> {
-    disp.split(';').map(str::trim).find_map(|p| {
-        let (k, v) = p.split_once('=')?;
-        (k.trim().eq_ignore_ascii_case(key)).then(|| v.trim().trim_matches('"').to_string())
-    })
-}
-
-/// The parts of a form between the lines that begin with `delim`, without the
-/// line ends that belong to those.
-fn form_parts<'a>(body: &'a [u8], delim: &[u8]) -> Vec<&'a [u8]> {
-    let mut parts = Vec::new();
-    // Where the part begins that is gone through.
-    let mut open = None;
-    let mut line = 0;
-    while line < body.len() && parts.len() < MAX_FORM_PARTS {
-        let next = body[line..].iter().position(|b| *b == b'\n').map_or(body.len(), |at| line + at + 1);
-        if body[line..next].starts_with(delim) {
-            if let Some(from) = open {
-                let part: &[u8] = &body[from..line];
-                parts.push(part.strip_suffix(b"\r\n").or_else(|| part.strip_suffix(b"\n")).unwrap_or(part));
-            }
-            open = Some(next);
-        }
-        line = next;
-    }
-    parts
+    let form = Form::read(headers, body)?;
+    let part = form.file("file")?;
+    let ct = if part.content_type.is_empty() { "application/octet-stream" } else { &part.content_type };
+    Some((part.file.clone()?, ct.to_string(), part.data))
 }
 
 /// `GET /attachment/<id>?path=…` — the file. Any error is `404`.
@@ -768,21 +718,11 @@ mod tests {
             h.insert(header::CONTENT_TYPE, HeaderValue::from_str(ct).unwrap());
             uploaded_file(&h, body).map(|(name, ct, data)| (name, ct, data.to_vec()))
         };
-        let form = "multipart/form-data; boundary=\"XyZ\"";
-        let body = b"--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nno file\r\n--XyZ\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\n\
-                     Content-Type: image/png\r\n\r\none --XyZ\r\n\r\n\r\n--XyZ--\r\n";
-        // What only looks like the end of the part belongs to the file.
-        assert_eq!(file(form, body), Some(("a.png".into(), "image/png".into(), b"one --XyZ\r\n\r\n".to_vec())));
+        let body = b"--XyZ\r\nContent-Disposition: form-data; name=\"a\"\r\n\r\nno file\r\n--XyZ\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a.png\"\r\n\r\none\r\n--XyZ--\r\n";
+        assert_eq!(file("multipart/form-data; boundary=XyZ", body), Some(("a.png".into(), "application/octet-stream".into(), b"one".to_vec())));
         assert_eq!(file("image/png", b"x"), Some(("attachment".into(), "image/png".into(), b"x".to_vec())));
         assert_eq!(file("image/png", b""), None);
         assert_eq!(file("multipart/form-data; boundary=", b"--\r\n--\r\n"), None);
-        assert_eq!(file(&format!("multipart/form-data; boundary={}", "x".repeat(71)), b"--"), None);
-        // A form of nothing but ends, and one that nearly ends all the time.
-        let started = std::time::Instant::now();
-        assert_eq!(file(form, &b"--XyZ\n".repeat(1_000_000)), None);
-        let long = "x".repeat(70);
-        assert_eq!(file(&format!("multipart/form-data; boundary={long}"), format!("--{}y", &long[1..]).repeat(100_000).as_bytes()), None);
-        assert!(started.elapsed().as_secs() < 5);
     }
 }
 

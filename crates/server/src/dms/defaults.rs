@@ -47,7 +47,7 @@ fn pick<'a>(lang: &str, de: &'a str, en: &'a str) -> &'a str {
 /// Adds what is missing of the starter set (by name, in either language)
 /// and notes that the archive got it. Returns how many labels were added.
 pub fn seed(store: &Store, owner: i64, lang: &str) -> Result<usize> {
-    let have = store.dms_labels(owner)?;
+    let have = store.dms_label_list(owner)?;
     let known = |de: &str, en: &str| have.iter().any(|l| l.name.eq_ignore_ascii_case(de) || l.name.eq_ignore_ascii_case(en));
     let mut added = 0;
     if !have.iter().any(|l| l.inbox) && !known(INBOX.0, INBOX.1) {

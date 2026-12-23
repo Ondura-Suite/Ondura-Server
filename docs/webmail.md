@@ -1505,7 +1505,8 @@ reads its text so that it can be searched. Every account has its own archive.
 **Getting documents in:** drag files into the app or use *Add documents*;
 in Files, *Move to archive* in the menu of a file, a folder or a selection
 moves them over (folder names can become tags, and a copy can stay in Files;
-otherwise they go to the Files recycle bin); in Mail, the archive button next
+otherwise they go to the Files recycle bin), up to 5,000 files and folders at
+once; in Mail, the archive button next
 to an attachment files it. A file the archive already has (same SHA-256) is filed
 too but marked as a duplicate; the "Duplicates" view lists them, and "Delete
 duplicates" moves them to the bin while the oldest copy of each file stays.
@@ -1542,9 +1543,22 @@ word pairs, nearest centroid per label, a "none" class for correspondent and
 type, one-against-the-rest for tags) is trained per archive in the
 background when something changed and kept in `dms_models`; it starts once
 three documents are checked, and a label needs two documents before it is
-assigned. *What the archive has learned* shows the leave-one-out hit rate
+assigned. It learns from the beginning of the newest 5,000 checked documents
+and then rests for twenty times as long as that took, unless somebody presses
+*Learn now*. *What the archive has learned* shows the leave-one-out hit rate
 and how many automatic assignments people kept. Assignments made
-automatically are marked *auto* until the document is confirmed with *Done*.
+automatically are marked *auto* until the document is confirmed with *Done*;
+they never change what a person has set, also when both happen at the same
+moment.
+
+**Limits:** 200,000 documents and 2,000 labels of each kind per archive, 100
+tags per document, the first million characters of its text. The rules have
+three seconds for a document: *Regular expression* and *Similar text* look at
+its first 100,000 characters, and in an archive with a great many of them the
+last ones may not get their turn. *Assign again* for a selection works for a
+minute; the answer says how many documents it got to. OCR reads a document
+for at most ten minutes, and the archives take turns, so somebody's thousand
+scans don't keep others waiting.
 
 **Sharing:** *Share archive* gives others the whole archive, to read or to
 file (add, assign, delete); documents can also be shared one by one (read or
@@ -1585,8 +1599,16 @@ inbox like any other. The note of a document appears as one note; new notes
 are added below it.
 
 Not there (empty lists): storage paths, saved views, custom fields, share
-links, mail rules and workflows. Thumbnails need `pdftoppm` for PDFs, as in
-the web app.
+links, mail rules and workflows. What the archive doesn't do (setting
+permissions, rotating pages) is refused rather than answered with "OK".
+Thumbnails need `pdftoppm` for PDFs, as in the web app.
+
+A list tells at most 1,000 documents at a time (`next` leads to the others,
+and with `fields=id` it is 100,000) and at most 16 MB of their texts: the
+texts that don't fit are shortened, as with `truncate_content`. A request can
+name 5,000 documents; all of them are changed, or none when one isn't there
+or not the person's to change. Whom an archive or a document is shared with
+is told to its owner; others find only themselves in the list.
 
 How it works: every path under `/api/` except Ondura's own `/api/v1/…` is
 this API (`dms/paperless.rs`), while the Archive feature is on. The server

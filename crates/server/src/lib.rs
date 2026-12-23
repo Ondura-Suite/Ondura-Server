@@ -59,6 +59,7 @@ pub mod filebody;
 pub mod filestore;
 pub mod filetext;
 pub mod focused;
+mod form;
 pub mod ews;
 pub mod http;
 

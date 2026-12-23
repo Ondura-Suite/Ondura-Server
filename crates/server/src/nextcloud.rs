@@ -137,8 +137,14 @@ impl Store {
         self.db_read().query_row("SELECT user_id FROM app_passwords WHERE token = ?1", [crate::store::kept_token(token)], |r| r.get(0)).optional()
     }
 
+    /// Notes that an app password was used, to the minute: apps send it with
+    /// every request.
     pub fn touch_app_password(&self, token: &str) {
-        let _ = self.db().execute("UPDATE app_passwords SET last_used = ?1 WHERE token = ?2", params![now(), crate::store::kept_token(token)]);
+        let (token, now) = (crate::store::kept_token(token), now());
+        let due = self.db_read().query_opt("SELECT user_id FROM app_passwords WHERE token = ?1 AND last_used < ?2", params![&token, now - 60], |r| r.get::<_, i64>(0));
+        if matches!(due, Ok(Some(_))) {
+            let _ = self.db().execute("UPDATE app_passwords SET last_used = ?1 WHERE token = ?2", params![now, &token]);
+        }
     }
 }
 

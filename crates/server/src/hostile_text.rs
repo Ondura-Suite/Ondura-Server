@@ -224,7 +224,7 @@ fn documents() {
     });
     holds("dates in documents", &["Rechnung vom 21.05.2026, 3. Mai 2026, 2026-05-21, May 3, 2026"], |t| {
         let _ = (crate::dms::dates::find(t), crate::dms::dates::clean(t));
-        let _ = (crate::dms::learn::terms(t), crate::dms::title_from_name(t));
+        let _ = (crate::dms::learn::terms(t, 1000), crate::dms::title_from_name(t));
     });
     holds("cell references", &["=SUM('My Sheet'!$A$1:B20)+A1&\"x\""], |t| {
         let _ = (crate::sheetfile::shift_formula(t, 1, 1), crate::sheetfile::parse_ref(t), crate::sheetfile::typed_value(t));

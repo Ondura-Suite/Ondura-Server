@@ -1,4 +1,4 @@
-//! Reading what a document says, and its preview picture.
+//! Reading what a document says.
 //!
 //! Text comes from the file itself where it has some (PDF with text, Office
 //! and OpenDocument files, RTF, HTML, plain text; see `dlp::attachment_text`).
@@ -12,10 +12,11 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-/// Pages of a scanned PDF read with OCR at most.
+/// Pages of a scanned PDF read with OCR at most, and the time for them all.
 const OCR_PAGES: u32 = 30;
+const OCR_TIME: Duration = Duration::from_secs(600);
 /// A PDF with less text than this per page counts as a scan.
 const SCAN_CHARS_PER_PAGE: usize = 40;
 
@@ -31,7 +32,7 @@ fn run(cmd: &mut Command, limit: Duration) -> Option<std::process::Output> {
         let _ = out.take(MAX_ANSWER).read_to_end(&mut buf);
         buf
     });
-    let started = std::time::Instant::now();
+    let started = Instant::now();
     loop {
         match child.try_wait() {
             Ok(Some(status)) => {
@@ -75,7 +76,7 @@ pub fn ocr_available() -> bool {
     ocr_languages().is_some()
 }
 
-fn is_pdf(name: &str, content_type: &str) -> bool {
+pub fn is_pdf(name: &str, content_type: &str) -> bool {
     content_type.eq_ignore_ascii_case("application/pdf") || name.to_ascii_lowercase().ends_with(".pdf")
 }
 
@@ -94,9 +95,10 @@ fn pdf_pages(data: &[u8]) -> usize {
 }
 
 /// Read a picture with Tesseract.
-fn ocr_image(path: &Path) -> Option<String> {
+fn ocr_image(path: &Path, limit: Duration) -> Option<String> {
     let langs = ocr_languages()?;
-    let out = run(crate::sandbox::command("tesseract", &[path], &[]).arg(path).arg("-").arg("-l").arg(langs), Duration::from_secs(180))?;
+    // One processor: with more, Tesseract takes far longer in sum.
+    let out = run(crate::sandbox::command("tesseract", &[path], &[]).env("OMP_THREAD_LIMIT", "1").arg(path).arg("-").arg("-l").arg(langs), limit.min(Duration::from_secs(180)))?;
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
@@ -106,82 +108,41 @@ fn ocr_pdf(path: &Path, work: &Path) -> Option<String> {
     if !have_pdftoppm() {
         return None;
     }
+    let started = Instant::now();
+    let _ = std::fs::remove_dir_all(work);
     std::fs::create_dir_all(work).ok()?;
-    let prefix = work.join("p");
-    let ok = run(crate::sandbox::command("pdftoppm", &[path], &[work]).args(["-r", "300", "-gray", "-png", "-f", "1", "-l", &OCR_PAGES.to_string()]).arg(path).arg(&prefix), Duration::from_secs(300))?;
-    if !ok.status.success() {
-        return None;
-    }
-    let mut pages: Vec<PathBuf> = std::fs::read_dir(work).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "png")).collect();
+    // As sharp as a scan (300 dpi and a little more for A4), however large
+    // the PDF says that its pages are.
+    let args = ["-scale-to", "4000", "-gray", "-png", "-f", "1", "-l", &OCR_PAGES.to_string()];
+    let made = run(crate::sandbox::command("pdftoppm", &[path], &[work]).args(args).arg(path).arg(work.join("p")), OCR_TIME / 2).is_some_and(|o| o.status.success());
+    let mut pages: Vec<PathBuf> = std::fs::read_dir(work).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| made && p.extension().is_some_and(|e| e == "png")).collect();
     pages.sort();
     let mut text = String::new();
-    for p in pages {
-        if let Some(t) = ocr_image(&p) {
+    for p in &pages {
+        let Some(left) = OCR_TIME.checked_sub(started.elapsed()) else { break };
+        if let Some(t) = ocr_image(p, left) {
             text.push_str(&t);
             text.push('\n');
         }
-        let _ = std::fs::remove_file(&p);
+        let _ = std::fs::remove_file(p);
     }
     let _ = std::fs::remove_dir_all(work);
-    Some(text)
+    made.then_some(text)
 }
 
-/// What a stored file says. `ocr`: also read scans (slow; done in the
-/// background). Returns the text and whether OCR is still wanted.
-pub fn text_of(path: &Path, name: &str, content_type: &str, ocr: bool, work: &Path) -> (String, bool) {
-    let Ok(data) = std::fs::read(path) else { return (String::new(), false) };
-    let text = crate::dlp::attachment_text(name, content_type, &data).unwrap_or_default();
+/// What a file says by itself, and whether it is a scan this server can
+/// read ([`ocr`]).
+pub fn text_of(data: &[u8], name: &str, content_type: &str) -> (String, bool) {
+    let text = crate::dlp::attachment_text(name, content_type, data).unwrap_or_default();
     let scan = if is_pdf(name, content_type) {
-        text.trim().chars().count() < SCAN_CHARS_PER_PAGE * pdf_pages(&data).min(OCR_PAGES as usize)
+        have_pdftoppm() && text.trim().chars().count() < SCAN_CHARS_PER_PAGE * pdf_pages(data).min(OCR_PAGES as usize)
     } else {
         is_image(name, content_type)
     };
-    if !scan || !ocr_available() || (is_pdf(name, content_type) && !have_pdftoppm()) {
-        return (text, false);
-    }
-    if !ocr {
-        return (text, true);
-    }
-    let read = if is_pdf(name, content_type) { ocr_pdf(path, work) } else { ocr_image(path) };
-    match read {
-        Some(t) if t.trim().len() > text.trim().len() => (t, false),
-        _ => (text, false),
-    }
+    (text, scan && ocr_available())
 }
 
-/// A preview picture of a document's first page (PNG), made once and kept.
-/// What can't be made isn't tried again (`<id>.fail`): a document's file
-/// never changes.
-pub fn thumbnail(src: &Path, dest: &Path, name: &str, content_type: &str) -> Option<PathBuf> {
-    if dest.exists() {
-        return Some(dest.to_path_buf());
-    }
-    let fail = dest.with_extension("fail");
-    if fail.exists() || (is_pdf(name, content_type) && !have_pdftoppm()) {
-        return None;
-    }
-    let _ = std::fs::create_dir_all(dest.parent()?);
-    let made = make_thumbnail(src, dest, name, content_type);
-    if made.is_none() {
-        let _ = std::fs::write(fail, b"");
-    }
-    made
-}
-
-fn make_thumbnail(src: &Path, dest: &Path, name: &str, content_type: &str) -> Option<PathBuf> {
-    if is_pdf(name, content_type) {
-        // In a directory of its own: next to the picture are everyone's.
-        let dir = std::env::temp_dir().join(format!("ondura-page-{}", uuid::Uuid::new_v4().simple()));
-        std::fs::create_dir_all(&dir).ok()?;
-        let out = run(crate::sandbox::command("pdftoppm", &[src], &[&dir]).args(["-png", "-f", "1", "-l", "1", "-singlefile", "-scale-to", "480"]).arg(src).arg(dir.join("page")), Duration::from_secs(60));
-        let made = out.is_some_and(|o| o.status.success()) && std::fs::copy(dir.join("page.png"), dest).is_ok();
-        let _ = std::fs::remove_dir_all(&dir);
-        return made.then(|| dest.to_path_buf());
-    }
-    if is_image(name, content_type) {
-        let img = image::open(src).ok()?;
-        img.thumbnail(480, 480).save_with_format(dest, image::ImageFormat::Png).ok()?;
-        return Some(dest.to_path_buf());
-    }
-    None
+/// Reads a scan. Slow: done in the background.
+pub fn ocr(path: &Path, name: &str, content_type: &str, work: &Path) -> Option<String> {
+    if is_pdf(name, content_type) { ocr_pdf(path, work) } else { ocr_image(path, OCR_TIME) }
 }

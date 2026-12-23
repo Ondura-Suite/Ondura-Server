@@ -223,7 +223,6 @@ pub fn percent_decode(s: &str, form: bool) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// `429` for a locked sign-in, with the time until a new try makes sense.
 /// The sign-in couldn't be checked (the database, the directory an account's
 /// password is kept in): temporary, says nothing about the password.
 pub(crate) fn not_checked(e: &anyhow::Error) -> Response {
@@ -231,6 +230,7 @@ pub(crate) fn not_checked(e: &anyhow::Error) -> Response {
     (StatusCode::SERVICE_UNAVAILABLE, [(header::RETRY_AFTER, "30")], "The sign-in can't be checked right now").into_response()
 }
 
+/// `429` for a locked sign-in, with the time until a new try makes sense.
 fn locked_response() -> Response {
     (StatusCode::TOO_MANY_REQUESTS, [(header::RETRY_AFTER, "900")], "Too many failed logins").into_response()
 }

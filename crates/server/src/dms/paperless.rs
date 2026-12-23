@@ -19,25 +19,34 @@
 //! The server says it is Paperless-ngx [`VERSION`] with API version
 //! [`API_VERSION`] (`X-Version`, `X-Api-Version`), and refuses newer API
 //! versions with `406` as Paperless does, so apps fall back to this one.
+//!
+//! An archive can hold a hundred thousand documents and texts of
+//! megabytes, and an app can ask for any part of it as often as it likes.
+//! So the database finds, sorts and counts; only the numbers of what it
+//! found are kept here, and only one page is described.
 
 // Errors are whole answers (`{ "detail": … }`), as the apps expect them.
 #![allow(clippy::result_large_err)]
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::net::IpAddr;
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use anyhow::Result;
 use axum::body::Bytes;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
-use super::{Args, DOC_COLS, Doc, FileError, Label, Update, doc_row};
+use super::{Args, Doc, FileError, IN_INBOX, LABEL_COLS, Label, Place, Update, label_row};
 use crate::app::Shared;
+use crate::auth::LoginError;
 use crate::cloud::Role;
-use crate::db::like_literal;
-use crate::store::{Store, User};
+use crate::db::{Backend, like_literal, params};
+use crate::form::Form;
+use crate::http::{Taken, no_room, not_checked};
+use crate::store::{Store, User, sql_list};
 
 /// The Paperless-ngx version the apps are told.
 pub const VERSION: &str = "2.20.5";
@@ -45,6 +54,22 @@ pub const VERSION: &str = "2.20.5";
 pub const API_VERSION: u32 = 9;
 /// Name of the app passwords made at sign-in.
 const TOKEN_NAME: &str = "Paperless app";
+
+/// Entries on a page, at most: of labels, or of documents of which only the
+/// ids are asked for.
+const MOST_ENTRIES: i64 = 100_000;
+/// Documents on a page, at most (`next` leads to the others).
+const MOST_DOCS: i64 = if cfg!(test) { 5 } else { 1000 };
+/// Documents one answer names (`all`), at most.
+const MOST_FOUND: usize = 1_000_000;
+/// The texts of documents in one answer, in bytes. What doesn't fit is
+/// shortened as with `truncate_content`.
+const MOST_TEXT: i64 = if cfg!(test) { 2_000 } else { 16 << 20 };
+const SHORT_TEXT: usize = 300;
+/// Ids in one request, conditions and sort terms of one list, at most.
+const MOST_IDS: usize = 5000;
+const MOST_FILTERS: usize = 100;
+const MOST_TERMS: usize = 5;
 
 /// Whether a request path is for this API (every `/api/` path but Ondura's own `/api/v1`).
 pub fn claims(path: &str) -> bool {
@@ -73,13 +98,29 @@ fn forbidden() -> Response {
     detail(StatusCode::FORBIDDEN, "You do not have permission to perform this action.")
 }
 
-fn bad(msg: impl std::fmt::Display) -> Response {
-    detail(StatusCode::BAD_REQUEST, &msg.to_string())
+fn bad(msg: &str) -> Response {
+    detail(StatusCode::BAD_REQUEST, msg)
 }
 
-fn internal(e: impl std::fmt::Display) -> Response {
-    tracing::warn!("paperless api: {e}");
-    detail(StatusCode::INTERNAL_SERVER_ERROR, "Internal error.")
+/// The answer to something that wasn't done: the reason, or else that
+/// something went wrong, and the log says what. Never "not found": apps
+/// forget what isn't there any more.
+fn internal(e: anyhow::Error) -> Response {
+    refused(e, |why| json!({ "detail": why }))
+}
+
+fn refused(e: anyhow::Error, why: impl Fn(&str) -> Value) -> Response {
+    match crate::webmail::for_people(&e) {
+        Some(reason) => json_response(StatusCode::BAD_REQUEST, why(&reason)),
+        None => {
+            tracing::warn!("paperless api: {e:#}");
+            detail(StatusCode::INTERNAL_SERVER_ERROR, "Internal error.")
+        }
+    }
+}
+
+fn read(body: &Bytes) -> std::result::Result<Value, Response> {
+    serde_json::from_slice(body).map_err(|_| bad("JSON parse error."))
 }
 
 fn unauthorized(msg: &str) -> Response {
@@ -130,7 +171,8 @@ async fn route(app: &Shared, method: &Method, path: &str, query: &str, headers: 
     }
     let user = authenticate(app, headers, ip).await?;
     let p = Params::parse(query);
-    let ctx = Ctx { app: app.clone(), base: base_url(app, headers), scope: Scope::load(app, &user).map_err(internal)?, user };
+    let scope = crate::blocking(|| Scope::load(&app.store, user.id)).map_err(internal)?;
+    let ctx = Ctx { app: app.clone(), base: base_url(app, headers), scope, user };
     match (method, seg.as_slice()) {
         (&Method::GET, ["documents", id, "thumb"]) => Ok(super_api::thumb(app, &ctx.user, id).await),
         (&Method::GET, ["documents", id, "preview" | "download"]) => file(&ctx, id, headers),
@@ -154,26 +196,25 @@ fn api(ctx: &Ctx, method: &Method, seg: &[&str], p: &Params, headers: &HeaderMap
         ["ui_settings"] if get => ui_settings(ctx, headers),
         ["ui_settings"] if post => ok(json!({ "success": true })),
         ["profile"] if get => profile(ctx),
-        ["users"] if get => ok(page_of(ctx, p, "users", users(ctx)?)),
-        ["users", id] if get => one_of(users(ctx)?, id),
-        ["groups" | "storage_paths" | "saved_views" | "custom_fields" | "share_links" | "workflows" | "workflow_triggers" | "workflow_actions" | "mail_accounts" | "mail_rules"] if get => ok(page_of(ctx, p, "", Vec::new())),
+        ["users"] if get => users(ctx, p),
+        ["users", id] if get => people(ctx).map_err(internal)?.iter().find(|u| u.id.to_string() == *id).map_or_else(|| Err(not_found()), |u| ok(user_json(u))),
+        ["groups" | "storage_paths" | "saved_views" | "custom_fields" | "share_links" | "workflows" | "workflow_triggers" | "workflow_actions" | "mail_accounts" | "mail_rules"] if get => ok(json!({ "count": 0, "next": null, "previous": null, "all": [], "results": [] })),
         ["groups" | "storage_paths" | "saved_views" | "custom_fields" | "share_links" | "workflows" | "mail_accounts" | "mail_rules", ..] => Err(forbidden()),
         ["config"] if get => ok(json!([{ "id": 1, "barcode_asn_prefix": "ASN" }])),
         ["remote_version"] if get => ok(json!({ "version": VERSION, "update_available": false })),
-        ["statistics"] if get => statistics(ctx),
-        ["search", "autocomplete"] if get => autocomplete(ctx, p),
+        ["statistics"] if get => statistics(ctx).map_err(internal).and_then(ok),
+        ["search", "autocomplete"] if get => autocomplete(ctx, p).map_err(internal).and_then(ok),
         ["tasks"] if get => tasks(ctx, p),
         ["tasks", "acknowledge"] | ["acknowledge_tasks"] if post => acknowledge(ctx, body),
         ["tasks", id] if get => {
-            let list = task_list(ctx.user.id, |t| t.id.to_string() == *id || t.uuid == *id);
-            list.into_iter().next().map(|t| t.json()).map(ok).unwrap_or_else(|| Err(not_found()))
+            task_list(ctx.user.id, |t| t.id.to_string() == *id || t.uuid == *id).pop().map_or_else(|| Err(not_found()), ok)
         }
-        ["trash"] if get => trash(ctx, p),
+        ["trash"] if get => documents(ctx, p, "trash"),
         ["trash"] if post => trash_action(ctx, body),
-        ["documents"] if get => documents(ctx, p),
+        ["documents"] if get => documents(ctx, p, "documents"),
         ["documents", "post_document"] if post => post_document(ctx, headers, body),
         ["documents", "bulk_edit"] if post => bulk_edit(ctx, body),
-        ["documents", "next_asn"] if get => ok(json!(ctx.app.store.dms_next_asn(ctx.user.id).map_err(internal)?)),
+        ["documents", "next_asn"] if get => ok(json!(ctx.store().dms_next_asn(ctx.user.id).map_err(internal)?)),
         ["documents", "selection_data"] if post => ok(json!({ "selected_correspondents": [], "selected_tags": [], "selected_document_types": [], "selected_storage_paths": [], "selected_custom_fields": [] })),
         ["documents", id] if get => document(ctx, id, p),
         ["documents", id] if change => update_document(ctx, id, body),
@@ -187,9 +228,9 @@ fn api(ctx: &Ctx, method: &Method, seg: &[&str], p: &Params, headers: &HeaderMap
             open(ctx, id)?;
             ok(json!([]))
         }
-        [kind @ ("tags" | "correspondents" | "document_types")] if get => labels(ctx, kind_of(kind), p),
+        [kind @ ("tags" | "correspondents" | "document_types")] if get => labels(ctx, kind, p),
         [kind @ ("tags" | "correspondents" | "document_types")] if post => save_label(ctx, kind_of(kind), None, body),
-        [kind @ ("tags" | "correspondents" | "document_types"), id] if get => one_of(label_list(ctx, kind_of(kind), &Params::default())?, id),
+        [kind @ ("tags" | "correspondents" | "document_types"), id] if get => ok(label_json(ctx, seen_label(ctx, kind_of(kind), id)?)?),
         [kind @ ("tags" | "correspondents" | "document_types"), id] if change => save_label(ctx, kind_of(kind), Some(id), body),
         [kind @ ("tags" | "correspondents" | "document_types"), id] if delete => delete_label(ctx, kind_of(kind), id),
         ["documents" | "tags" | "correspondents" | "document_types" | "ui_settings" | "trash" | "tasks", ..] => Err(not_allowed(method)),
@@ -205,11 +246,6 @@ fn kind_of(path: &str) -> &'static str {
     }
 }
 
-/// The entry of a list with this id.
-fn one_of(list: Vec<Value>, id: &str) -> Res {
-    list.into_iter().find(|x| x["id"].as_i64().is_some_and(|i| i.to_string() == id)).map(ok).unwrap_or_else(|| Err(not_found()))
-}
-
 // ------------------------------------------------------------ sign-in
 
 /// `Authorization: Token <app password>` (what `POST /api/token/` gave), or HTTP Basic.
@@ -218,20 +254,24 @@ async fn authenticate(app: &Shared, headers: &HeaderMap, ip: IpAddr) -> std::res
     let (scheme, value) = h.split_once(' ').unwrap_or((h, ""));
     if scheme.eq_ignore_ascii_case("token") || scheme.eq_ignore_ascii_case("bearer") {
         let token = crate::auth::normalize_app_password(value);
-        let store = app.store.clone();
-        let user = crate::blocking(move || {
-            let id = store.app_password_user(&token).ok().flatten()?;
-            let u = store.user(id).ok().flatten()?;
-            if !u.enabled || u.kind != "user" || !crate::signin::allowed_from(&store, u.id, Some(ip)) {
-                return None;
+        let store = &app.store;
+        let found = crate::blocking(|| -> Result<Option<User>> {
+            let Some(u) = store.app_password_user(&token)?.map(|id| store.user(id)).transpose()?.flatten() else { return Ok(None) };
+            if !u.enabled || u.kind != "user" || !store.effective_signin_rule(u.id)?.allows(Some(ip)) {
+                return Ok(None);
             }
             store.touch_app_password(&token);
-            Some(u)
+            Ok(Some(u))
         });
-        if let Some(u) = &user {
-            crate::http::signed_in(u.id);
-        }
-        return user.ok_or_else(|| unauthorized("Invalid token."));
+        return match found {
+            Ok(Some(u)) => {
+                crate::http::signed_in(u.id);
+                Ok(u)
+            }
+            Ok(None) => Err(unauthorized("Invalid token.")),
+            // Told that it is invalid, the apps would sign out.
+            Err(e) => Err(not_checked(&e)),
+        };
     }
     if scheme.eq_ignore_ascii_case("basic") {
         return match crate::http::basic_login(app, headers, ip, false).await {
@@ -249,11 +289,19 @@ async fn authenticate(app: &Shared, headers: &HeaderMap, ip: IpAddr) -> std::res
 fn token(app: &Shared, headers: &HeaderMap, body: &Bytes, ip: IpAddr) -> Res {
     let ct = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or("").to_ascii_lowercase();
     let (username, password) = if ct.starts_with("application/json") || body.first() == Some(&b'{') {
-        let v: Value = serde_json::from_slice(body).map_err(|_| bad("JSON parse error."))?;
-        (v["username"].as_str().unwrap_or("").to_string(), v["password"].as_str().unwrap_or("").to_string())
-    } else if ct.starts_with("multipart/form-data") {
-        let form = Form::parse(headers, body).unwrap_or_default();
-        (form.text("username").unwrap_or_default(), form.text("password").unwrap_or_default())
+        #[derive(serde::Deserialize)]
+        struct B {
+            #[serde(default)]
+            username: String,
+            #[serde(default)]
+            password: String,
+        }
+        let b: B = serde_json::from_slice(body).map_err(|_| bad("JSON parse error."))?;
+        (b.username, b.password)
+    } else if crate::form::is_form(headers) {
+        let form = Form::read(headers, body);
+        let text = |name| form.as_ref().and_then(|f| f.text(name)).unwrap_or_default();
+        (text("username"), text("password"))
     } else {
         let p = Params::parse(&String::from_utf8_lossy(body));
         (p.get("username").unwrap_or("").to_string(), p.get("password").unwrap_or("").to_string())
@@ -270,13 +318,17 @@ fn token(app: &Shared, headers: &HeaderMap, body: &Bytes, ip: IpAddr) -> Res {
         Ok(u) if u.kind == "user" && u.enabled => {
             // Signed in with an app password: the app keeps using that one.
             let given = crate::auth::normalize_app_password(&password);
-            let token = if app.store.app_password_user(&given).ok().flatten() == Some(u.id) { given } else { app.store.create_app_password(u.id, TOKEN_NAME).map_err(internal)? };
+            let token = match app.store.app_password_user(&given) {
+                Ok(Some(id)) if id == u.id => given,
+                Ok(_) => app.store.create_app_password(u.id, TOKEN_NAME).map_err(internal)?,
+                Err(e) => return Err(not_checked(&e)),
+            };
             ok(json!({ "token": token }))
         }
-        Err(crate::auth::LoginError::AppPasswordNeeded) => refused("This account signs in to apps with app passwords only. Create an app password in the account settings and sign in with it."),
-        Err(crate::auth::LoginError::Locked) => refused("Too many failed sign-ins. Try again later."),
-        Err(crate::auth::LoginError::Network) => refused("Signing in from this network is not allowed for this account."),
-        Err(crate::auth::LoginError::Internal(e)) => Err(internal(e)),
+        Err(LoginError::AppPasswordNeeded) => refused("This account signs in to apps with app passwords only. Create an app password in the account settings and sign in with it."),
+        Err(LoginError::Locked) => refused("Too many failed sign-ins. Try again later."),
+        Err(LoginError::Network) => refused("Signing in from this network is not allowed for this account."),
+        Err(LoginError::Internal(e)) => Err(not_checked(&e)),
         _ => refused("Unable to log in with provided credentials."),
     }
 }
@@ -291,24 +343,76 @@ fn base_url(app: &Shared, headers: &HeaderMap) -> String {
 
 // --------------------------------------------------------------- context
 
-/// The archives a person can open, and documents shared with them one by one.
+/// What a person can open: their own archive, then those shared with them,
+/// and documents shared one by one.
 struct Scope {
-    archives: Vec<(i64, Role)>,
-    single: Vec<i64>,
+    user: i64,
+    archives: Vec<Archive>,
+    roles: HashMap<i64, Role>,
+    /// Whether there are documents shared one by one.
+    single: bool,
+}
+
+struct Archive {
+    owner: i64,
+    /// The owner's name, shown with labels of archives of others.
+    name: String,
 }
 
 impl Scope {
-    fn load(app: &Shared, user: &User) -> Result<Scope> {
-        let archives = app.store.dms_archives(user.id)?.into_iter().map(|a| (a.owner_id, Role::parse(a.role))).collect();
-        Ok(Scope { archives, single: app.store.dms_shared_docs(user.id)? })
+    fn load(store: &Store, user: i64) -> Result<Scope> {
+        let db = store.db_read();
+        let shared: Vec<(i64, bool, String, String)> = db.query_all(
+            "SELECT s.owner_id, s.can_edit, u.name, u.email FROM dms_shares s JOIN users u ON u.id = s.owner_id WHERE s.doc_id = 0 AND s.user_id = ?1 ORDER BY LOWER(u.name), LOWER(u.email)",
+            [user],
+            |r| Ok((r.get(0)?, r.get::<_, i64>(1)? != 0, r.get(2)?, r.get(3)?)),
+        )?;
+        let single = db.query_opt("SELECT doc_id FROM dms_shares WHERE user_id = ?1 AND doc_id > 0 LIMIT 1", [user], |r| r.get::<_, i64>(0))?.is_some();
+        let mut scope = Scope { user, archives: vec![Archive { owner: user, name: String::new() }], roles: HashMap::from([(user, Role::Owner)]), single };
+        for (owner, edit, name, email) in shared {
+            scope.roles.insert(owner, if edit { Role::Editor } else { Role::Viewer });
+            scope.archives.push(Archive { owner, name: if name.trim().is_empty() { email } else { name } });
+        }
+        Ok(scope)
     }
 
     fn role(&self, owner: i64) -> Option<Role> {
-        self.archives.iter().find(|(o, _)| *o == owner).map(|(_, r)| *r)
+        self.roles.get(&owner).copied()
     }
 
-    fn owners(&self) -> Vec<i64> {
-        self.archives.iter().map(|(o, _)| *o).collect()
+    /// Whether one may file in this archive: its labels are only for those.
+    fn files(&self, owner: i64) -> bool {
+        self.role(owner).is_some_and(|r| r.can_write())
+    }
+
+    fn owners(&self) -> String {
+        sql_list(&self.archives.iter().map(|a| a.owner).collect::<Vec<_>>())
+    }
+
+    /// The documents one can open, as a condition on `d`.
+    fn docs(&self) -> String {
+        let archives = format!("d.owner_id IN ({}) AND d.deleted = 0", self.owners());
+        if !self.single {
+            return archives;
+        }
+        format!("({archives} OR d.id IN (SELECT doc_id FROM dms_shares WHERE user_id = {} AND doc_id > 0) AND d.deleted = 0)", self.user)
+    }
+
+    /// What is in the recycle bins of the archives one files in.
+    fn trash(&self) -> String {
+        let owners: Vec<i64> = self.roles.keys().copied().filter(|o| self.files(*o)).collect();
+        format!("d.owner_id IN ({}) AND d.deleted > 0", sql_list(&owners))
+    }
+
+    /// The labels of the archives one can open, and those on documents
+    /// shared one by one, as a condition on `l`.
+    fn labels(&self) -> String {
+        let archives = format!("l.owner_id IN ({})", self.owners());
+        if !self.single {
+            return archives;
+        }
+        let docs = format!("FROM dms_shares s JOIN dms_docs d ON d.id = s.doc_id WHERE s.user_id = {} AND s.doc_id > 0 AND d.deleted = 0", self.user);
+        format!("({archives} OR l.id IN (SELECT d.correspondent_id {docs} UNION SELECT d.type_id {docs} UNION SELECT t.tag_id FROM dms_doc_tags t WHERE t.doc_id IN (SELECT d.id {docs})))")
     }
 }
 
@@ -317,6 +421,12 @@ struct Ctx {
     user: User,
     base: String,
     scope: Scope,
+}
+
+impl Ctx {
+    fn store(&self) -> &Store {
+        &self.app.store
+    }
 }
 
 /// Query parameters, decoded, in order.
@@ -354,6 +464,20 @@ fn ids(v: &str) -> Vec<i64> {
     v.split(',').filter_map(|x| x.trim().parse().ok()).collect()
 }
 
+/// An id in what an app sent: a number, also as text, and 0 for none.
+fn id_in(v: &Value) -> Option<i64> {
+    if v.is_null() { Some(0) } else { v.as_i64().or_else(|| v.as_str()?.trim().parse().ok()) }
+}
+
+/// A list of ids in what an app sent.
+fn ids_in(v: &Value) -> std::result::Result<Vec<i64>, Response> {
+    let list = v.as_array().map(Vec::as_slice).unwrap_or_default();
+    if list.len() > MOST_IDS {
+        return Err(bad(&format!("At most {MOST_IDS} at once.")));
+    }
+    list.iter().map(|x| id_in(x).ok_or_else(|| bad("A valid integer is required."))).collect()
+}
+
 fn rfc(ts: i64) -> String {
     use chrono::TimeZone;
     chrono::Utc.timestamp_opt(ts, 0).single().map(|d| d.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)).unwrap_or_default()
@@ -372,27 +496,44 @@ fn some_id(id: i64) -> Value {
     if id > 0 { json!(id) } else { Value::Null }
 }
 
-fn display(app: &Shared, id: i64) -> (String, String) {
-    match app.store.user(id).ok().flatten() {
-        Some(u) => (u.email.clone(), crate::activity::display_name(&u)),
-        None => (String::new(), String::new()),
-    }
+/// Which part of a list is asked for, with `page` and `page_size`.
+struct Page {
+    size: usize,
+    number: usize,
 }
 
-/// An answer page as Paperless gives it: `{ count, next, previous, all, results }`.
-fn page_of(ctx: &Ctx, p: &Params, path: &str, all: Vec<Value>) -> Value {
-    let size = p.num("page_size").unwrap_or(25).clamp(1, 100_000) as usize;
-    let page = p.num("page").unwrap_or(1).max(1) as usize;
-    let count = all.len();
-    let ids: Vec<Value> = all.iter().map(|v| v["id"].clone()).collect();
-    let results: Vec<Value> = all.into_iter().skip((page - 1) * size).take(size).collect();
-    let link = |n: usize| {
-        let q: Vec<String> = p.0.iter().filter(|(k, _)| k != "page").map(|(k, v)| format!("{}={}", enc(k), enc(v))).chain(std::iter::once(format!("page={n}"))).collect();
-        json!(format!("{}/api/{}/?{}", ctx.base, path, q.join("&")))
-    };
-    let next = if !path.is_empty() && page * size < count { link(page + 1) } else { Value::Null };
-    let previous = if !path.is_empty() && page > 1 { link(page - 1) } else { Value::Null };
-    json!({ "count": count, "next": next, "previous": previous, "all": ids, "results": results })
+impl Page {
+    fn of(p: &Params, most: i64) -> Page {
+        Page { size: p.num("page_size").unwrap_or(25).clamp(1, most) as usize, number: p.num("page").unwrap_or(1).max(1) as usize }
+    }
+
+    fn start(&self) -> usize {
+        (self.number - 1).saturating_mul(self.size)
+    }
+
+    fn cut<'a, T>(&self, all: &'a [T]) -> &'a [T] {
+        let rest = all.get(self.start()..).unwrap_or_default();
+        &rest[..rest.len().min(self.size)]
+    }
+
+    /// The page as Paperless gives it; `all` are the ids on all of them.
+    fn answer(&self, ctx: &Ctx, p: &Params, path: &str, all: &[i64], results: Vec<Value>) -> Response {
+        #[derive(Serialize)]
+        struct Answer<'a> {
+            count: usize,
+            next: Option<String>,
+            previous: Option<String>,
+            all: &'a [i64],
+            results: Vec<Value>,
+        }
+        let link = |n: usize| {
+            let q: Vec<String> = p.0.iter().filter(|(k, _)| k != "page").map(|(k, v)| format!("{}={}", enc(k), enc(v))).chain(std::iter::once(format!("page={n}"))).collect();
+            format!("{}/api/{}/?{}", ctx.base, path, q.join("&"))
+        };
+        let next = (self.start().saturating_add(self.size) < all.len()).then(|| link(self.number + 1));
+        let previous = (self.number > 1).then(|| link(self.number - 1));
+        axum::Json(Answer { count: all.len(), next, previous, all, results }).into_response()
+    }
 }
 
 fn enc(s: &str) -> String {
@@ -404,16 +545,6 @@ fn enc(s: &str) -> String {
         }
     }
     out
-}
-
-/// A page past the end is an error in Paperless.
-fn check_page(p: &Params, count: usize) -> std::result::Result<(), Response> {
-    let size = p.num("page_size").unwrap_or(25).clamp(1, 100_000) as usize;
-    let page = p.num("page").unwrap_or(1).max(1) as usize;
-    if page > 1 && (page - 1) * size >= count {
-        return Err(detail(StatusCode::NOT_FOUND, "Invalid page."));
-    }
-    Ok(())
 }
 
 // ------------------------------------------------------------- settings
@@ -480,66 +611,65 @@ fn profile(ctx: &Ctx) -> Res {
     ok(json!({ "email": ctx.user.email, "password": "**********", "first_name": first, "last_name": last, "auth_token": Value::Null, "social_accounts": [], "has_usable_password": true, "is_mfa_enabled": false }))
 }
 
-/// The people one meets in the archives: oneself, the owners of shared
-/// archives and the people one's own archive or documents are shared with.
-fn users(ctx: &Ctx) -> std::result::Result<Vec<Value>, Response> {
-    let mut ids: Vec<i64> = vec![ctx.user.id];
-    ids.extend(ctx.scope.owners());
-    let shared: Vec<i64> = ctx.app.store.db_read().query_all("SELECT DISTINCT user_id FROM dms_shares WHERE owner_id = ?1", [ctx.user.id], |r| r.get(0)).map_err(internal)?;
-    ids.extend(shared);
-    for d in &ctx.scope.single {
-        if let Ok(Some(doc)) = ctx.app.store.dms_doc(*d) {
-            ids.push(doc.owner_id);
-        }
-    }
-    let mut seen = HashSet::new();
-    Ok(ids.into_iter().filter(|i| seen.insert(*i)).filter_map(|i| ctx.app.store.user(i).ok().flatten()).map(|u| user_json(&u)).collect())
+/// The people one meets in the archives: oneself, the owners of what is
+/// shared with one, and those one shares one's own with.
+fn people(ctx: &Ctx) -> Result<Vec<User>> {
+    let shared = "SELECT user_id FROM dms_shares WHERE owner_id = ?1 UNION SELECT owner_id FROM dms_shares WHERE user_id = ?1";
+    ctx.store().users_where(&format!("id = ?1 OR id IN ({shared}) ORDER BY CASE WHEN id = ?1 THEN 0 ELSE 1 END, id"), [ctx.user.id])
 }
 
-fn statistics(ctx: &Ctx) -> Res {
-    let docs = visible_docs(ctx, &Params::default(), false).map_err(internal)?;
-    let labels = visible_labels(ctx).map_err(internal)?;
-    let inbox: HashSet<i64> = labels.iter().filter(|l| l.label.inbox).map(|l| l.label.id).collect();
-    let mut types: HashMap<String, i64> = HashMap::new();
-    for d in &docs {
-        *types.entry(d.content_type.clone()).or_default() += 1;
-    }
-    let count = |k: &str| labels.iter().filter(|l| l.label.kind == k).count();
-    ok(json!({
-        "documents_total": docs.len(),
-        "documents_inbox": docs.iter().filter(|d| d.tags.iter().any(|t| inbox.contains(t))).count(),
-        "inbox_tag": inbox.iter().min(),
-        "inbox_tags": inbox.iter().collect::<Vec<_>>(),
+fn users(ctx: &Ctx, p: &Params) -> Res {
+    let all = people(ctx).map_err(internal)?;
+    let page = Page::of(p, MOST_ENTRIES);
+    let ids: Vec<i64> = all.iter().map(|u| u.id).collect();
+    Ok(page.answer(ctx, p, "users", &ids, page.cut(&all).iter().map(user_json).collect()))
+}
+
+fn statistics(ctx: &Ctx) -> Result<Value> {
+    let asn = ctx.store().dms_next_asn(ctx.user.id)? - 1;
+    let (docs, labels) = (ctx.scope.docs(), ctx.scope.labels());
+    let db = ctx.store().db_read();
+    let number = |sql: String| db.query_row(&sql, params![], |r| r.get::<_, i64>(0));
+    let types: Vec<(String, i64)> = db.query_all(&format!("SELECT d.content_type, COUNT(*) FROM dms_docs d WHERE {docs} GROUP BY d.content_type ORDER BY COUNT(*) DESC, d.content_type LIMIT 100"), params![], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    let kinds: HashMap<String, i64> = db.query_all(&format!("SELECT l.kind, COUNT(*) FROM dms_labels l WHERE {labels} GROUP BY l.kind"), params![], |r| Ok((r.get(0)?, r.get(1)?)))?.into_iter().collect();
+    let inbox: Vec<i64> = db.query_all(&format!("SELECT l.id FROM dms_labels l WHERE {labels} AND l.inbox = 1 ORDER BY l.id"), params![], |r| r.get(0))?;
+    let count = |k: &str| kinds.get(k).copied().unwrap_or(0);
+    Ok(json!({
+        "documents_total": number(format!("SELECT COUNT(*) FROM dms_docs d WHERE {docs}"))?,
+        "documents_inbox": number(format!("SELECT COUNT(*) FROM dms_docs d WHERE {docs} AND {IN_INBOX}"))?,
+        "inbox_tag": inbox.first(),
+        "inbox_tags": inbox,
         "document_file_type_counts": types.into_iter().map(|(t, n)| json!({ "mime_type": t, "mime_type_count": n })).collect::<Vec<_>>(),
         "character_count": 0,
         "tag_count": count("tag"),
         "correspondent_count": count("correspondent"),
         "document_type_count": count("type"),
         "storage_path_count": 0,
-        "current_asn": ctx.app.store.dms_next_asn(ctx.user.id).unwrap_or(1) - 1,
+        "current_asn": asn,
     }))
 }
 
-/// Words of titles and labels that start with `term`.
-fn autocomplete(ctx: &Ctx, p: &Params) -> Res {
+/// Words of labels and of the newest titles that start with `term`.
+fn autocomplete(ctx: &Ctx, p: &Params) -> Result<Value> {
     let term = crate::filetext::normalize(p.get("term").unwrap_or(""));
     let limit = p.num("limit").unwrap_or(10).clamp(1, 50) as usize;
-    if term.trim().is_empty() {
-        return ok(json!([]));
+    if term.is_empty() {
+        return Ok(json!([]));
     }
-    let docs = visible_docs(ctx, &Params::default(), false).map_err(internal)?;
-    let mut words: Vec<String> = Vec::new();
-    let names = docs.iter().map(|d| d.title.clone()).chain(visible_labels(ctx).map_err(internal)?.into_iter().map(|l| l.label.name));
-    for text in names {
-        for w in crate::filetext::normalize(&text).split(|c: char| !c.is_alphanumeric()) {
-            if w.starts_with(term.trim()) && !words.iter().any(|x| x == w) {
-                words.push(w.to_string());
+    let db = ctx.store().db_read();
+    let mut names: Vec<String> = db.query_all(&format!("SELECT d.title FROM dms_docs d WHERE {} ORDER BY d.id DESC LIMIT 20000", ctx.scope.docs()), params![], |r| r.get(0))?;
+    names.extend(db.query_all(&format!("SELECT l.name FROM dms_labels l WHERE {} ORDER BY l.id DESC LIMIT 20000", ctx.scope.labels()), params![], |r| r.get(0))?);
+    // The first ones by the alphabet.
+    let mut words: BTreeSet<String> = BTreeSet::new();
+    for name in names {
+        for w in crate::filetext::normalize(&name).split(|c: char| !c.is_alphanumeric()).filter(|w| w.starts_with(&term)) {
+            words.insert(w.to_string());
+            if words.len() > limit {
+                words.pop_last();
             }
         }
     }
-    words.sort();
-    words.truncate(limit);
-    ok(json!(words))
+    Ok(json!(words))
 }
 
 // --------------------------------------------------------------- labels
@@ -563,28 +693,44 @@ impl Seen {
     }
 }
 
-/// The labels of every archive one can open (and those of documents shared one by one).
-fn visible_labels(ctx: &Ctx) -> Result<Vec<Seen>> {
-    let mut out = Vec::new();
-    for (owner, role) in &ctx.scope.archives {
-        let who = if *owner == ctx.user.id { String::new() } else { display(&ctx.app, *owner).1 };
-        for l in ctx.app.store.dms_labels(*owner)? {
-            out.push(Seen { label: l, role: *role, owner: who.clone() });
-        }
-    }
-    let mut seen: HashSet<i64> = out.iter().map(|s| s.label.id).collect();
-    for id in &ctx.scope.single {
-        let Some(d) = ctx.app.store.dms_doc(*id)? else { continue };
-        for l in d.tags.iter().chain([d.correspondent, d.doc_type].iter()).filter(|l| **l > 0) {
-            if seen.insert(*l)
-                && let Some(label) = ctx.app.store.dms_label(*l)?
-            {
-                let who = display(&ctx.app, label.owner_id).1;
-                out.push(Seen { label, role: Role::Viewer, owner: who });
-            }
-        }
-    }
-    Ok(out)
+/// The labels one can see of which `which` (a condition on `l`) is true: by
+/// archive, one's own first, and by name. Without the number of documents.
+fn visible_labels(ctx: &Ctx, which: &str) -> std::result::Result<(Vec<Seen>, Taken), Response> {
+    // What one of them takes until it is told, most of it for its rule.
+    const EACH: i64 = 6000;
+    let w = format!("{} AND {which}", ctx.scope.labels());
+    let (labels, room) = {
+        let db = ctx.store().db_read();
+        let count: i64 = db.query_row(&format!("SELECT COUNT(*) FROM dms_labels l WHERE {w}"), params![], |r| r.get(0)).map_err(internal)?;
+        let room = Taken::of(count.saturating_mul(EACH)).ok_or_else(no_room)?;
+        (db.query_all(&format!("SELECT {LABEL_COLS} FROM dms_labels l WHERE {w} ORDER BY LOWER(l.name), l.id"), params![], label_row).map_err(internal)?, room)
+    };
+    let archives: HashMap<i64, (usize, &str)> = ctx.scope.archives.iter().enumerate().map(|(i, a)| (a.owner, (i, a.name.as_str()))).collect();
+    let others: Vec<i64> = labels.iter().map(|l| l.owner_id).filter(|o| !archives.contains_key(o)).collect::<HashSet<_>>().into_iter().collect();
+    let others = ctx.store().names_of(&others).map_err(internal)?;
+    let mut out: Vec<Seen> = labels
+        .into_iter()
+        .map(|label| {
+            let owner = match archives.get(&label.owner_id) {
+                Some((_, name)) => name.to_string(),
+                None => others.get(&label.owner_id).map(|(_, name)| name.clone()).unwrap_or_default(),
+            };
+            Seen { role: ctx.scope.role(label.owner_id).unwrap_or(Role::Viewer), owner, label }
+        })
+        .collect();
+    out.sort_by_key(|s| archives.get(&s.label.owner_id).map_or(usize::MAX, |(i, _)| *i));
+    Ok((out, room))
+}
+
+fn seen_label(ctx: &Ctx, kind: &str, id: &str) -> std::result::Result<Seen, Response> {
+    let id: i64 = id.parse().map_err(|_| not_found())?;
+    visible_labels(ctx, &format!("l.kind = '{kind}' AND l.id = {id}"))?.0.pop().ok_or_else(not_found)
+}
+
+/// A label one may change.
+fn own_label(ctx: &Ctx, kind: &str, id: &str) -> std::result::Result<Seen, Response> {
+    let seen = seen_label(ctx, kind, id)?;
+    if seen.role.can_write() { Ok(seen) } else { Err(forbidden()) }
 }
 
 fn slug(name: &str) -> String {
@@ -599,7 +745,13 @@ fn text_color(color: &str) -> &'static str {
     if hex.len() >= 6 && 0.299 * c(0) + 0.587 * c(2) + 0.114 * c(4) > 150.0 { "#000000" } else { "#ffffff" }
 }
 
-fn label_json(s: &Seen) -> Value {
+/// A single label, with the number of its documents.
+fn label_json(ctx: &Ctx, mut s: Seen) -> std::result::Result<Value, Response> {
+    s.label.docs = ctx.store().dms_label_docs(&s.label).map_err(internal)?;
+    Ok(describe_label(&s))
+}
+
+fn describe_label(s: &Seen) -> Value {
     let l = &s.label;
     let color = if l.color.starts_with('#') && l.color.len() == 7 { l.color.clone() } else { "#8b5e34".into() };
     let mut v = json!({
@@ -622,19 +774,10 @@ fn label_json(s: &Seen) -> Value {
     v
 }
 
-fn labels(ctx: &Ctx, kind: &str, p: &Params) -> Res {
-    let path = match kind {
-        "tag" => "tags",
-        "correspondent" => "correspondents",
-        _ => "document_types",
-    };
-    ok(page_of(ctx, p, path, label_list(ctx, kind, p)?))
-}
-
-fn label_list(ctx: &Ctx, kind: &str, p: &Params) -> std::result::Result<Vec<Value>, Response> {
-    let mut list: Vec<Seen> = visible_labels(ctx).map_err(internal)?.into_iter().filter(|s| s.label.kind == kind).collect();
+fn labels(ctx: &Ctx, path: &str, p: &Params) -> Res {
+    let (mut list, _room) = visible_labels(ctx, &format!("l.kind = '{}'", kind_of(path)))?;
     if let Some(f) = p.get("id__in") {
-        let want = ids(f);
+        let want: HashSet<i64> = ids(f).into_iter().collect();
         list.retain(|s| want.contains(&s.label.id));
     }
     for (key, exact) in [("name__icontains", false), ("name__iexact", true)] {
@@ -643,261 +786,268 @@ fn label_list(ctx: &Ctx, kind: &str, p: &Params) -> std::result::Result<Vec<Valu
             list.retain(|s| if exact { s.name().to_lowercase() == f } else { s.name().to_lowercase().contains(&f) });
         }
     }
-    Ok(list.iter().map(label_json).collect())
+    let docs = ctx.store().dms_label_counts(&ctx.scope.archives.iter().map(|a| a.owner).collect::<Vec<_>>()).map_err(internal)?;
+    for s in list.iter_mut() {
+        s.label.docs = docs.get(&s.label.id).copied().unwrap_or(0);
+    }
+    let page = Page::of(p, MOST_ENTRIES);
+    let ids: Vec<i64> = list.iter().map(|s| s.label.id).collect();
+    Ok(page.answer(ctx, p, path, &ids, page.cut(&list).iter().map(describe_label).collect()))
 }
 
 fn save_label(ctx: &Ctx, kind: &str, id: Option<&&str>, body: &Bytes) -> Res {
-    let v: Value = serde_json::from_slice(body).map_err(|_| bad("JSON parse error."))?;
-    let (owner, current) = match id {
-        Some(id) => {
-            let l = id.parse().ok().and_then(|i| ctx.app.store.dms_label(i).ok().flatten()).filter(|l| l.kind == kind).ok_or_else(not_found)?;
-            match ctx.scope.role(l.owner_id) {
-                Some(r) if r.can_write() => {}
-                Some(_) => return Err(forbidden()),
-                None => return Err(not_found()),
-            }
-            (l.owner_id, Some(l))
-        }
-        None => (ctx.user.id, None),
-    };
+    let v = read(body)?;
+    let current = id.map(|id| own_label(ctx, kind, id)).transpose()?;
+    let old = current.as_ref().map(|s| &s.label);
+    let owner = old.map_or(ctx.user.id, |l| l.owner_id);
     let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_string);
     let b = |k: &str| v.get(k).and_then(Value::as_bool);
     // A label of another archive carries its owner's name: not part of the label's own name.
-    let suffix = if owner == ctx.user.id { String::new() } else { format!(" ({})", display(&ctx.app, owner).1) };
-    let name = s("name").map(|n| n.strip_suffix(&suffix).filter(|_| !suffix.is_empty()).map(str::to_string).unwrap_or(n)).or_else(|| current.as_ref().map(|l| l.name.clone())).unwrap_or_default();
-    let algorithm = v.get("matching_algorithm").and_then(Value::as_u64).and_then(|n| ALGOS.get(n as usize)).map(|a| a.to_string()).or_else(|| current.as_ref().map(|l| l.algorithm.clone())).unwrap_or_else(|| "auto".into());
-    let matching = s("match").or_else(|| current.as_ref().map(|l| l.matching.clone())).unwrap_or_default();
-    let insensitive = b("is_insensitive").or_else(|| current.as_ref().map(|l| l.insensitive)).unwrap_or(true);
-    let color = s("color").or_else(|| current.as_ref().map(|l| l.color.clone())).unwrap_or_default();
-    let inbox = b("is_inbox_tag").or_else(|| current.as_ref().map(|l| l.inbox)).unwrap_or(false);
-    let id = ctx.app.store.dms_save_label(owner, current.as_ref().map(|l| l.id).unwrap_or(0), kind, &name, &color, &matching, &algorithm, insensitive, inbox).map_err(|e| json_response(StatusCode::BAD_REQUEST, json!({ "name": [e.to_string()] })))?;
-    let label = ctx.app.store.dms_labels(owner).map_err(internal)?.into_iter().find(|l| l.id == id).ok_or_else(not_found)?;
-    let who = if owner == ctx.user.id { String::new() } else { display(&ctx.app, owner).1 };
+    let suffix = current.as_ref().filter(|s| !s.owner.is_empty()).map(|s| format!(" ({})", s.owner));
+    let name = s("name").map(|n| suffix.and_then(|s| n.strip_suffix(&s).map(str::to_string)).unwrap_or(n)).or_else(|| old.map(|l| l.name.clone())).unwrap_or_default();
+    let algorithm = v.get("matching_algorithm").and_then(Value::as_u64).and_then(|n| ALGOS.get(n as usize)).copied().or_else(|| old.map(|l| l.algorithm.as_str())).unwrap_or("auto");
+    let matching = s("match").or_else(|| old.map(|l| l.matching.clone())).unwrap_or_default();
+    let insensitive = b("is_insensitive").or_else(|| old.map(|l| l.insensitive)).unwrap_or(true);
+    let color = s("color").or_else(|| old.map(|l| l.color.clone())).unwrap_or_default();
+    let inbox = b("is_inbox_tag").or_else(|| old.map(|l| l.inbox)).unwrap_or(false);
+    let saved = ctx.store().dms_save_label(owner, old.map_or(0, |l| l.id), kind, &name, &color, &matching, algorithm, insensitive, inbox);
+    let id = saved.map_err(|e| refused(e, |why| json!({ "name": [why] })))?;
     let code = if current.is_some() { StatusCode::OK } else { StatusCode::CREATED };
-    Ok(json_response(code, label_json(&Seen { label, role: Role::Owner, owner: who })))
+    Ok(json_response(code, label_json(ctx, seen_label(ctx, kind, &id.to_string())?)?))
 }
 
 fn delete_label(ctx: &Ctx, kind: &str, id: &str) -> Res {
-    let l = id.parse().ok().and_then(|i| ctx.app.store.dms_label(i).ok().flatten()).filter(|l| l.kind == kind).ok_or_else(not_found)?;
-    match ctx.scope.role(l.owner_id) {
-        Some(r) if r.can_write() => {}
-        Some(_) => return Err(forbidden()),
-        None => return Err(not_found()),
-    }
-    ctx.app.store.dms_delete_label(l.id).map_err(internal)?;
+    let label = own_label(ctx, kind, id)?.label;
+    ctx.store().dms_delete_label(label.id).map_err(internal)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
 // ------------------------------------------------------------- documents
 
-impl Store {
-    /// Documents of these archives and these single documents, whose
-    /// columns contain every one of the given words (`(column, word)`).
-    fn paperless_docs(&self, owners: &[i64], single: &[i64], trash: bool, words: &[(&str, String)]) -> Result<Vec<Doc>> {
-        if owners.is_empty() && single.is_empty() {
-            return Ok(Vec::new());
-        }
-        let list = |v: &[i64]| v.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-        let mut scope = Vec::new();
-        if !owners.is_empty() {
-            scope.push(format!("d.owner_id IN ({})", list(owners)));
-        }
-        if !single.is_empty() {
-            scope.push(format!("d.id IN ({})", list(single)));
-        }
-        let mut a = Args(Vec::new());
-        let mut w = format!("({}){}", scope.join(" OR "), if trash { " AND d.deleted > 0" } else { " AND d.deleted = 0" });
-        for (col, word) in words.iter().take(20) {
-            let p = a.add(format!("%{}%", like_literal(word)));
-            w += &format!(" AND {col} LIKE {p} ESCAPE '\\'");
-        }
-        let mut docs: Vec<Doc> = self.db_read().query_all(&format!("SELECT {DOC_COLS} FROM dms_docs d WHERE {w}"), a.0, doc_row)?;
-        self.dms_fill_tags(&mut docs)?;
-        Ok(docs)
-    }
-
-    /// The text of these documents, cut to `max` characters when given.
-    fn paperless_contents(&self, ids: &[i64], max: Option<usize>) -> Result<HashMap<i64, String>> {
-        if ids.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let list = ids.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-        let rows: Vec<(i64, String)> = self.db_read().query_all(&format!("SELECT id, content FROM dms_docs WHERE id IN ({list})"), Vec::<crate::db::Val>::new(), |r| Ok((r.get(0)?, r.get(1)?)))?;
-        Ok(rows.into_iter().map(|(id, c)| (id, match max { Some(m) => c.chars().take(m).collect(), None => c })).collect())
-    }
-
-    /// Who the archives (`doc` 0) and documents of these owners are shared with: `(owner, doc, user, can_edit)`.
-    fn paperless_shares(&self, owners: &[i64]) -> Result<Vec<(i64, i64, i64, bool)>> {
-        if owners.is_empty() {
-            return Ok(Vec::new());
-        }
-        let list = owners.iter().map(i64::to_string).collect::<Vec<_>>().join(",");
-        self.db_read().query_all(&format!("SELECT owner_id, doc_id, user_id, can_edit FROM dms_shares WHERE owner_id IN ({list})"), Vec::<crate::db::Val>::new(), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)? != 0)))
+/// The day of a time (in UTC, as told), in SQL.
+fn day(db: Backend, column: &str) -> String {
+    match db {
+        Backend::Sqlite => format!("STRFTIME('%Y-%m-%d', {column}, 'unixepoch')"),
+        Backend::Postgres => format!("TO_CHAR(TO_TIMESTAMP({column}) AT TIME ZONE 'UTC', 'YYYY-MM-DD')"),
     }
 }
 
-/// The documents one can open, narrowed by the text filters (the others are applied by [`matches`]).
-fn visible_docs(ctx: &Ctx, p: &Params, trash: bool) -> Result<Vec<Doc>> {
-    let mut words: Vec<(&str, String)> = Vec::new();
-    for (k, v) in &p.0 {
-        let col = match k.as_str() {
-            "title_content" | "query" | "text" | "title_search" | "search" => "d.search",
-            "title__icontains" => "LOWER(d.title)",
-            "content__icontains" => "LOWER(d.content)",
-            "original_filename__icontains" => "LOWER(d.file_name)",
+/// The date of a document, in SQL (see [`created_of`]).
+fn created(db: Backend) -> String {
+    format!("CASE WHEN d.created = '' THEN {} ELSE d.created END", day(db, "d.added"))
+}
+
+/// The filters of a document list, as conditions on `d` that begin with
+/// `AND`. As in Paperless one without a value is none.
+fn filters(p: &Params, db: Backend, a: &mut Args) -> std::result::Result<String, Response> {
+    let (mut w, mut count, mut words) = (String::new(), 0, 0);
+    for (k, v) in p.0.iter().map(|(k, v)| (k.as_str(), v.trim())).filter(|(_, v)| !v.is_empty()) {
+        let text = match k {
+            "title_content" | "query" | "text" | "title_search" | "search" => Some("d.search"),
+            "title__icontains" => Some("LOWER(d.title)"),
+            "content__icontains" => Some("LOWER(d.content)"),
+            "original_filename__icontains" => Some("LOWER(d.file_name)"),
+            _ => None,
+        };
+        if let Some(column) = text {
+            // Every one of the words, the first twenty.
+            for word in v.split_whitespace().take(20 - words) {
+                let word = if column == "d.search" { crate::filetext::normalize(word) } else { word.to_lowercase() };
+                w += &format!(" AND {column} LIKE {} ESCAPE '\\'", a.add(format!("%{}%", like_literal(&word))));
+                words += 1;
+            }
+        } else if let Some(condition) = filter(k, v, db, a)? {
+            w += &format!(" AND {condition}");
+            count += 1;
+            if count > MOST_FILTERS {
+                return Err(bad("Too many filters."));
+            }
+        }
+    }
+    Ok(w)
+}
+
+/// A filter as a condition on `d`; `None` for what isn't one.
+fn filter(key: &str, v: &str, db: Backend, a: &mut Args) -> std::result::Result<Option<String>, Response> {
+    // What isn't a number, and a list without one, finds nothing.
+    let one = v.parse::<i64>().unwrap_or(-1);
+    let list = || {
+        let ids = ids(v);
+        if ids.len() > MOST_IDS { Err(bad(&format!("At most {MOST_IDS} at once."))) } else { Ok(if ids.is_empty() { "-1".to_string() } else { sql_list(&ids) }) }
+    };
+    let when = |c: &str, yes: bool| if yes { format!("({c})") } else { format!("NOT ({c})") };
+    let tagged = |tags: &str| format!("d.id IN (SELECT doc_id FROM dms_doc_tags WHERE tag_id IN ({tags}))");
+    Ok(Some(match key {
+        "id" => format!("d.id = {one}"),
+        "id__in" => format!("d.id IN ({})", list()?),
+        "correspondent__id" => format!("d.correspondent_id = {one}"),
+        "correspondent__id__in" => format!("d.correspondent_id IN ({})", list()?),
+        "correspondent__id__none" => format!("d.correspondent_id NOT IN ({})", list()?),
+        "correspondent__isnull" => when("d.correspondent_id = 0", truthy(v)),
+        "document_type__id" => format!("d.type_id = {one}"),
+        "document_type__id__in" => format!("d.type_id IN ({})", list()?),
+        "document_type__id__none" => format!("d.type_id NOT IN ({})", list()?),
+        "document_type__isnull" => when("d.type_id = 0", truthy(v)),
+        "storage_path__id" | "storage_path__id__in" | "custom_fields__id__all" | "custom_fields__id__in" => "1 = 0".into(),
+        "storage_path__isnull" => when("1 = 1", truthy(v)),
+        "has_custom_fields" => when("1 = 0", truthy(v)),
+        "tags__id" => tagged(&one.to_string()),
+        "tags__id__all" => {
+            let tags = ids(v);
+            if tags.len() > super::MAX_TAGS {
+                return Err(bad("Too many tags."));
+            }
+            if tags.is_empty() { "1 = 1".into() } else { tags.iter().map(|t| tagged(&t.to_string())).collect::<Vec<_>>().join(" AND ") }
+        }
+        "tags__id__in" => tagged(&list()?),
+        "tags__id__none" => when(&tagged(&list()?), false),
+        "is_tagged" => when("EXISTS (SELECT 1 FROM dms_doc_tags t JOIN dms_labels l ON l.id = t.tag_id WHERE t.doc_id = d.id AND l.inbox = 0)", truthy(v)),
+        "is_in_inbox" => when(IN_INBOX, truthy(v)),
+        "archive_serial_number" => format!("d.asn = {one}"),
+        "archive_serial_number__isnull" => when("d.asn = 0", truthy(v)),
+        "archive_serial_number__gt" => format!("d.asn > 0 AND d.asn > {one}"),
+        "archive_serial_number__gte" => format!("d.asn > 0 AND d.asn >= {one}"),
+        "archive_serial_number__lt" => format!("d.asn > 0 AND d.asn < {one}"),
+        "archive_serial_number__lte" => format!("d.asn > 0 AND d.asn <= {one}"),
+        "owner__id" | "shared_by__id" => format!("d.owner_id = {one}"),
+        "owner__id__in" => format!("d.owner_id IN ({})", list()?),
+        "owner__id__none" => format!("d.owner_id NOT IN ({})", list()?),
+        "owner__isnull" => when("1 = 0", truthy(v)),
+        "mime_type" => format!("LOWER(d.content_type) = {}", a.add(v.to_lowercase())),
+        _ => {
+            let Some((field, asked)) = key.split_once("__") else { return Ok(None) };
+            let date = match field {
+                "created" => created(db),
+                "added" => day(db, "d.added"),
+                "modified" => day(db, "d.modified"),
+                _ => return Ok(None),
+            };
+            let op = match asked.strip_prefix("date__").unwrap_or(asked) {
+                "gt" => ">",
+                "gte" => ">=",
+                "lt" => "<",
+                "lte" => "<=",
+                part @ ("year" | "month" | "day") => {
+                    let (from, long) = match part {
+                        "year" => (1, 4),
+                        "month" => (6, 2),
+                        _ => (9, 2),
+                    };
+                    return Ok(Some(format!("SUBSTR({date}, {from}, {long}) = {}", a.add(format!("{one:0>long$}")))));
+                }
+                _ => return Ok(None),
+            };
+            // Also a time: its day counts.
+            let v = super::dates::clean(v.get(..10).unwrap_or(v)).filter(|d| !d.is_empty()).ok_or_else(|| bad("Enter a valid date."))?;
+            format!("{date} {op} {}", a.add(v))
+        }
+    }))
+}
+
+/// The order asked for (`-created,id`), in SQL.
+fn ordering(asked: &str, db: Backend) -> String {
+    let mut terms: Vec<String> = Vec::new();
+    for term in asked.split(',').map(str::trim) {
+        let (dir, field) = term.strip_prefix('-').map_or(("ASC", term), |f| ("DESC", f));
+        let label = |column: &str| format!("COALESCE((SELECT LOWER(name) FROM dms_labels WHERE id = d.{column}), '')");
+        let by = match field {
+            "created" => format!("{} {dir}, d.added", created(db)),
+            "added" => "d.added".into(),
+            "modified" => "d.modified".into(),
+            "title" => "LOWER(d.title)".into(),
+            "archive_serial_number" => "d.asn".into(),
+            "correspondent__name" => label("correspondent_id"),
+            "document_type__name" => label("type_id"),
+            "owner" => "d.owner_id".into(),
+            "mime_type" => "d.content_type".into(),
+            "num_notes" => "CASE WHEN d.note = '' THEN 0 ELSE 1 END".into(),
+            "id" => "d.id".into(),
             _ => continue,
         };
-        for w in v.split_whitespace() {
-            let w = if col == "d.search" { crate::filetext::normalize(w) } else { w.to_lowercase() };
-            words.push((col, w));
+        terms.push(format!("{by} {dir}"));
+        if terms.len() == MOST_TERMS {
+            break;
         }
     }
-    let (owners, single) = if trash {
-        (ctx.scope.archives.iter().filter(|(_, r)| r.can_write()).map(|(o, _)| *o).collect(), Vec::new())
-    } else {
-        (ctx.scope.owners(), ctx.scope.single.clone())
-    };
-    ctx.app.store.paperless_docs(&owners, &single, trash, &words)
-}
-
-/// Whether a document passes the other filters of a document list.
-fn matches(d: &Doc, p: &Params, inbox: &HashSet<i64>) -> bool {
-    let date_cmp = |date: &str, op: &str, v: &str| {
-        let v = v.get(..10).unwrap_or(v);
-        match op {
-            "gt" => date > v,
-            "gte" => date >= v,
-            "lt" => date < v,
-            "lte" => date <= v,
-            _ => true,
-        }
-    };
-    let created = created_of(d);
-    for (k, v) in &p.0 {
-        let one = || v.trim().parse::<i64>().unwrap_or(-1);
-        let pass = match k.as_str() {
-            "id" => d.id == one(),
-            "id__in" => ids(v).contains(&d.id),
-            "correspondent__id" => d.correspondent == one(),
-            "correspondent__id__in" => ids(v).contains(&d.correspondent),
-            "correspondent__id__none" => !ids(v).contains(&d.correspondent),
-            "correspondent__isnull" => (d.correspondent == 0) == truthy(v),
-            "document_type__id" => d.doc_type == one(),
-            "document_type__id__in" => ids(v).contains(&d.doc_type),
-            "document_type__id__none" => !ids(v).contains(&d.doc_type),
-            "document_type__isnull" => (d.doc_type == 0) == truthy(v),
-            "storage_path__id" | "storage_path__id__in" | "custom_fields__id__all" | "custom_fields__id__in" => false,
-            "storage_path__isnull" => truthy(v),
-            "has_custom_fields" => !truthy(v),
-            "tags__id" => d.tags.contains(&one()),
-            "tags__id__all" => ids(v).iter().all(|t| d.tags.contains(t)),
-            "tags__id__in" => ids(v).iter().any(|t| d.tags.contains(t)),
-            "tags__id__none" => !ids(v).iter().any(|t| d.tags.contains(t)),
-            "is_tagged" => d.tags.iter().any(|t| !inbox.contains(t)) == truthy(v),
-            "is_in_inbox" => d.tags.iter().any(|t| inbox.contains(t)) == truthy(v),
-            "archive_serial_number" => d.asn == one(),
-            "archive_serial_number__isnull" => (d.asn == 0) == truthy(v),
-            "archive_serial_number__gt" => d.asn > 0 && d.asn > one(),
-            "archive_serial_number__gte" => d.asn > 0 && d.asn >= one(),
-            "archive_serial_number__lt" => d.asn > 0 && d.asn < one(),
-            "archive_serial_number__lte" => d.asn > 0 && d.asn <= one(),
-            "owner__id" | "shared_by__id" => d.owner_id == one(),
-            "owner__id__in" => ids(v).contains(&d.owner_id),
-            "owner__id__none" => !ids(v).contains(&d.owner_id),
-            "owner__isnull" => !truthy(v),
-            "mime_type" => d.content_type.eq_ignore_ascii_case(v),
-            "created__year" => created.get(..4) == Some(v.as_str()),
-            "created__month" => created.get(5..7).and_then(|m| m.parse::<i64>().ok()) == v.parse().ok(),
-            "created__day" => created.get(8..10).and_then(|m| m.parse::<i64>().ok()) == v.parse().ok(),
-            k => {
-                let field = |f: &str| match f {
-                    "created" => Some(created.clone()),
-                    "added" => Some(ymd(d.added)),
-                    "modified" => Some(ymd(d.modified)),
-                    _ => None,
-                };
-                let mut parts = k.split("__");
-                let (f, a, b) = (parts.next().unwrap_or(""), parts.next().unwrap_or(""), parts.next().unwrap_or(""));
-                let op = if a == "date" { b } else { a };
-                match field(f) {
-                    Some(date) if !op.is_empty() && !v.is_empty() => date_cmp(&date, op, v),
-                    _ => true,
-                }
-            }
-        };
-        if !pass {
-            return false;
-        }
+    if terms.is_empty() {
+        return ordering("-created", db);
     }
-    true
+    format!("{}, d.id DESC", terms.join(", "))
 }
 
-/// Sort as `ordering` asks (`-created,id`).
-fn sort(docs: &mut [Doc], ordering: &str, names: &HashMap<i64, String>) {
-    let terms: Vec<(bool, String)> = ordering.split(',').map(str::trim).filter(|t| !t.is_empty()).map(|t| (t.starts_with('-'), t.trim_start_matches('-').to_string())).collect();
-    let terms = if terms.is_empty() { vec![(true, "created".to_string())] } else { terms };
-    let name = |id: i64| names.get(&id).map(|n| n.to_lowercase()).unwrap_or_default();
-    docs.sort_by(|a, b| {
-        for (desc, f) in &terms {
-            let o = match f.as_str() {
-                "created" => created_of(a).cmp(&created_of(b)).then(a.added.cmp(&b.added)),
-                "added" => a.added.cmp(&b.added),
-                "modified" => a.modified.cmp(&b.modified),
-                "title" => a.title.to_lowercase().cmp(&b.title.to_lowercase()),
-                "archive_serial_number" => a.asn.cmp(&b.asn),
-                "correspondent__name" => name(a.correspondent).cmp(&name(b.correspondent)),
-                "document_type__name" => name(a.doc_type).cmp(&name(b.doc_type)),
-                "owner" => a.owner_id.cmp(&b.owner_id),
-                "mime_type" => a.content_type.cmp(&b.content_type),
-                "num_notes" => (!a.note.trim().is_empty()).cmp(&!b.note.trim().is_empty()),
-                "id" => a.id.cmp(&b.id),
-                _ => std::cmp::Ordering::Equal,
-            };
-            let o = if *desc { o.reverse() } else { o };
-            if o != std::cmp::Ordering::Equal {
-                return o;
-            }
-        }
-        b.id.cmp(&a.id)
-    });
+/// The ids of the documents a list has, on all its pages.
+fn find(ctx: &Ctx, p: &Params, trash: bool) -> std::result::Result<Vec<i64>, Response> {
+    let db = ctx.store().db_read();
+    let mut a = Args(Vec::new());
+    let mut which = if trash { ctx.scope.trash() } else { ctx.scope.docs() };
+    which += &filters(p, db.backend(), &mut a)?;
+    let order = ordering(p.get("ordering").unwrap_or(""), db.backend());
+    let ids: Vec<i64> = db.query_all(&format!("SELECT d.id FROM dms_docs d WHERE {which} ORDER BY {order} LIMIT {}", MOST_FOUND + 1), a.0, |r| r.get(0)).map_err(internal)?;
+    if ids.len() > MOST_FOUND {
+        return Err(bad("Too many documents: narrow the list down."));
+    }
+    Ok(ids)
 }
 
-/// What is needed to describe documents: who they are shared with, and names.
-struct Shares {
-    /// Per owner: the people the whole archive is shared with (`user`, `can_edit`).
-    archive: HashMap<i64, Vec<(i64, bool)>>,
-    doc: HashMap<i64, Vec<(i64, bool)>>,
-}
+impl Store {
+    /// How much text these documents have, in bytes: what was read, and the rest.
+    fn paperless_sizes(&self, ids: &str) -> Result<HashMap<i64, (i64, i64)>> {
+        let sizes = "SELECT id, OCTET_LENGTH(content), OCTET_LENGTH(note) + OCTET_LENGTH(title) + OCTET_LENGTH(file_name) + OCTET_LENGTH(auto) FROM dms_docs";
+        Ok(self.db_read().query_all(&format!("{sizes} WHERE id IN ({ids})"), params![], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.into_iter().collect())
+    }
 
-impl Shares {
-    fn load(ctx: &Ctx, docs: &[Doc]) -> Result<Shares> {
-        let owners: Vec<i64> = docs.iter().map(|d| d.owner_id).collect::<HashSet<_>>().into_iter().collect();
-        let mut s = Shares { archive: HashMap::new(), doc: HashMap::new() };
-        for (owner, doc, user, edit) in ctx.app.store.paperless_shares(&owners)? {
-            if doc == 0 {
-                s.archive.entry(owner).or_default().push((user, edit));
-            } else {
-                s.doc.entry(doc).or_default().push((user, edit));
-            }
-        }
-        Ok(s)
+    /// What these documents say: `whole` of them everything, the others their beginning.
+    fn paperless_texts(&self, ids: &str, whole: &[i64]) -> Result<HashMap<i64, String>> {
+        let text = if whole.is_empty() { format!("SUBSTR(content, 1, {SHORT_TEXT})") } else { format!("CASE WHEN id IN ({}) THEN content ELSE SUBSTR(content, 1, {SHORT_TEXT}) END", sql_list(whole)) };
+        Ok(self.db_read().query_all(&format!("SELECT id, {text} FROM dms_docs WHERE id IN ({ids})"), params![], |r| Ok((r.get(0)?, r.get(1)?)))?.into_iter().collect())
     }
 }
 
-fn note_json(ctx: &Ctx, d: &Doc) -> Value {
-    if d.note.trim().is_empty() {
+/// What else is told about some documents: who they are shared with (all of
+/// them only to their owner, others learn about themselves), and the names
+/// of those who wrote notes.
+struct About {
+    /// Per owner whose whole archive is shared, and per document: `(account, can_edit)`.
+    archives: HashMap<i64, Vec<(i64, bool)>>,
+    docs: HashMap<i64, Vec<(i64, bool)>>,
+    names: HashMap<i64, (String, String)>,
+}
+
+impl About {
+    fn load(ctx: &Ctx, docs: &[Doc]) -> Result<About> {
+        let mut about = About { archives: HashMap::new(), docs: HashMap::new(), names: HashMap::new() };
+        if docs.is_empty() {
+            return Ok(about);
+        }
+        let ids = sql_list(&docs.iter().map(|d| d.id).collect::<Vec<_>>());
+        let shares: Vec<(i64, i64, i64, bool)> = ctx.store().db_read().query_all(
+            &format!("SELECT owner_id, doc_id, user_id, can_edit FROM dms_shares WHERE (owner_id = ?1 OR user_id = ?1) AND (doc_id = 0 OR doc_id IN ({ids})) ORDER BY user_id"),
+            [ctx.user.id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get::<_, i64>(3)? != 0)),
+        )?;
+        for (owner, doc, user, edit) in shares {
+            if doc == 0 { about.archives.entry(owner) } else { about.docs.entry(doc) }.or_default().push((user, edit));
+        }
+        let writers: Vec<i64> = docs.iter().filter(|d| !d.note.is_empty()).map(|d| d.added_by).collect::<HashSet<_>>().into_iter().collect();
+        about.names = ctx.store().names_of(&writers)?;
+        Ok(about)
+    }
+}
+
+fn note_json(d: &Doc, about: &About) -> Value {
+    if d.note.is_empty() {
         return json!([]);
     }
-    let (email, name) = display(&ctx.app, d.added_by);
+    let (email, name) = about.names.get(&d.added_by).cloned().unwrap_or_default();
     let (first, last) = split_name(&name);
     json!([{ "id": 1, "note": d.note, "created": rfc(d.modified), "user": { "id": d.added_by, "username": email, "first_name": first, "last_name": last } }])
 }
 
-fn doc_json(ctx: &Ctx, d: &Doc, shares: &Shares, content: Option<&String>) -> Value {
-    let all: Vec<(i64, bool)> = shares.archive.get(&d.owner_id).into_iter().flatten().chain(shares.doc.get(&d.id).into_iter().flatten()).copied().collect();
-    let view: Vec<i64> = all.iter().filter(|(_, e)| !e).map(|(u, _)| *u).collect::<HashSet<_>>().into_iter().collect();
-    let edit: Vec<i64> = all.iter().filter(|(_, e)| *e).map(|(u, _)| *u).collect::<HashSet<_>>().into_iter().collect();
-    let can_change = ctx.scope.role(d.owner_id).is_some_and(|r| r.can_write()) || edit.contains(&ctx.user.id);
+fn doc_json(ctx: &Ctx, d: &Doc, about: &About, content: String) -> Value {
+    let all = || about.archives.get(&d.owner_id).into_iter().chain(about.docs.get(&d.id)).flatten();
+    let people = |edits: bool| all().filter(|(_, e)| *e == edits).map(|(u, _)| *u).collect::<BTreeSet<i64>>();
+    let (view, edit) = (people(false), people(true));
+    let can_change = ctx.scope.files(d.owner_id) || edit.contains(&ctx.user.id);
     let pdf = d.content_type.eq_ignore_ascii_case("application/pdf");
     json!({
         "id": d.id,
@@ -905,7 +1055,7 @@ fn doc_json(ctx: &Ctx, d: &Doc, shares: &Shares, content: Option<&String>) -> Va
         "document_type": some_id(d.doc_type),
         "storage_path": Value::Null,
         "title": d.title,
-        "content": content.cloned().unwrap_or_default(),
+        "content": content,
         "tags": d.tags,
         "created": created_of(d),
         "created_date": created_of(d),
@@ -917,92 +1067,93 @@ fn doc_json(ctx: &Ctx, d: &Doc, shares: &Shares, content: Option<&String>) -> Va
         "archived_file_name": if pdf { json!(d.file_name) } else { Value::Null },
         "owner": d.owner_id,
         "user_can_change": can_change,
-        "is_shared_by_requester": d.owner_id == ctx.user.id && !all.is_empty(),
+        "is_shared_by_requester": d.owner_id == ctx.user.id && all().next().is_some(),
         "permissions": { "view": { "users": view, "groups": [] }, "change": { "users": edit, "groups": [] } },
-        "notes": note_json(ctx, d),
+        "notes": note_json(d, about),
         "custom_fields": [],
         "page_count": Value::Null,
         "mime_type": d.content_type,
     })
 }
 
-/// Only the fields asked for with `fields=a,b`.
-fn project(v: Value, fields: Option<&str>) -> Value {
-    let Some(fields) = fields.filter(|f| !f.trim().is_empty()) else { return v };
-    let want: Vec<&str> = fields.split(',').map(str::trim).collect();
-    match v {
-        Value::Object(m) => Value::Object(m.into_iter().filter(|(k, _)| want.contains(&k.as_str())).collect()),
-        v => v,
+/// The fields asked for with `fields=a,b`; `None` for all.
+fn fields(p: &Params) -> Option<HashSet<&str>> {
+    p.get("fields").filter(|f| !f.trim().is_empty()).map(|f| f.split(',').map(str::trim).collect())
+}
+
+fn project(v: Value, fields: Option<&HashSet<&str>>) -> Value {
+    match (v, fields) {
+        (Value::Object(m), Some(want)) => Value::Object(m.into_iter().filter(|(k, _)| want.contains(k.as_str())).collect()),
+        (v, _) => v,
     }
 }
 
-fn documents(ctx: &Ctx, p: &Params) -> Res {
-    list_documents(ctx, p, false, "documents")
-}
-
-fn list_documents(ctx: &Ctx, p: &Params, trash: bool, path: &str) -> Res {
-    let mut docs = visible_docs(ctx, p, trash).map_err(internal)?;
-    let labels = visible_labels(ctx).map_err(internal)?;
-    let inbox: HashSet<i64> = labels.iter().filter(|l| l.label.inbox).map(|l| l.label.id).collect();
-    docs.retain(|d| matches(d, p, &inbox));
-    let names: HashMap<i64, String> = labels.iter().map(|l| (l.label.id, l.name())).collect();
-    sort(&mut docs, p.get("ordering").unwrap_or(""), &names);
-    check_page(p, docs.len())?;
-    let size = p.num("page_size").unwrap_or(25).clamp(1, 100_000) as usize;
-    let page = p.num("page").unwrap_or(1).max(1) as usize;
-    let shown: Vec<i64> = docs.iter().skip((page - 1) * size).take(size).map(|d| d.id).collect();
-    let fields = p.get("fields");
-    let wants_content = fields.is_none_or(|f| f.split(',').any(|x| x.trim() == "content"));
-    let contents = if wants_content { ctx.app.store.paperless_contents(&shown, p.flag("truncate_content").then_some(300)).map_err(internal)? } else { HashMap::new() };
-    let page_docs: Vec<Doc> = docs.iter().filter(|d| shown.contains(&d.id)).cloned().collect();
-    let shares = Shares::load(ctx, &page_docs).map_err(internal)?;
-    // Each listed document once in `all`; only the page is described in full.
-    let all: Vec<Value> = docs.iter().map(|d| if shown.contains(&d.id) { project(doc_json(ctx, d, &shares, contents.get(&d.id)), fields) } else { json!({ "id": d.id }) }).collect();
-    let mut v = page_of(ctx, p, path, all);
-    if let Some(results) = v["results"].as_array_mut() {
-        for r in results.iter_mut() {
-            if let Some(f) = fields
-                && !f.split(',').any(|x| x.trim() == "id")
-                && let Some(m) = r.as_object_mut()
-            {
-                m.remove("id");
-            }
+/// `GET /api/documents/` and `/api/trash/`.
+fn documents(ctx: &Ctx, p: &Params, path: &str) -> Res {
+    let fields = fields(p);
+    let ids_only = fields.as_ref().is_some_and(|f| f.len() == 1 && f.contains("id"));
+    let all = find(ctx, p, path == "trash")?;
+    let page = Page::of(p, if ids_only { MOST_ENTRIES } else { MOST_DOCS });
+    let shown = page.cut(&all);
+    if shown.is_empty() && page.number > 1 {
+        return Err(detail(StatusCode::NOT_FOUND, "Invalid page."));
+    }
+    if ids_only || shown.is_empty() {
+        return Ok(page.answer(ctx, p, path, &all, shown.iter().map(|id| json!({ "id": id })).collect()));
+    }
+    let (store, list) = (ctx.store(), sql_list(shown));
+    let sizes = store.paperless_sizes(&list).map_err(internal)?;
+    let texts = fields.as_ref().is_none_or(|f| f.contains("content"));
+    // The documents whose whole text there is room for, and how much is told.
+    let (mut whole, mut told, mut left) = (Vec::new(), 0, MOST_TEXT);
+    for id in shown {
+        let Some((text, rest)) = sizes.get(id) else { continue };
+        told += rest;
+        if texts && !p.flag("truncate_content") && *text <= left {
+            whole.push(*id);
+            told += text;
+            left -= text;
         }
     }
-    ok(v)
+    // Everything is here twice, as it was read and as it is told, and each
+    // document takes some more.
+    let _room = Taken::of(2 * told + 8000 * shown.len() as i64).ok_or_else(no_room)?;
+    let mut texts = if texts { store.paperless_texts(&list, &whole).map_err(internal)? } else { HashMap::new() };
+    let docs = store.dms_docs(shown).map_err(internal)?;
+    let about = About::load(ctx, &docs).map_err(internal)?;
+    let results = docs.iter().map(|d| project(doc_json(ctx, d, &about, texts.remove(&d.id).unwrap_or_default()), fields.as_ref())).collect();
+    Ok(page.answer(ctx, p, path, &all, results))
 }
 
 /// A document and one's role on it (`404` when one can't open it).
 fn open(ctx: &Ctx, id: &str) -> std::result::Result<(Doc, Role), Response> {
-    let d = id.parse().ok().and_then(|i| ctx.app.store.dms_doc(i).ok().flatten()).ok_or_else(not_found)?;
-    let role = ctx.app.store.dms_doc_role(ctx.user.id, &d).map_err(internal)?.ok_or_else(not_found)?;
+    let id = id.parse().map_err(|_| not_found())?;
+    let d = ctx.store().dms_doc(id).map_err(internal)?.ok_or_else(not_found)?;
+    let role = ctx.store().dms_doc_role(ctx.user.id, &d).map_err(internal)?.ok_or_else(not_found)?;
     Ok((d, role))
 }
 
-fn describe(ctx: &Ctx, d: &Doc) -> Res {
-    let shares = Shares::load(ctx, std::slice::from_ref(d)).map_err(internal)?;
-    let content = ctx.app.store.dms_content(d.id).map_err(internal)?;
-    ok(doc_json(ctx, d, &shares, Some(&content)))
+/// A document one may change.
+fn open_writable(ctx: &Ctx, id: &str) -> std::result::Result<Doc, Response> {
+    let (d, role) = open(ctx, id)?;
+    if role.can_write() { Ok(d) } else { Err(forbidden()) }
+}
+
+fn describe(ctx: &Ctx, d: &Doc) -> Result<Value> {
+    let about = About::load(ctx, std::slice::from_ref(d))?;
+    Ok(doc_json(ctx, d, &about, ctx.store().dms_content(d.id)?))
 }
 
 fn document(ctx: &Ctx, id: &str, p: &Params) -> Res {
     let (d, _) = open(ctx, id)?;
-    let shares = Shares::load(ctx, std::slice::from_ref(&d)).map_err(internal)?;
-    let content = ctx.app.store.dms_content(d.id).map_err(internal)?;
-    ok(project(doc_json(ctx, &d, &shares, Some(&content)), p.get("fields")))
+    ok(project(describe(ctx, &d).map_err(internal)?, fields(p).as_ref()))
 }
 
 /// `PATCH`/`PUT /api/documents/<id>/`: title, date, correspondent, type,
 /// tags, archive serial number; `remove_inbox_tags` takes it out of the inbox.
 fn update_document(ctx: &Ctx, id: &str, body: &Bytes) -> Res {
-    let (d, role) = open(ctx, id)?;
-    if !role.can_write() {
-        return Err(forbidden());
-    }
-    let v: Value = serde_json::from_slice(body).map_err(|_| bad("JSON parse error."))?;
-    // Labels belong to the archive: who has the document alone changes the rest.
-    let in_archive = ctx.scope.role(d.owner_id).is_some_and(|r| r.can_write());
-    let id_of = |k: &str| v.get(k).map(|x| x.as_i64().unwrap_or(0));
+    let d = open_writable(ctx, id)?;
+    let v = read(body)?;
     let mut u = Update { title: v.get("title").and_then(Value::as_str).map(str::to_string), ..Default::default() };
     if let Some(c) = v.get("created").and_then(Value::as_str) {
         let c = c.get(..10).unwrap_or(c);
@@ -1011,28 +1162,26 @@ fn update_document(ctx: &Ctx, id: &str, body: &Bytes) -> Res {
             u.created = Some(c.to_string());
         }
     }
-    if in_archive {
-        u.correspondent = id_of("correspondent");
-        u.doc_type = id_of("document_type");
-        u.asn = id_of("archive_serial_number");
-        let mut tags: Option<Vec<i64>> = v.get("tags").and_then(Value::as_array).map(|l| l.iter().filter_map(Value::as_i64).collect());
+    // Labels belong to the archive: who has the document alone changes the rest.
+    if ctx.scope.files(d.owner_id) {
+        let id_of = |k: &str| v.get(k).map(|x| id_in(x).ok_or_else(|| json_response(StatusCode::BAD_REQUEST, json!({ k: ["A valid integer is required."] })))).transpose();
+        u.correspondent = id_of("correspondent")?;
+        u.doc_type = id_of("document_type")?;
+        u.asn = id_of("archive_serial_number")?;
+        u.tags = v.get("tags").filter(|t| t.is_array()).map(ids_in).transpose()?;
         if v.get("remove_inbox_tags").and_then(Value::as_bool) == Some(true) {
-            let inbox: Vec<i64> = ctx.app.store.dms_labels(d.owner_id).map_err(internal)?.into_iter().filter(|l| l.inbox).map(|l| l.id).collect();
-            tags = Some(tags.unwrap_or(d.tags.clone()).into_iter().filter(|t| !inbox.contains(t)).collect());
+            let inbox = ctx.store().dms_inbox(d.owner_id).map_err(internal)?;
+            u.tags = Some(u.tags.unwrap_or(d.tags).into_iter().filter(|t| !inbox.contains(t)).collect());
         }
-        u.tags = tags;
     }
-    let d = ctx.app.store.dms_update(d.id, &u).map_err(bad)?;
+    let d = ctx.store().dms_update(d.id, &u).map_err(internal)?;
     super::wake();
-    describe(ctx, &d)
+    describe(ctx, &d).map_err(internal).and_then(ok)
 }
 
 fn delete_document(ctx: &Ctx, id: &str) -> Res {
-    let (d, role) = open(ctx, id)?;
-    if !role.can_write() {
-        return Err(forbidden());
-    }
-    ctx.app.store.dms_trash(d.id, true).map_err(internal)?;
+    let d = open_writable(ctx, id)?;
+    ctx.store().dms_trash(d.id, true).map_err(internal)?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
@@ -1060,34 +1209,32 @@ fn metadata(ctx: &Ctx, id: &str) -> Res {
     }))
 }
 
+fn notes_of(ctx: &Ctx, d: &Doc) -> Res {
+    ok(note_json(d, &About::load(ctx, std::slice::from_ref(d)).map_err(internal)?))
+}
+
 fn notes(ctx: &Ctx, id: &str) -> Res {
-    let (d, _) = open(ctx, id)?;
-    ok(note_json(ctx, &d))
+    notes_of(ctx, &open(ctx, id)?.0)
 }
 
 /// A new note is added to the document's note, below what is there.
 fn add_note(ctx: &Ctx, id: &str, body: &Bytes) -> Res {
-    let (d, role) = open(ctx, id)?;
-    if !role.can_write() {
-        return Err(forbidden());
-    }
-    let v: Value = serde_json::from_slice(body).map_err(|_| bad("JSON parse error."))?;
+    let d = open_writable(ctx, id)?;
+    let v = read(body)?;
     let text = v["note"].as_str().unwrap_or("").trim().to_string();
     if text.is_empty() {
         return Err(bad("The note is empty."));
     }
     let note = if d.note.trim().is_empty() { text } else { format!("{}\n\n{text}", d.note.trim_end()) };
-    let d = ctx.app.store.dms_update(d.id, &Update { note: Some(note), ..Default::default() }).map_err(bad)?;
-    ok(note_json(ctx, &d))
+    if note.chars().count() > super::MAX_NOTE {
+        return Err(bad("The note is too long."));
+    }
+    notes_of(ctx, &ctx.store().dms_update(d.id, &Update { note: Some(note), ..Default::default() }).map_err(internal)?)
 }
 
 fn delete_note(ctx: &Ctx, id: &str) -> Res {
-    let (d, role) = open(ctx, id)?;
-    if !role.can_write() {
-        return Err(forbidden());
-    }
-    let d = ctx.app.store.dms_update(d.id, &Update { note: Some(String::new()), ..Default::default() }).map_err(bad)?;
-    ok(note_json(ctx, &d))
+    let d = open_writable(ctx, id)?;
+    notes_of(ctx, &ctx.store().dms_update(d.id, &Update { note: Some(String::new()), ..Default::default() }).map_err(internal)?)
 }
 
 /// What was assigned automatically (or would be).
@@ -1100,284 +1247,210 @@ fn suggestions(ctx: &Ctx, id: &str) -> Res {
     ok(json!({ "correspondents": one("correspondent"), "document_types": one("type"), "tags": tags, "storage_paths": [], "dates": dates }))
 }
 
+/// The documents a request names; nothing is done when one of them isn't
+/// there or not one's to change.
+fn named(ctx: &Ctx, ids: &[i64], trash: bool) -> std::result::Result<Vec<Place>, Response> {
+    let docs = ctx.store().dms_places(ids).map_err(internal)?;
+    let there: HashSet<i64> = docs.iter().map(|d| d.id).collect();
+    if ids.iter().any(|id| !there.contains(id)) || docs.iter().any(|d| ctx.scope.role(d.owner).is_none()) {
+        return Err(not_found());
+    }
+    if docs.iter().any(|d| !ctx.scope.files(d.owner) || (trash && !d.deleted)) {
+        return Err(forbidden());
+    }
+    Ok(docs)
+}
+
 fn bulk_edit(ctx: &Ctx, body: &Bytes) -> Res {
-    let v: Value = serde_json::from_slice(body).map_err(|_| bad("JSON parse error."))?;
-    let list: Vec<i64> = v["documents"].as_array().into_iter().flatten().filter_map(Value::as_i64).take(1000).collect();
-    let method = v["method"].as_str().unwrap_or("");
+    let v = read(body)?;
     let par = &v["parameters"];
-    let id_list = |k: &str| par[k].as_array().into_iter().flatten().filter_map(Value::as_i64).collect::<Vec<i64>>();
-    for id in &list {
-        let (d, role) = open(ctx, &id.to_string())?;
-        if !role.can_write() || !ctx.scope.role(d.owner_id).is_some_and(|r| r.can_write()) {
-            return Err(forbidden());
+    let one = |k: &str| id_in(&par[k]).ok_or_else(|| bad("A valid integer is required."));
+    let (mut add, mut remove, mut u) = (Vec::new(), HashSet::new(), Update::default());
+    match v["method"].as_str().unwrap_or("") {
+        "add_tag" => add.push(one("tag")?),
+        "remove_tag" => {
+            remove.insert(one("tag")?);
         }
-        let mut u = Update::default();
-        let mut tags = d.tags.clone();
-        match method {
-            "add_tag" => tags.extend(par["tag"].as_i64()),
-            "remove_tag" => tags.retain(|t| Some(*t) != par["tag"].as_i64()),
-            "modify_tags" => {
-                let remove = id_list("remove_tags");
-                tags.retain(|t| !remove.contains(t));
-                tags.extend(id_list("add_tags"));
+        "modify_tags" => {
+            add = ids_in(&par["add_tags"])?;
+            remove = ids_in(&par["remove_tags"])?.into_iter().collect();
+        }
+        "set_correspondent" => u.correspondent = Some(one("correspondent")?),
+        "set_document_type" => u.doc_type = Some(one("document_type")?),
+        "delete" | "set_storage_path" | "modify_custom_fields" | "reprocess" => {}
+        method => return Err(bad(&format!("Unsupported method {method}."))),
+    }
+    let ids = ids_in(&v["documents"])?;
+    named(ctx, &ids, false)?;
+    if v["method"] == "delete" {
+        ctx.store().dms_trash_all(&ids, true).map_err(internal)?;
+    }
+    let tags = !add.is_empty() || !remove.is_empty();
+    if tags || u.correspondent.is_some() || u.doc_type.is_some() {
+        for some in ids.chunks(100) {
+            for d in ctx.store().dms_docs(some).map_err(internal)? {
+                u.tags = tags.then(|| d.tags.iter().filter(|t| !remove.contains(t)).chain(&add).copied().collect());
+                ctx.store().dms_update(d.id, &u).map_err(internal)?;
             }
-            "set_correspondent" => u.correspondent = Some(par["correspondent"].as_i64().unwrap_or(0)),
-            "set_document_type" => u.doc_type = Some(par["document_type"].as_i64().unwrap_or(0)),
-            "delete" => {
-                ctx.app.store.dms_trash(d.id, true).map_err(internal)?;
-                continue;
-            }
-            "set_storage_path" | "modify_custom_fields" | "set_permissions" | "reprocess" | "rotate" => continue,
-            _ => return Err(bad(format!("Unsupported method {method}."))),
         }
-        tags.dedup();
-        let mut seen = HashSet::new();
-        tags.retain(|t| seen.insert(*t));
-        if tags != d.tags {
-            u.tags = Some(tags);
-        }
-        ctx.app.store.dms_update(d.id, &u).map_err(bad)?;
     }
     super::wake();
     ok(json!({ "result": "OK" }))
 }
 
-fn trash(ctx: &Ctx, p: &Params) -> Res {
-    list_documents(ctx, p, true, "trash")
-}
-
 /// `POST /api/trash/` (`{ action: "restore" | "empty", documents }`).
 fn trash_action(ctx: &Ctx, body: &Bytes) -> Res {
-    let v: Value = serde_json::from_slice(body).map_err(|_| bad("JSON parse error."))?;
-    let mut list: Vec<i64> = v["documents"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
-    let action = v["action"].as_str().unwrap_or("");
-    if list.is_empty() && action == "empty" {
-        list = ctx.app.store.dms_trashed(ctx.user.id).map_err(internal)?;
-    }
-    for id in list {
-        let (d, _) = open(ctx, &id.to_string())?;
-        if d.deleted == 0 || !ctx.scope.role(d.owner_id).is_some_and(|r| r.can_write()) {
-            return Err(forbidden());
+    let v = read(body)?;
+    let mut list = ids_in(&v["documents"])?;
+    match v["action"].as_str() {
+        Some("restore") => {
+            named(ctx, &list, true)?;
+            ctx.store().dms_trash_all(&list, false).map_err(internal)?;
         }
-        match action {
-            "restore" => ctx.app.store.dms_trash(d.id, false).map_err(internal)?,
-            // Deleting for good is the owner's.
-            "empty" if d.owner_id == ctx.user.id => super::purge(&ctx.app, d.owner_id, d.id).map_err(internal)?,
-            "empty" => return Err(forbidden()),
-            _ => return Err(bad("Unknown action.")),
+        Some("empty") => {
+            if list.is_empty() {
+                list = ctx.store().dms_trashed(ctx.user.id).map_err(internal)?;
+            } else if named(ctx, &list, true)?.iter().any(|d| d.owner != ctx.user.id) {
+                // Deleting for good is the owner's.
+                return Err(forbidden());
+            }
+            for id in list {
+                super::purge(&ctx.app, ctx.user.id, id).map_err(internal)?;
+            }
         }
+        _ => return Err(bad("Unknown action.")),
     }
     ok(json!({ "result": "OK" }))
 }
 
 // ------------------------------------------------------------- uploads
 
-/// A multipart form: its fields and files.
-#[derive(Default)]
-struct Form {
-    parts: Vec<(String, Option<String>, String, Vec<u8>)>,
-}
-
-impl Form {
-    fn parse(headers: &HeaderMap, body: &[u8]) -> Option<Form> {
-        let ct = headers.get(header::CONTENT_TYPE)?.to_str().ok()?;
-        let boundary = ct.split(';').map(str::trim).find_map(|p| p.strip_prefix("boundary=").or_else(|| p.strip_prefix("BOUNDARY=")))?.trim_matches('"');
-        let delim = format!("--{boundary}");
-        let find = |hay: &[u8], needle: &[u8]| hay.windows(needle.len()).position(|w| w == needle);
-        let mut form = Form::default();
-        let mut start = find(body, delim.as_bytes())? + delim.len();
-        while let Some(i) = find(&body[start..], delim.as_bytes()) {
-            let part = &body[start..start + i];
-            start += i + delim.len();
-            let part = part.strip_prefix(b"\r\n").unwrap_or(part);
-            let Some(end) = find(part, b"\r\n\r\n") else { continue };
-            let head = String::from_utf8_lossy(&part[..end]).into_owned();
-            let data = &part[end + 4..];
-            let data = data.strip_suffix(b"\r\n").unwrap_or(data);
-            let disp = head.lines().find(|l| l.to_ascii_lowercase().starts_with("content-disposition:")).unwrap_or("");
-            let param = |key: &str| {
-                disp.split(';').map(str::trim).find_map(|p| {
-                    let (k, v) = p.split_once('=')?;
-                    k.trim().eq_ignore_ascii_case(key).then(|| v.trim().trim_matches('"').to_string())
-                })
-            };
-            let Some(name) = param("name") else { continue };
-            let ptype = head
-                .lines()
-                .find_map(|l| l.split_once(':').filter(|(k, _)| k.trim().eq_ignore_ascii_case("content-type")).map(|(_, v)| v.trim().to_string()))
-                .unwrap_or_default();
-            form.parts.push((name, param("filename"), ptype, data.to_vec()));
-        }
-        Some(form)
-    }
-
-    fn text(&self, name: &str) -> Option<String> {
-        self.parts.iter().find(|p| p.0 == name && p.1.is_none()).map(|p| String::from_utf8_lossy(&p.3).trim().to_string())
-    }
-
-    fn texts(&self, name: &str) -> Vec<String> {
-        self.parts.iter().filter(|p| p.0 == name && p.1.is_none()).map(|p| String::from_utf8_lossy(&p.3).trim().to_string()).collect()
-    }
-
-    fn file(&self, name: &str) -> Option<&(String, Option<String>, String, Vec<u8>)> {
-        self.parts.iter().find(|p| p.0 == name && p.1.is_some()).or_else(|| self.parts.iter().find(|p| p.1.is_some()))
-    }
-}
-
-fn over_quota(app: &Shared, owner: i64, new: i64) -> bool {
-    let Ok(Some(u)) = app.store.user(owner) else { return false };
-    if u.quota <= 0 {
-        return false;
-    }
-    let drive = app.store.ensure_personal_drive(owner).ok().and_then(|d| app.store.drive_total_size(d).ok()).unwrap_or(0);
-    drive + app.store.dms_size(owner).unwrap_or(0) + new > u.quota
-}
-
 /// `POST /api/documents/post_document/`: the file goes into one's own
 /// archive with what was given (title, date, correspondent, type, tags,
 /// archive serial number); answers the id of a task, as Paperless does.
 fn post_document(ctx: &Ctx, headers: &HeaderMap, body: &Bytes) -> Res {
-    let form = Form::parse(headers, body).ok_or_else(|| bad("A multipart form is needed."))?;
-    let (_, filename, ptype, data) = form.file("document").ok_or_else(|| json_response(StatusCode::BAD_REQUEST, json!({ "document": ["No file was submitted."] })))?;
-    let name = filename.clone().unwrap_or_default();
-    let name = if name.trim().is_empty() { "document.pdf".to_string() } else { name };
-    if data.is_empty() {
-        return Err(json_response(StatusCode::BAD_REQUEST, json!({ "document": ["The submitted file is empty."] })));
+    let refuse = |why: &str| json_response(StatusCode::BAD_REQUEST, json!({ "document": [why] }));
+    let form = Form::read(headers, body).ok_or_else(|| bad("A multipart form is needed."))?;
+    let file = form.file("document").ok_or_else(|| refuse("No file was submitted."))?;
+    let name = file.file.as_deref().map(str::trim).filter(|n| !n.is_empty()).unwrap_or("document.pdf");
+    if file.data.is_empty() {
+        return Err(refuse("The submitted file is empty."));
     }
-    let owner = ctx.user.id;
-    if over_quota(&ctx.app, owner, data.len() as i64) {
+    let (store, owner) = (ctx.store(), ctx.user.id);
+    if !store.dms_fits(owner, file.data.len() as i64).map_err(internal)? {
         return Err(detail(StatusCode::INSUFFICIENT_STORAGE, "Not enough storage."));
     }
-    crate::antivirus::check_file(&ctx.app, &ctx.user.email, &name, data).map_err(|m| json_response(StatusCode::BAD_REQUEST, json!({ "document": [m] })))?;
-    if let Err(e) = super::defaults::ensure(&ctx.app.store, owner, "") {
+    crate::antivirus::check_file(&ctx.app, &ctx.user.email, name, file.data).map_err(|m| refuse(&m))?;
+    if let Err(e) = super::defaults::ensure(store, owner, "") {
         tracing::warn!(error = %e, "archive starter set");
     }
-    let mut task = Task::new(ctx.user.id, &name);
-    match super::file_document(&ctx.app, owner, ctx.user.id, &name, ptype, data, "upload") {
-        Ok(id) => {
-            let num = |k: &str| form.text(k).and_then(|v| v.parse::<i64>().ok());
-            let mut u = Update {
-                title: form.text("title").filter(|t| !t.is_empty()),
-                created: form.text("created").map(|c| c.get(..10).unwrap_or(&c).to_string()).filter(|c| super::dates::clean(c).is_some()),
-                correspondent: num("correspondent"),
-                doc_type: num("document_type"),
-                asn: num("archive_serial_number"),
-                ..Default::default()
-            };
-            let extra: Vec<i64> = form.texts("tags").iter().flat_map(|t| ids(t)).collect();
-            if !extra.is_empty() {
-                let mut tags = ctx.app.store.dms_doc_tags(id).map_err(internal)?;
-                tags.extend(extra.iter().filter(|t| !tags.contains(t)).copied().collect::<Vec<_>>());
-                u.tags = Some(tags);
-            }
-            // Labels of another archive or a number in use are left out rather than refusing the file.
-            if ctx.app.store.dms_update(id, &u).is_err() {
-                u.correspondent = None;
-                u.doc_type = None;
-                u.tags = None;
-                u.asn = None;
-                let _ = ctx.app.store.dms_update(id, &u);
-            }
-            task.done(Some(id), "SUCCESS", &format!("Success. New document id {id} created"));
-        }
+    let id = match super::file_document(&ctx.app, owner, owner, name, &file.content_type, file.data, "upload") {
+        Ok(id) => id,
         Err(FileError::TooLarge) => return Err(detail(StatusCode::PAYLOAD_TOO_LARGE, "The file is too large.")),
-        Err(FileError::Other(e)) => return Err(internal(e)),
+        Err(FileError::Other(e)) if crate::filestore::is_full(&e) => return Err(detail(StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.")),
+        Err(FileError::Other(e)) => return Err(refused(e, |why| json!({ "document": [why] }))),
+    };
+    let num = |k: &str| form.text(k).and_then(|v| v.parse::<i64>().ok());
+    let mut u = Update {
+        title: form.text("title").filter(|t| !t.is_empty()),
+        created: form.text("created").map(|c| c.get(..10).unwrap_or(&c).to_string()).filter(|c| super::dates::clean(c).is_some()),
+        correspondent: num("correspondent"),
+        doc_type: num("document_type"),
+        asn: num("archive_serial_number"),
+        ..Default::default()
+    };
+    // It is filed by now, whatever becomes of the rest.
+    let extra: Vec<i64> = form.texts("tags").flat_map(|t| ids(&t)).take(MOST_IDS).collect();
+    let described = store.dms_add_tags(id, &extra).and_then(|()| {
+        store.dms_update(id, &u).or_else(|_| {
+            // Labels of another archive or a number in use are left out rather than refusing the file.
+            (u.correspondent, u.doc_type, u.asn) = (None, None, None);
+            store.dms_update(id, &u)
+        })
+    });
+    if let Err(e) = described {
+        tracing::warn!("document {id} was filed without what was said about it: {e:#}");
     }
+    let task = Task::done(name, id);
     let uuid = task.uuid.clone();
-    remember(task);
+    remember(owner, task);
     super::wake();
     ok(json!(uuid))
 }
 
 // ---------------------------------------------------------------- tasks
 
-/// An upload, as the apps follow it (kept in memory for a day).
-#[derive(Clone)]
+/// An upload, as the apps follow it (kept in memory for a day). It is filed
+/// when the app hears of it.
 struct Task {
     id: i64,
     uuid: String,
-    user: i64,
     file_name: String,
-    created: i64,
-    done: i64,
-    status: &'static str,
-    result: String,
-    doc: Option<i64>,
+    at: i64,
+    doc: i64,
     acknowledged: bool,
 }
 
+/// Tasks kept for one account.
+const MOST_TASKS: usize = 100;
+
 impl Task {
-    fn new(user: i64, file_name: &str) -> Task {
+    fn done(file_name: &str, doc: i64) -> Task {
         static NEXT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(1);
-        let now = crate::store::now();
         Task {
             id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             uuid: uuid::Uuid::new_v4().to_string(),
-            user,
-            file_name: file_name.to_string(),
-            created: now,
-            done: 0,
-            status: "PENDING",
-            result: String::new(),
-            doc: None,
+            file_name: file_name.chars().take(250).collect(),
+            at: crate::store::now(),
+            doc,
             acknowledged: false,
         }
     }
 
-    fn done(&mut self, doc: Option<i64>, status: &'static str, result: &str) {
-        self.doc = doc;
-        self.status = status;
-        self.result = result.to_string();
-        self.done = crate::store::now();
-    }
-
-    fn json(&self) -> Value {
+    fn json(&self, owner: i64) -> Value {
         json!({
             "id": self.id, "task_id": self.uuid, "task_file_name": self.file_name, "task_name": "consume_file",
-            "date_created": rfc(self.created), "date_done": if self.done > 0 { json!(rfc(self.done)) } else { Value::Null },
-            "type": "file", "status": self.status, "result": self.result, "acknowledged": self.acknowledged,
-            "related_document": self.doc.map(|d| d.to_string()), "owner": self.user,
+            "date_created": rfc(self.at), "date_done": rfc(self.at),
+            "type": "file", "status": "SUCCESS", "result": format!("Success. New document id {} created", self.doc), "acknowledged": self.acknowledged,
+            "related_document": self.doc.to_string(), "owner": owner,
         })
     }
 }
 
-fn task_store() -> &'static Mutex<Vec<Task>> {
-    static TASKS: OnceLock<Mutex<Vec<Task>>> = OnceLock::new();
-    TASKS.get_or_init(|| Mutex::new(Vec::new()))
+/// The tasks of each account, the newest first.
+fn all_tasks() -> MutexGuard<'static, HashMap<i64, VecDeque<Task>>> {
+    static TASKS: OnceLock<Mutex<HashMap<i64, VecDeque<Task>>>> = OnceLock::new();
+    TASKS.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn remember(t: Task) {
-    let mut list = task_store().lock().unwrap_or_else(|e| e.into_inner());
+fn remember(user: i64, t: Task) {
     let day_ago = crate::store::now() - 86_400;
-    list.retain(|x| x.created > day_ago);
-    list.push(t);
-    if list.len() > 1000 {
-        let cut = list.len() - 1000;
-        list.drain(..cut);
-    }
-}
-
-fn task_list(user: i64, keep: impl Fn(&Task) -> bool) -> Vec<Task> {
-    task_store().lock().unwrap_or_else(|e| e.into_inner()).iter().filter(|t| t.user == user && keep(t)).cloned().collect()
+    let mut tasks = all_tasks();
+    tasks.entry(user).or_default().push_front(t);
+    tasks.retain(|_, list| {
+        list.truncate(MOST_TASKS);
+        list.retain(|t| t.at > day_ago);
+        !list.is_empty()
+    });
 }
 
 /// `GET /api/tasks/` (`task_id`, `acknowledged`): a plain list, as API version 9 has it.
 fn tasks(ctx: &Ctx, p: &Params) -> Res {
     let uuid = p.get("task_id");
     let ack = p.get("acknowledged").map(truthy);
-    let list = task_list(ctx.user.id, |t| uuid.is_none_or(|u| t.uuid == u) && ack.is_none_or(|a| t.acknowledged == a));
-    ok(Value::Array(list.iter().rev().map(Task::json).collect()))
+    ok(Value::Array(task_list(ctx.user.id, |t| uuid.is_none_or(|u| t.uuid == u) && ack.is_none_or(|a| t.acknowledged == a))))
+}
+
+fn task_list(user: i64, which: impl Fn(&Task) -> bool) -> Vec<Value> {
+    all_tasks().get(&user).into_iter().flatten().filter(|t| which(t)).map(|t| t.json(user)).collect()
 }
 
 fn acknowledge(ctx: &Ctx, body: &Bytes) -> Res {
-    let v: Value = serde_json::from_slice(body).map_err(|_| bad("JSON parse error."))?;
-    let want: Vec<i64> = v["tasks"].as_array().into_iter().flatten().filter_map(Value::as_i64).collect();
+    let want: HashSet<i64> = ids_in(&read(body)?["tasks"])?.into_iter().collect();
     let mut n = 0;
-    for t in task_store().lock().unwrap_or_else(|e| e.into_inner()).iter_mut() {
-        if t.user == ctx.user.id && want.contains(&t.id) {
-            t.acknowledged = true;
-            n += 1;
-        }
+    for t in all_tasks().get_mut(&ctx.user.id).into_iter().flatten().filter(|t| want.contains(&t.id)) {
+        t.acknowledged = true;
+        n += 1;
     }
     ok(json!({ "result": n }))
 }

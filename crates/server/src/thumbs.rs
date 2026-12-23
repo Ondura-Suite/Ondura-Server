@@ -105,7 +105,7 @@ pub async fn thumbnail(app: &Shared, it: &Item, source_file: &Path) -> Option<(P
     let png = dir.join(format!("{}-{}.png", it.id, it.mark));
     let mut ok = false;
     if kind == Source::Pdf {
-        ok = render_pdf(it, source_file, &png).await;
+        ok = render_pdf(source_file, &png).await;
     } else {
         let ext = it.name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase()).unwrap_or_default();
         let data = std::fs::read(source_file).ok()?;
@@ -333,6 +333,57 @@ pub fn forget_chat_preview(picture: &Path) {
     }
 }
 
+/// The preview of a document in the archive (see `dms`): the first page of a
+/// PDF, or a small version of the picture it is. Made once and kept as
+/// `<kept>.png` or `<kept>.jpg`, since a document's file never changes; what
+/// can't be made isn't tried again (`<kept>.none`).
+pub async fn document_preview(app: &Shared, source: &Path, kept: &Path, pdf: bool) -> Option<(PathBuf, &'static str)> {
+    let [png, jpg, none, part] = DOCUMENT_PREVIEW.map(|ext| kept.with_extension(ext));
+    let made = || [(&png, "image/png"), (&jpg, "image/jpeg")].into_iter().find(|(p, _)| p.exists()).map(|(p, ct)| (p.clone(), ct));
+    if let Some(hit) = made() {
+        return Some(hit);
+    }
+    if none.exists() || (pdf && !have_pdftoppm()) || !std::fs::metadata(source).is_ok_and(|m| m.len() <= MAX_SOURCE) {
+        return None;
+    }
+    let _permit = limiter().acquire().await.ok()?;
+    if let Some(hit) = made() {
+        return Some(hit);
+    }
+    std::fs::create_dir_all(kept.parent()?).ok()?;
+    let tries = Tries::start(&app.cfg.data_dir, &format!("document-preview-{}", kept.file_name()?.to_string_lossy()));
+    // Written aside first: a preview asked for meanwhile is never half there.
+    let out = if tries.is_none() {
+        None
+    } else if pdf {
+        render_pdf(source, &part).await.then_some(&png)
+    } else {
+        let src = source.to_path_buf();
+        let small = tokio::task::spawn_blocking(move || scale_image(&src, SIZE)).await.ok().flatten();
+        small.filter(|(data, _)| std::fs::write(&part, data).is_ok()).map(|(_, alpha)| if alpha { &png } else { &jpg })
+    };
+    if out.is_none_or(|to| std::fs::rename(&part, to).is_err()) {
+        let _ = std::fs::write(&none, b"");
+    }
+    if !source.exists() {
+        // Deleted for good meanwhile: nothing of it stays.
+        forget_document_preview(kept);
+    }
+    made()
+}
+
+/// The files of a document's preview, by their extensions; the last is what
+/// is being made.
+const DOCUMENT_PREVIEW: [&str; 4] = ["png", "jpg", "none", "part"];
+
+/// Remove the preview of a document (when it is deleted for good).
+pub fn forget_document_preview(kept: &Path) {
+    // `fail`: what an earlier version noted.
+    for ext in DOCUMENT_PREVIEW.into_iter().chain(["fail"]) {
+        let _ = std::fs::remove_file(kept.with_extension(ext));
+    }
+}
+
 /// Whether a WebP or PNG picture is animated.
 fn moves(src: &Path) -> bool {
     let webp = || image::codecs::webp::WebPDecoder::new(std::io::BufReader::new(std::fs::File::open(src).ok()?)).ok();
@@ -423,9 +474,9 @@ async fn run(cmd: &mut Command, limit: Duration) -> bool {
     }
 }
 
-async fn render_pdf(it: &Item, source_file: &Path, png: &Path) -> bool {
+async fn render_pdf(source_file: &Path, png: &Path) -> bool {
     // Work in a private temporary directory.
-    let tmp = std::env::temp_dir().join(format!("ondura-thumb-{}-{}", it.id, uuid::Uuid::new_v4().simple()));
+    let tmp = std::env::temp_dir().join(format!("ondura-thumb-{}", uuid::Uuid::new_v4().simple()));
     if std::fs::create_dir_all(&tmp).is_err() {
         return false;
     }

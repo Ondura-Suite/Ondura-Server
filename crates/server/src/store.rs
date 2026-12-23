@@ -11,7 +11,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
 use anyhow::{Context, Result, anyhow, bail};
-use crate::db::{Backend, Db, OptionalExtension, Row, params};
+use crate::db::{Backend, Db, IntoParams, OptionalExtension, Row, params};
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
@@ -1446,7 +1446,11 @@ CREATE TABLE IF NOT EXISTS dms_docs (
     deleted INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS dms_docs_owner ON dms_docs(owner_id, deleted);
-CREATE INDEX IF NOT EXISTS dms_docs_sha ON dms_docs(owner_id, sha256);
+DROP INDEX IF EXISTS dms_docs_sha;
+CREATE INDEX IF NOT EXISTS dms_docs_same ON dms_docs(owner_id, sha256, deleted, id);
+CREATE INDEX IF NOT EXISTS dms_docs_modified ON dms_docs(owner_id, modified);
+CREATE INDEX IF NOT EXISTS dms_docs_asn ON dms_docs(owner_id, asn);
+CREATE INDEX IF NOT EXISTS dms_docs_waiting ON dms_docs(owner_id, state, id) WHERE state <> 'ready';
 CREATE TABLE IF NOT EXISTS dms_labels (
     id INTEGER PRIMARY KEY,
     owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -1481,7 +1485,9 @@ CREATE TABLE IF NOT EXISTS dms_models (
     hash TEXT NOT NULL,
     model TEXT NOT NULL,
     hits INTEGER NOT NULL DEFAULT 0,
-    misses INTEGER NOT NULL DEFAULT 0
+    misses INTEGER NOT NULL DEFAULT 0,
+    info TEXT NOT NULL DEFAULT '',
+    stale INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS dms_seeded (
     owner_id INTEGER PRIMARY KEY,
@@ -2301,7 +2307,6 @@ fn wait_for(conn: &Mutex<Db>) -> MutexGuard<'_, Db> {
     }
 }
 
-/// How many read connections a SQLite store opens: one per core, at most 8.
 /// The tables of [`SCHEMA`] with their column definitions, in order.
 fn schema_tables(schema: &str) -> Vec<(&str, Vec<&str>)> {
     let mut tables = Vec::new();
@@ -2438,6 +2443,7 @@ fn add_missing_columns(db: &mut Db) -> Result<()> {
     Ok(())
 }
 
+/// How many read connections a store opens: one per core, at most 8.
 fn reader_count() -> usize {
     std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).clamp(2, 8)
 }
@@ -2716,6 +2722,20 @@ impl Store {
         let st = db.prepare(&format!("SELECT {USER_COLUMNS} FROM users WHERE email LIKE ?1 ESCAPE '\\'"))?;
         let found: Vec<User> = st.query_map([format!("{}@%", crate::db::like_literal(&login))], user_from_row)?;
         Ok(if found.len() == 1 { found.into_iter().next() } else { None })
+    }
+
+    /// The accounts a condition is true for.
+    pub fn users_where(&self, condition: &str, params: impl IntoParams) -> Result<Vec<User>> {
+        self.db_read().query_all(&format!("SELECT {USER_COLUMNS} FROM users WHERE {condition}"), params, user_from_row)
+    }
+
+    /// The address and the name shown of each of these accounts.
+    pub fn names_of(&self, ids: &[i64]) -> Result<HashMap<i64, (String, String)>> {
+        let mut names = HashMap::new();
+        for some in ids.chunks(500) {
+            names.extend(self.users_where(&format!("id IN ({})", sql_list(some)), params![])?.into_iter().map(|u| (u.id, (u.email.clone(), crate::activity::display_name(&u)))));
+        }
+        Ok(names)
     }
 
     pub fn users(&self) -> Result<Vec<User>> {

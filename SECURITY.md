@@ -245,7 +245,7 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   contents being read, everything once however often its request names it,
   and at most 64 MB in one answer. When the database can't answer, the app
   hears "later" and never "nothing there", which would make it delete its
-  copies.
+  copies. The Paperless apps are treated the same way.
 - **Phones and Outlook.** One request can ask for hundreds of messages, for
   the same thing any number of times, and in a few bytes for a lot of text
   (WBXML's string table is refused for that reason). So each request has an
@@ -253,6 +253,13 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   uploads, and the rest comes with the next one. Requests that wait for
   news end when the password changes, access to the mailbox is withdrawn or
   the phone is blocked or to be wiped.
+- **The document archive.** The database finds, sorts and counts, and an
+  answer describes one page of what it found. A document has three seconds
+  for all rules of its archive, whatever expressions people write (they are
+  also matched without backtracking), and learning takes the beginning of the
+  newest 5,000 documents, one archive at a time. Scans of all accounts take
+  turns. Forms are taken apart in one pass over them, with a bound on their
+  parts, since that happens before anybody has signed in.
 - **What strangers leave behind.** Booking a time, answering a form and
   registering for a webinar without signing in are limited per address and
   hour. So are the lines that refused mail, failed sign-ins and greylisting
