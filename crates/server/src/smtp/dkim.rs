@@ -60,7 +60,10 @@ pub fn sign(store: &Store, domain: &str, raw: &[u8]) -> Result<Option<String>> {
     let signature = DkimSigner::from_key(rsa)
         .domain(key.domain.clone())
         .selector(key.selector.clone())
-        .headers(SIGNED_HEADERS.iter().copied())
+        // Each name once more than the message has it. A second `Subject`,
+        // `From` or `Content-Type` put in front of it later would otherwise
+        // leave the signature valid, and many programs show the first one.
+        .headers(SIGNED_HEADERS.iter().flat_map(|name| [*name, *name]))
         .sign(raw)
         .map_err(|e| anyhow!("DKIM signing failed: {e}"))?;
     Ok(Some(signature.to_header()))
@@ -86,5 +89,48 @@ mod tests {
         let h = sign(&s, "example.com", b"From: a@example.com\r\nSubject: Test\r\n\r\nHallo\r\n").unwrap().unwrap();
         assert!(h.starts_with("DKIM-Signature: v=1; a=rsa-sha256;"));
         assert!(h.contains("d=example.com"));
+    }
+
+    /// Answers every question with the same record.
+    struct Known<T>(Option<T>);
+
+    impl<K, T: Clone> mail_auth::ResolverCache<K, T> for Known<T> {
+        fn get<Q: std::hash::Hash + Eq + ?Sized>(&self, _: &Q) -> Option<T>
+        where
+            K: std::borrow::Borrow<Q>,
+        {
+            self.0.clone()
+        }
+        fn remove<Q: std::hash::Hash + Eq + ?Sized>(&self, _: &Q) -> Option<T>
+        where
+            K: std::borrow::Borrow<Q>,
+        {
+            None
+        }
+        fn insert(&self, _: K, _: T, _: std::time::Instant) {}
+    }
+
+    async fn passes(key: &DkimKey, raw: &[u8]) -> bool {
+        use mail_auth::common::{parse::TxtRecordParser, verify::DomainKey};
+        use mail_auth::{AuthenticatedMessage, DkimResult, MessageAuthenticator, Parameters, Txt};
+        let record = Known(Some(Txt::DomainKey(std::sync::Arc::new(DomainKey::parse(dns_record(key).as_bytes()).unwrap()))));
+        let message = AuthenticatedMessage::parse(raw).unwrap();
+        let params = Parameters { params: &message, cache_txt: Some(&record), cache_mx: Some(&Known(None)), cache_ptr: Some(&Known(None)), cache_ipv4: Some(&Known(None)), cache_ipv6: Some(&Known(None)) };
+        let found = MessageAuthenticator::new_cloudflare().unwrap().verify_dkim(params).await;
+        found.len() == 1 && *found[0].result() == DkimResult::Pass
+    }
+
+    #[tokio::test]
+    async fn headers_added_later_break_the_signature() {
+        let (s, _) = crate::store::test_store();
+        let key = generate(&s, "example.com").unwrap();
+        let mail = b"From: a@example.com\r\nTo: b@other.org\r\nSubject: Test\r\nDate: Wed, 23 Dec 2026 07:00:00 +0100\r\nContent-Type: text/plain\r\n\r\nHallo\r\n";
+        let signed = [sign(&s, "example.com", mail).unwrap().unwrap().as_bytes(), mail].concat();
+        assert!(passes(&key, &signed).await);
+        // On the way, a list or a virus scanner may add its own.
+        assert!(passes(&key, &[b"List-Id: <list.other.org>\r\n", &signed[..]].concat()).await);
+        for added in ["From: boss@example.com", "To: everybody@other.org", "Cc: c@other.org", "Subject: Something else", "Date: Thu, 24 Dec 2026 07:00:00 +0100", "Reply-To: x@evil.example", "Content-Type: text/html", "MIME-Version: 1.0"] {
+            assert!(!passes(&key, &[added.as_bytes(), b"\r\n", &signed[..]].concat()).await, "{added}");
+        }
     }
 }

@@ -81,7 +81,10 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   allowed one. SPF, DKIM and DMARC are evaluated on inbound mail (DMARC
   optionally enforced); a message whose `From` names several domains, which
   DMARC doesn't cover, is refused like one that fails. Outbound mail is
-  DKIM-signed. Header values with
+  DKIM-signed, and every signed header name is covered once more than the
+  message has it: whoever passes a message on can't put a second `Subject`,
+  `From` or `Content-Type` in front of it under a signature that stays valid
+  (RFC 6376, 8.15). Header values with
   control characters are encoded, so a display name can't inject headers.
   Per-command and TLS-handshake timeouts bound slow-loris behaviour; size and
   line limits bound memory per connection. From other servers a message ends
