@@ -974,7 +974,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/forms") => forms_api::save(app, user, body),
         (&Method::POST, "/forms/delete") => forms_api::delete(app, user, body),
         (&Method::POST, "/forms/responses/delete") => forms_api::delete_responses(app, user, body),
-        (&Method::GET, "/call/ice") => calls_api::ice(app),
+        (&Method::GET, "/call/ice") => calls_api::ice(app, user),
         (&Method::GET, "/call/history") => calls_api::history(app, user, query),
         (&Method::POST, "/call/history/delete") => calls_api::forget(app, user, body),
         (&Method::GET, "/call/speeddial") => calls_api::speed_dial(app, user),

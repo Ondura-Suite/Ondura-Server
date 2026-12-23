@@ -302,12 +302,13 @@ pub async fn handle(app: &Shared, user: Option<User>, method: &Method, rest: &st
         }
         ("GET", "ice") => {
             // The relay is for those in the call: a guest gets it once let in.
-            if let Who::Guest(g) = who(app, user, headers, &room).ok_or_else(not_found)?
+            let w = who(app, user, headers, &room).ok_or_else(not_found)?;
+            if let Who::Guest(g) = w
                 && !app.calls.active(at).is_some_and(|m| app.calls.in_family(m.id, g))
             {
                 return Err(not_found());
             }
-            Ok(json!({ "iceServers": crate::turn::all_ice_servers(app) }))
+            Ok(json!({ "iceServers": crate::turn::all_ice_servers(app, w.id()) }))
         }
         // Into the call: accounts right away, guests once let in.
         ("POST", "join") => {

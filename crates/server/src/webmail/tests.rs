@@ -2679,7 +2679,7 @@ async fn calls_in_conversations() {
     assert_eq!(app.store.activities(anna.id, 5).unwrap().iter().filter(|a| a.kind == "call_missed").count(), 1);
     // STUN/TURN servers from the settings.
     app.update_settings(&crate::app::SettingsOverrides { ice: Some(crate::calls::IceSettings { urls: vec!["stun:stun.example.com:3478".into()], ..Default::default() }), ..Default::default() }).unwrap();
-    assert_eq!(calls::ice(&app).unwrap()["iceServers"][0]["urls"][0], "stun:stun.example.com:3478");
+    assert_eq!(calls::ice(&app, &user).unwrap()["iceServers"][0]["urls"][0], "stun:stun.example.com:3478");
 }
 
 #[tokio::test]

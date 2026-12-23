@@ -290,6 +290,13 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   default, for people in the server's network). Credentials come with
   every call, a meeting guest's too (once they are let in), so without the
   rule the relay would be a way to the UDP services the server can reach.
+  A guest's relay port sends to a private address only where somebody
+  signed in waits in a call (their browser named the address and the port),
+  so guests reach the person they talk to and not the devices around them.
+  What strangers send is answered without keeping anything (the nonce is
+  worked out from their address, not remembered) and at most 500 times a
+  second per address. One person gets a third of the relay ports and all
+  guests together two thirds; a port has at most 100 peers in ten minutes.
 - **Federation.** A call from another server is checked against the key
   its domain publishes, so naming a domain makes this server look it up.
   What was found is kept for an hour, "nothing there" for five minutes

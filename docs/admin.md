@@ -952,14 +952,15 @@ private_peers = true          # relay to 10.x, 172.16.x, 192.168.x and 100.64.x
 - Open **UDP 3478** and **UDP 49160–49260** in the firewall (`ufw allow 3478/udp`, `ufw allow 49160:49260/udp`).
 - Behind NAT or a gateway that forwards to the server (port forwarding, WireGuard): forward the same UDP ports to the server with the same port numbers, set `public_ip` to the public address, and don't masquerade (SNAT) the forwarded traffic: the relay checks the callers' real source addresses, and STUN reports what it sees.
 - Every call gets the server's address with credentials that expire after 24 hours (signed with a secret in the database); there is nothing to set up. The Admin Center shows on *Settings → Calls* whether it runs and under which address.
-- Whoever is in a call names the addresses the relay sends to. It never sends to the server itself (loopback and the server's own addresses, except its relay ports) or to link-local, multicast and broadcast addresses. Private networks are allowed, because people in a call may sit in the server's network; on a server with only the internet around it, `private_peers = false` keeps callers and meeting guests away from the UDP services of its internal network.
+- Whoever is in a call names the addresses the relay sends to. It never sends to the server itself (loopback and the server's own addresses, except its relay ports) or to link-local, multicast and broadcast addresses. Private networks are allowed, because people in a call may sit in the server's network; on a server with only the internet around it, `private_peers = false` keeps callers away from the UDP services of its internal network. For a meeting guest the relay sends to a private address only where someone signed in waits in a call. Two guests who can't reach each other directly, one of them in the server's network, therefore need the relay from both sides: port 3478 at the public address has to be reachable from that network too.
+- One person can use a third of the relay ports at a time, all guests together two thirds. A call takes one port per person and connection (two people: two ports; sixteen people: up to fifteen each), so widen `min_port`–`max_port`, in the firewall as well, if many large calls run at once.
 - It answers over UDP only. For networks that only let HTTPS through, add a TURN server on TCP/TLS 443 (e.g. coturn with `turns:`) below.
 
 The *Calls* card also lists further STUN and TURN servers (`stun:`, `turn:`,
 `turns:` addresses, one per line), given to browsers in addition to the
 built-in one. A TURN server there needs a user name and password, which
-every signed-in browser receives. The password is never shown again; an empty
-field keeps it. `PATCH /admin/api/settings` takes `{ "ice": { "urls",
+every browser in a call receives, a guest's too. The password is never shown
+again; an empty field keeps it. `PATCH /admin/api/settings` takes `{ "ice": { "urls",
 "username", "credential" } }`.
 
 ## Admin Center

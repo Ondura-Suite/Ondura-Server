@@ -424,6 +424,16 @@ fn one_line(s: &str) -> std::borrow::Cow<'_, str> {
     }).into()
 }
 
+/// What gets into the log: `ONDURA_LOG`, or from `info` on. The library
+/// behind the call relay is left out unless it is asked for (`turn=debug`):
+/// it writes a line for every packet a stranger sends to an open relay port,
+/// and the journal drops everything of a service that says too much.
+fn log_filter(wanted: &str) -> tracing_subscriber::EnvFilter {
+    use tracing_subscriber::EnvFilter;
+    let filter = EnvFilter::try_new(if wanted.trim().is_empty() { "info" } else { wanted }).unwrap_or_else(|_| EnvFilter::new("info"));
+    if wanted.contains("turn=") { filter } else { filter.add_directive("turn=off".parse().expect("a directive")) }
+}
+
 /// Start the server log. One event is one line: log entries quote what
 /// strangers sent (a sign-in name, an error about their message), which must
 /// not add lines of its own or steer the terminal the log is read in.
@@ -450,8 +460,7 @@ pub fn run() -> Result<()> {
         return officejob::worker();
     }
     let cli = Cli::parse();
-    let filter = tracing_subscriber::EnvFilter::try_from_env("ONDURA_LOG").unwrap_or_else(|_| "info".into());
-    log_lines(filter);
+    log_lines(log_filter(&std::env::var("ONDURA_LOG").unwrap_or_default()));
     let _ = rustls::crypto::ring::default_provider().install_default();
 
     if let Some(Command::Docs { out }) = &cli.command {
@@ -1030,6 +1039,14 @@ mod bootstrap_tests {
     fn log_values_stay_on_their_line() {
         assert_eq!(one_line("niklas@example.com"), "niklas@example.com");
         assert_eq!(one_line("bot\r\nINFO sign-in user=ä\u{1b}[2J"), "bot\\r\\nINFO sign-in user=ä\\u{1b}[2J");
+    }
+
+    #[test]
+    fn the_relay_library_stays_out_of_the_log() {
+        let set = |wanted: &str| super::log_filter(wanted).to_string();
+        assert!(set("").contains("info") && set("").contains("turn=off"));
+        assert!(set("debug").contains("debug") && set("debug").contains("turn=off"));
+        assert!(!set("info,turn=debug").contains("turn=off") && set("no[t a filter").contains("info"));
     }
 
     #[test]

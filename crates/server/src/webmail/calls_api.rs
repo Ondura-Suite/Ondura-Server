@@ -181,8 +181,8 @@ fn log_left(app: &Shared, c: &crate::calls::Call, user: Option<i64>, l: &crate::
 }
 
 /// GET /call/ice — STUN/TURN servers for the browser.
-pub fn ice(app: &Shared) -> ApiResult {
-    Ok(json!({ "iceServers": crate::turn::all_ice_servers(app) }))
+pub fn ice(app: &Shared, user: &User) -> ApiResult {
+    Ok(json!({ "iceServers": crate::turn::all_ice_servers(app, user.id) }))
 }
 
 /// POST /call/start { chat, video } — call the others in a conversation, or
@@ -402,7 +402,9 @@ pub(crate) fn signal_from(app: &Shared, from: i64, body: &Bytes) -> ApiResult {
         return Err(bad("too large"));
     }
     let b: B = parse(body)?;
+    let data = b.data.clone();
     app.calls.relay(b.call, from, b.to, b.data, crate::store::now()).map_err(|e| bad(e.to_string()))?;
+    crate::turn::heard(from, &data);
     Ok(json!({ "ok": true }))
 }
 

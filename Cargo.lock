@@ -1778,6 +1778,7 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
+ "stun",
  "thiserror 2.0.21",
  "tokio",
  "tokio-rustls",
