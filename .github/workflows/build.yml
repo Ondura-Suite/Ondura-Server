@@ -11,6 +11,10 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
 jobs:
   test:
     runs-on: ubuntu-24.04
@@ -30,10 +34,11 @@ jobs:
           --health-retries 5
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --component clippy --no-self-update && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: node scripts/web-editors-test.cjs
       # PDF previews are rendered with pdftoppm; its tests run when it is there.
@@ -75,17 +80,18 @@ jobs:
       CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
     steps:
       - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@v2
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} --no-self-update && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: ${{ matrix.target }}
       - name: Cross compiler (ARM64)
         if: matrix.arch == 'aarch64'
         run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
       - name: cargo-deb
-        run: cargo install --locked cargo-deb
+        run: cargo install --locked --version 3.8.0 cargo-deb
       - name: Build
         run: |
           cargo build --release --locked -p ondura-server --target ${{ matrix.target }}
@@ -148,6 +154,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           path: dist

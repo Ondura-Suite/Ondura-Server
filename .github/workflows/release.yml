@@ -25,7 +25,8 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@stable
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
       - name: Choose version
         id: version
         # The input comes in as a variable, never as part of the script.
