@@ -1588,19 +1588,42 @@ own names and paths when `behind_proxy` is on. Three ways:
 
 ## Backup and restore
 
-With the default **PostgreSQL** backend, back up the database with `pg_dump` and restore with `pg_restore` as usual, and back up `/etc/ondura-server` as well:
+A backup has three parts, and all of them are needed. The database has the accounts, mail, calendars, contacts, tasks, notes, chats and pages, but of a file only its name: **the contents of files are in the data directory**.
 
-```sh
-sudo -u postgres pg_dump -Fc ondura > /backup/ondura-$(date +%F).dump
-```
+1. **The database.** With the default **PostgreSQL** backend use `pg_dump` (and `pg_restore` to restore):
 
-With the **SQLite** fallback, all data is in one database (`/var/lib/ondura-server/ondura.db` plus `-wal`/`-shm` files). Consistent backups while the server runs:
+   ```sh
+   sudo -u postgres pg_dump -Fc ondura > /backup/ondura-$(date +%F).dump
+   ```
 
-```sh
-sqlite3 /var/lib/ondura-server/ondura.db ".backup '/backup/ondura-$(date +%F).db'"
-```
+   With the **SQLite** fallback it is one file (`/var/lib/ondura-server/ondura.db` plus `-wal`/`-shm` files). This makes a consistent copy while the server runs:
 
-Also back up `/etc/ondura-server`. To restore SQLite, stop the service, copy the backup to `/var/lib/ondura-server/ondura.db` (owner `ondura`), remove old `-wal`/`-shm` files and start the service. Phones resynchronise automatically.
+   ```sh
+   sqlite3 /var/lib/ondura-server/ondura.db ".backup '/backup/ondura-$(date +%F).db'"
+   ```
+
+2. **The data directory** `/var/lib/ondura-server`, after the database:
+
+   ```sh
+   rsync -aH --delete --exclude 'ondura.db*' --exclude thumbs/ /var/lib/ondura-server/ /backup/ondura-data/
+   ```
+
+   | Part | What it is |
+   |---|---|
+   | `cloud/` | The contents of all files in Files and in libraries with their earlier versions, and the files of chats, site lists and forms. With `files_dir` in the configuration they are there instead: back up that folder. |
+   | `dms/` | The documents of the archive. |
+   | `smime.key` | Seals the S/MIME private keys people imported. Without it those keys can't be opened any more, and neither can the mail encrypted for them. |
+   | `vapid.key` | The server's key for push notifications of the browsers. |
+   | `office/` | The originals of Office files that are open in the browser editors. |
+   | `thumbs/` | Preview pictures. They are made again and needn't be backed up. |
+
+   `-H` keeps copies and earlier versions, which share their data on the disk, from being stored twice.
+
+3. **The configuration** `/etc/ondura-server`.
+
+Keep the backup as private as the server itself: whoever has all three can read everything, the sealed keys included.
+
+To restore, stop the service, put back all three parts of the same backup (the files in `/var/lib/ondura-server` belong to `ondura`; with SQLite remove old `-wal`/`-shm` files) and start the service. Phones and desktop apps synchronise again by themselves. A file whose contents aren't there is listed but can't be opened, and the log names it. Programs that keep files in step take what came after the backup for deleted: Ondura Drive puts such files into the computer's recycle bin, from where they can be uploaded again.
 
 ## Updates
 
