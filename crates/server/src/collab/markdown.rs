@@ -205,8 +205,9 @@ fn parse_inline(c: &[char]) -> Vec<Inline> {
         }
     };
     let mut marks = Marks { c, seen: Vec::new() };
-    // The address between two brackets, without spaces around it.
-    let address = |a: usize, b: usize| &c[a..b][c[a..b].iter().take_while(|x| x.is_whitespace()).count()..];
+    // The address between two brackets, without the spaces before it (a few:
+    // any number of opening brackets can lead to the same address).
+    let address = |a: usize, b: usize| &c[a..b][c[a..b].iter().take(20).take_while(|x| x.is_whitespace()).count()..];
     let text = |v: &[char]| v.iter().collect::<String>().trim().to_string();
     let mut i = 0;
     while i < c.len() {
@@ -569,6 +570,10 @@ mod tests {
             assert!(started.elapsed().as_secs() < 5, "{unit:?} took {:?}", started.elapsed());
             assert!(html.len() > 1_000_000, "{unit:?}: {}", html.len());
         }
+        // So did many brackets in front of one address after many spaces.
+        let started = std::time::Instant::now();
+        assert!(parse(&format!("{}]({})", "[".repeat(500_000), " ".repeat(500_000))).len() == 1);
+        assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
         // What is remembered doesn't change what comes out.
         let html = to_html(&parse("[a [b](https://x.org) *c [d](x) e* `f [g` **h _i** j_ ![k](https://y.org) [l]( mailto:a@x.org )"));
         assert_eq!(html, "<p><a href=\"https://x.org\" rel=\"noopener noreferrer\" target=\"_blank\">a [b</a> <em>c [d](x) e</em> <code>f [g</code> <strong>h _i</strong> j_ !<a href=\"https://y.org\" rel=\"noopener noreferrer\" target=\"_blank\">k</a> <a href=\"mailto:a@x.org\" rel=\"noopener noreferrer\" target=\"_blank\">l</a></p>\n");

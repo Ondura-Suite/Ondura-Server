@@ -60,10 +60,10 @@ pub struct Profile {
 }
 
 impl Profile {
-    /// Trim every field and cap its length.
+    /// Every field on one line, at most 120 characters.
     pub fn cleaned(mut self) -> Profile {
         for f in [&mut self.title, &mut self.department, &mut self.office, &mut self.phone, &mut self.mobile, &mut self.manager] {
-            *f = f.trim().chars().take(120).collect();
+            *f = crate::store::shown_name(f).chars().take(120).collect::<String>().trim_end().to_string();
         }
         self.manager = self.manager.to_lowercase();
         self
@@ -143,6 +143,16 @@ impl crate::store::Store {
             }
         }
         Ok(())
+    }
+
+    /// The stored profiles of these accounts, keyed by account id.
+    pub fn profiles_of(&self, ids: &[i64]) -> anyhow::Result<std::collections::HashMap<i64, Profile>> {
+        let mut all = std::collections::HashMap::new();
+        for some in ids.chunks(500) {
+            let sql = format!("SELECT {PROFILE_COLUMNS}, p.user_id FROM {PROFILE_FROM} WHERE p.user_id IN ({})", crate::store::sql_list(some));
+            all.extend(self.db_read().query_all(&sql, crate::db::params![], |r| Ok((r.get(7)?, profile_from_row(r)?)))?);
+        }
+        Ok(all)
     }
 
     /// Every stored profile, keyed by account id.

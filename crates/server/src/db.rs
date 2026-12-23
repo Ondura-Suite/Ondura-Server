@@ -540,6 +540,7 @@ pub(crate) const TAKEN_AWAY: &[&str] = &[
     "domains",
     "drive_approvals",
     "drive_items",
+    "drive_members",
     "drive_restricted",
     "folders",
     "items",

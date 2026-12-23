@@ -247,6 +247,95 @@ fn people_who_left_are_switched_off() {
     assert!(app.store.user_by_email("anna@example.com").unwrap().unwrap().enabled);
 }
 
+/// Whoever may enter addresses in the directory doesn't administer this
+/// server with that.
+#[test]
+fn an_administrator_is_not_taken_over() {
+    let entry = |mail: &'static str, id: &'static str| -> Attrs { vec![("mail", vec![mail]), ("cn", vec!["Erika"]), ("entryUUID", vec![id])] };
+    let (app, admin) = App::test();
+    app.store.update_user(admin.id, None, None, Some(true), None).unwrap();
+    let sync = |people: Vec<(&'static str, Attrs)>| {
+        let mut s = settings(fake_server(people, vec![]));
+        s.group_filter.clear();
+        app.update_settings(&crate::app::SettingsOverrides { ldap: Some(s), ..Default::default() }).unwrap();
+        super::run(&app)
+    };
+    const ERIKA: &str = "uid=erika,ou=people,dc=example,dc=com";
+    let r = sync(vec![(ERIKA, entry("niklas@example.com", "n-1")), ("uid=ben", entry("ben@example.com", "b"))]);
+    assert_eq!((r.created, r.skipped, r.error), (1, 1, None));
+    assert_eq!((app.store.ldap_dn(admin.id).unwrap(), app.store.user(admin.id).unwrap().unwrap().name), (None, "Niklas Linz".to_string()));
+    let sign_in = |pw: &str| crate::auth::login(&app.store, "niklas@example.com", pw, None);
+    assert!(sign_in("geheim1").is_err() && sign_in("secret").is_ok());
+
+    // Linked before getting the rights, the account is the directory's
+    // already: also when its entry was made anew.
+    app.store.update_user(admin.id, None, None, Some(false), None).unwrap();
+    assert_eq!(sync(vec![(ERIKA, entry("niklas@example.com", "n-1"))]).skipped, 0);
+    app.store.update_user(admin.id, None, None, Some(true), None).unwrap();
+    assert_eq!(sync(vec![(ERIKA, entry("niklas@example.com", "n-2"))]).skipped, 0);
+    assert!(sign_in("geheim1").is_ok());
+    // The last administrator stays on, gone from the directory or not.
+    let mut off = entry("niklas@example.com", "n-2");
+    off.push(("userAccountControl", vec!["514"]));
+    for people in [vec![(ERIKA, off)], vec![("uid=ben", entry("ben@example.com", "b"))]] {
+        let r = sync(people);
+        assert_eq!((r.disabled, r.error), (0, None));
+        assert!(app.store.user(admin.id).unwrap().unwrap().enabled);
+    }
+    app.store.update_user(app.store.user_by_email("ben@example.com").unwrap().unwrap().id, None, None, Some(true), Some(true)).unwrap();
+    assert_eq!(sync(vec![("uid=ben", entry("ben@example.com", "b"))]).disabled, 1);
+}
+
+/// Lists follow their groups, and what an administrator did stays.
+#[test]
+fn lists_follow_their_groups() {
+    const ANNA: &str = "uid=anna,dc=example,dc=com";
+    const BEN: &str = "uid=ben,dc=example,dc=com";
+    let person = |mail: &'static str, id: &'static str| -> Attrs { vec![("mail", vec![mail]), ("cn", vec![id]), ("entryUUID", vec![id])] };
+    let group = |cn: &'static str, id: &'static str, members: Vec<&'static str>| -> (&'static str, Attrs) { (id, vec![("cn", vec![cn]), ("entryUUID", vec![id]), ("member", members)]) };
+    let (app, _) = App::test();
+    let store = &app.store;
+    let sync = |groups: Vec<(&'static str, Attrs)>| {
+        let people = vec![(ANNA, person("anna@example.com", "a")), (BEN, person("ben@example.com", "b"))];
+        app.update_settings(&crate::app::SettingsOverrides { ldap: Some(settings(fake_server(people, groups))), ..Default::default() }).unwrap();
+        let r = super::run(&app);
+        assert_eq!(r.error, None);
+        r.groups
+    };
+    let list = |address: &str| store.group_by_address(address).unwrap().map(|g| store.group_members(g.id).unwrap());
+    let sales = || group("Vertrieb", "g-1", vec![ANNA]);
+    // A name with a meaning outside doesn't become the address, a team's
+    // address and an account's aren't taken, and a second group with the
+    // same name doesn't get the list.
+    store.add_group("team@example.com", "Team", "team", "org", 0, 0).unwrap();
+    let mut named = group("IT", "g-7", vec![ANNA]);
+    named.1.push(("mail", vec!["hostmaster@example.com"]));
+    let kept = sync(vec![sales(), group("Postmaster", "g-2", vec![ANNA]), group("Team", "g-3", vec![ANNA]), group("Niklas", "g-4", vec![ANNA]), group("vertrieb", "g-5", vec![BEN]), named]);
+    assert_eq!((kept, list("hostmaster@example.com")), (2, None));
+    assert!(list("postmaster@example.com").is_none() && list("postmaster-group@example.com").is_some());
+    assert_eq!((list("team@example.com"), list("vertrieb@example.com")), (Some(vec![]), Some(vec!["anna@example.com".to_string()])));
+
+    // By hand: somebody outside, a list of its own, Ben. The people are the
+    // directory's, the rest stays.
+    store.add_group("alle@example.com", "Alle", "list", "org", 0, 0).unwrap();
+    let id = store.group_by_address("vertrieb@example.com").unwrap().unwrap().id;
+    store.set_group_members(id, &["alle@example.com".into(), "ben@example.com".into(), "kunde@partner.de".into()]).unwrap();
+    assert_eq!(sync(vec![group("vertrieb", "g-5", vec![BEN]), sales()]), 1);
+    let theirs = vec!["alle@example.com".to_string(), "anna@example.com".into(), "kunde@partner.de".into()];
+    assert_eq!(list("vertrieb@example.com"), Some(theirs.clone()));
+    assert!(list("postmaster-group@example.com").is_none(), "its group is gone");
+
+    // More members than the directory names at once, and no group at all:
+    // nothing is known, so nothing changes.
+    let mut large = sales();
+    large.1.retain(|(k, _)| *k != "member");
+    large.1.push(("member;range=0-1499", vec![BEN]));
+    assert_eq!((sync(vec![large]), sync(vec![])), (0, 0));
+    assert_eq!(list("vertrieb@example.com"), Some(theirs));
+    assert_eq!(sync(vec![group("Lager", "g-6", vec![BEN])]), 1);
+    assert_eq!(list("vertrieb@example.com"), None);
+}
+
 /// A database that can't answer switches nobody off either: the entries are
 /// there, only their accounts can't be found.
 #[test]

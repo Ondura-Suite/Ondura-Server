@@ -637,7 +637,8 @@ Tables `online_archives`, `online_archive_folders`, `litigation_holds` and
 - **Distribution lists** — an address of one of the server's domains that
   stands for its members: accounts here, other lists (nested lists are
   followed, each address reached once, at most 5,000) and outside
-  addresses. Mail to the list from other servers and from people here
+  addresses, 2,000 of them at most. Mail to the list from other servers and
+  from people here
   (web app, mail apps, ActiveSync, EWS) is delivered to every member;
   copies for outside members go through the queue. The list's address
   must not be a mailbox or alias, and none can be made for the address of
@@ -647,8 +648,11 @@ Tables `online_archives`, `online_archive_folders`, `litigation_holds` and
   (inbox and calendar, at the group's address) and a library (owned by the
   admin who made it). Members who have an account here get full access and
   send-as on the mailbox and are editors of the library; taking someone out
-  takes both away. Deleting the group keeps mailbox and library; deleting
-  the mailbox deletes the group.
+  takes both away, in one step with the change to the members. Deleting the
+  group keeps mailbox and library; deleting the mailbox deletes the group.
+
+Deleting an account takes its addresses off all groups: whoever gets one of
+them later isn't on the lists of the person who had it before.
 
 *Who may send*: anyone (also from outside), people of the organisation
 (signed in here; mail from other servers is refused with `550 5.7.1` at
@@ -786,7 +790,8 @@ client in `ldap.rs`):
   on one of the server's domains gets an account with a random password
   (others are counted as skipped, also an entry whose address no account
   can have, which is named in the server log; an existing account with that
-  address is taken over). Name (`displayName`, else `cn`), title, department
+  address is taken over, except an administrator's, see below). Name
+  (`displayName`, else `cn`), title, department
   (`department` or `departmentNumber`), office
   (`physicalDeliveryOfficeName`), `telephoneNumber`, `mobile` and
   `manager` fill the directory profile; `smtp:` entries of
@@ -799,11 +804,31 @@ client in `ldap.rs`):
 - **Leaving**: with *Switch off accounts whose entry is gone*, accounts
   synced earlier and no longer found are switched off (not deleted). A run
   that finds nobody at all switches nobody off.
+- **Administrators**: an account with administrator rights that was made
+  here isn't taken over by an entry with its address (it counts as skipped,
+  with a line in the server log). Otherwise whoever may enter an address in
+  the directory could sign in to the Admin Center with the password of that
+  entry. To hand such an account to the directory, take its administrator
+  rights away, sync, and give them back. The last administrator is never
+  switched off by a sync, whatever the directory says.
 - **Groups**: with a group filter (e.g. `(&(objectClass=group)(mail=*))` or
   `(objectClass=groupOfNames)`), each group becomes a [distribution
   list](#groups) of its members that have accounts (who may send:
   organisation); the address is the group's `mail` or its `cn` on the
-  first domain. Lists made this way are deleted when their group is gone.
+  first domain. The directory decides which of the people here are on the
+  list; what it doesn't know stays when an administrator added it: outside
+  addresses, other lists, shared mailboxes. Lists made this way are deleted
+  when their group is gone, but not by a run that finds no group at all. A
+  group that can't be taken over is named in the server log and its list
+  stays as it is: its address belongs to an account, a team or the list of
+  another group, or it has more than 2,000 members here (Active Directory
+  sends more than 1,500 in parts; such a list is kept by hand).
+- **Addresses with a meaning**: `admin`, `administrator`, `hostmaster`,
+  `postmaster` and `webmaster` are where certificate authorities send the
+  mail that proves whose domain it is, and `abuse`, `root`, `security` and a
+  few more are where others report trouble. A group doesn't get one of them
+  by its name: `Postmaster` becomes `postmaster-group@…`, and a `mail` like
+  that is only taken over when the list was made in the Admin Center before.
 - **Sign-in**: with *Check passwords of synced accounts with the directory*,
   web app, mail apps and app sign-ins of synced accounts bind as the person
   with the password given (empty passwords are refused before they reach
@@ -843,21 +868,39 @@ make a token (shown once; only its SHA-256 is kept) and enter the tenant URL
   address (as office), and the enterprise extension's `department` and
   `manager` fill the directory profile. A new `userName` becomes the primary
   address and the old one stays as alias. `active: false` switches the
-  account off. `DELETE` switches it off and ends provisioning for it (it no
+  account off, also when something else in the same request is refused. Only
+  the last administrator stays on: that request is refused. `DELETE`
+  switches the account off and ends provisioning for it (it no
   longer shows in `/Users`), but the mailbox and its data stay until you
   delete them; provisioned again, the same account comes back.
+- **An address given again**: when the provider makes a user with the address
+  of an account it switched off before, but with another `externalId`, that
+  is another person, and the request is refused (`409`): they would find the
+  mail of the one before. Delete the old account in the Admin Center (or
+  rename it, or switch it on when it is the same person after all); the
+  provider's next try works then.
 - **Groups** become [distribution lists](#groups) (who may send:
   organisation): the address is the work e-mail the provider sends or is made
   from the display name on the first domain (`Team Einkauf` →
-  `team-einkauf@…`); members are accounts. Members can be added, removed or
-  replaced with PATCH.
+  `team-einkauf@…`; names like `Postmaster` get `-group`, as with the
+  directory above). Members are accounts and other groups of the provider,
+  and can be added, removed or replaced with PATCH. What an administrator
+  added to the list stays on it, because the provider can't know it:
+  outside addresses, lists made here, shared mailboxes.
 - Supported: `GET/POST /Users`, `GET/PUT/PATCH/DELETE /Users/<id>`, the same
   for `/Groups`, `eq` filters on `userName`, `emails.value`, `externalId`,
-  `id` and `displayName`, paging with `startIndex`/`count` (at most 200),
+  `id` and `displayName`, paging with `startIndex`/`count` (at most 200; a
+  page of large groups can be shorter, as `itemsPerPage` says),
   `excludedAttributes=members`, `/ServiceProviderConfig` and
   `/ResourceTypes`. No bulk, sort or ETags. The provider's ids are kept as
   `externalId` (table `scim_links`). Changes are audited with `scim` as the
   actor.
+- What the server doesn't understand it refuses with `400` and changes
+  nothing: other filters, a value for `active` that is neither true nor
+  false, members to remove that can't be told. What it can't look up at the
+  moment is a `500`, which the provider tries again, never an empty answer:
+  some providers write back what they read. A request may have 8 MB, a group
+  2,000 members.
 
 ## Settings and avatars
 

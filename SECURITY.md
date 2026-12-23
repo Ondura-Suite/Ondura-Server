@@ -441,6 +441,20 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   either: switching two-step sign-in off takes the account password and a
   code, and passkeys are added and removed in the web app only. A stolen
   one ends when it is revoked.
+- **Accounts from a directory or an identity provider.** LDAP and SCIM may
+  make, change and switch off accounts, but not take over what isn't theirs:
+  an administrator's account made here stays with its password, the last
+  administrator stays on, and an address given to a new person doesn't bring
+  the mailbox of the one before. Names of groups are often chosen by
+  anybody, so a list never gets an address such as `postmaster@` or
+  `admin@` by its group's name: with the mail sent there, certificates for
+  the domain can be ordered. Somebody who left is switched off first,
+  whatever else in the request fails, and what isn't understood or can't be
+  looked up is an error, never "nobody" or "everybody". The provider's token
+  has 256 random bits, and only its SHA-256 is stored.
+- **Members of lists and teams.** Who is on a list and what a team's member
+  may open change in one transaction, so nobody who was taken out keeps the
+  team's mailbox. A deleted account's addresses leave all lists with it.
 - **Booking pages of a team.** Such a page shows anyone with its link when
   the people in the team are free, puts meetings into their calendars and
   sends the invitations in their name. Who makes the page can name a

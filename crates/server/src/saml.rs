@@ -9,7 +9,7 @@
 //!
 //! The answer is checked by the server itself: the XML signature of the
 //! response or of its assertion (exclusive canonicalisation, enveloped
-//! signature, RSA with SHA-1/256/384/512 or ECDSA P-256 with SHA-256 and P-384
+//! signature, RSA with SHA-256/384/512 or ECDSA P-256 with SHA-256 and P-384
 //! with SHA-384, against the provider's certificate set by the administrator), and
 //! only what the signature covers is used. Then: status, destination,
 //! issuer, the request it answers, the audience, the time limits, the bearer
@@ -322,6 +322,12 @@ fn parse_xml(text: &str) -> Result<XEl> {
         }
         if !el.ns.is_empty() && el.ns.len() + above.iter().map(|e| e.ns.len()).sum::<usize>() > MAX_NAMESPACES {
             bail!("the answer has too many namespaces");
+        }
+        // Every prefix stands for a namespace. The canonical form writes
+        // nothing for one that doesn't, so it would stand for two trees.
+        let declared = |p: &str| p == "xml" || std::iter::once(&el).chain(above.iter().rev()).any(|e| e.ns.iter().any(|(n, _)| n == p));
+        if el.ns.iter().any(|(p, uri)| !p.is_empty() && uri.is_empty()) || std::iter::once(&el.name).chain(el.attrs.iter().map(|(k, _)| k)).filter_map(|n| n.split_once(':')).any(|(p, _)| !declared(p)) {
+            bail!("a prefix in the answer has no namespace");
         }
         Ok(el)
     };
@@ -831,6 +837,10 @@ pub(crate) mod tests {
             assert!(!valid_name(name), "{name}");
         }
         assert!(parse_xml("<a b\"c=\"1\"/>").is_err());
+        assert!(parse_xml("<a xmlns:b=\"urn:b\"><b:c xml:lang=\"de\" b:d=\"1\"/></a>").is_ok());
+        for bad in ["<b:a/>", "<a b:c=\"1\"/>", "<a xmlns:b=\"urn:b\"><b:c xmlns:b=\"\"/></a>", "<a><c xmlns:b=\"urn:b\"/><b:d/></a>"] {
+            assert!(parse_xml(bad).is_err(), "{bad}");
+        }
         let decls = |n: usize| (0..n).map(|i| format!(" xmlns:n{i}=\"urn:{i}\"")).collect::<String>();
         // At one place in the tree; every value may declare its own (Keycloak does).
         assert!(parse_xml(&format!("<a{}><b{}/></a>", decls(MAX_NAMESPACES), decls(0))).is_ok());

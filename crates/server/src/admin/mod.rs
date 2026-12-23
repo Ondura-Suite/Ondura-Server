@@ -443,7 +443,7 @@ fn may_mailbox(store: &crate::store::Store, access: &Access, need: Level, u: &Us
     access.domain_ok("mailboxes", need, u.domain()) && (access.org || need == Level::View || !is_any_admin(store, u))
 }
 
-fn is_any_admin(store: &crate::store::Store, u: &User) -> bool {
+pub(crate) fn is_any_admin(store: &crate::store::Store, u: &User) -> bool {
     u.is_admin || store.admin_roles_of(u.id).map_or(true, |r| !r.is_empty())
 }
 
@@ -528,31 +528,10 @@ struct GroupBody {
     members: Vec<String>,
 }
 
-/// A team group's members get full access and send-as on its mailbox and
-/// are editors of its library; those taken out lose both.
-fn sync_team(app: &Shared, g: &crate::groups::Group, added: &[String], removed: &[String]) {
-    if g.kind != "team" {
-        return;
-    }
-    let local = |a: &str| app.store.resolve_address(a).ok().flatten().filter(|(_, exact)| *exact).and_then(|(id, _)| app.store.user(id).ok().flatten()).filter(|u| u.kind == "user");
-    for a in added {
-        if let Some(u) = local(a) {
-            let _ = app.store.grant(g.mailbox_id, u.id, true, true);
-            let _ = app.store.set_drive_member(g.library_id, u.id, crate::cloud::Role::Editor);
-        }
-    }
-    for a in removed {
-        if let Some(u) = local(a) {
-            let _ = app.store.grant(g.mailbox_id, u.id, false, false);
-            let _ = app.store.remove_drive_member(g.library_id, u.id);
-        }
-    }
-}
-
-fn group_json(app: &Shared, g: &crate::groups::Group) -> Value {
+fn group_json(app: &Shared, g: &crate::groups::Group) -> Result<Value, (StatusCode, String)> {
     let mut v = json!(g);
-    v["members"] = json!(app.store.group_members(g.id).unwrap_or_default());
-    v
+    v["members"] = json!(app.store.group_members(g.id).map_err(internal)?);
+    Ok(v)
 }
 
 #[derive(Deserialize)]
@@ -1025,13 +1004,17 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         // --------------------------------------------------------- groups
         ("GET", ["groups"]) => {
             let scope = scope("groups");
-            Ok(json!(store.groups().map_err(internal)?.iter().filter(|g| in_scope(&scope, domain_of(&g.address))).map(|g| group_json(app, g)).collect::<Vec<_>>()))
+            let groups = store.groups().map_err(internal)?;
+            let list: Result<Vec<Value>, _> = groups.iter().filter(|g| in_scope(&scope, domain_of(&g.address))).map(|g| group_json(app, g)).collect();
+            Ok(json!(list?))
         }
         ("POST", ["groups"]) => {
             let req: GroupBody = parse(body)?;
             if !may("groups", req.address.trim()) {
                 return Err(forbidden());
             }
+            // (Before anything is made.)
+            crate::groups::checked_members(&req.address, &req.members).map_err(refused)?;
             let g = if req.kind == "team" {
                 // The team's own mailbox and library.
                 let name = if req.name.trim().is_empty() { req.address.trim().to_string() } else { req.name.trim().to_string() };
@@ -1047,10 +1030,9 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             } else {
                 store.add_group(&req.address, &req.name, "list", &req.who, 0, 0).map_err(refused)?
             };
-            let (added, removed) = store.set_group_members(g.id, &req.members).map_err(refused)?;
-            sync_team(app, &g, &added, &removed);
+            store.set_group_members(g.id, &req.members).map_err(refused)?;
             audit("group.create", &g.address);
-            Ok(group_json(app, &g))
+            group_json(app, &g)
         }
         ("POST", ["groups", id]) => {
             let id: i64 = id.parse().map_err(|_| not_found())?;
@@ -1060,10 +1042,9 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 return Err(forbidden());
             }
             store.update_group(id, &req.name, &req.who).map_err(refused)?;
-            let (added, removed) = store.set_group_members(id, &req.members).map_err(refused)?;
-            sync_team(app, &g, &added, &removed);
+            store.set_group_members(id, &req.members).map_err(refused)?;
             audit("group.update", &g.address);
-            Ok(group_json(app, &store.group(id).map_err(internal)?.ok_or_else(not_found)?))
+            group_json(app, &store.group(id).map_err(internal)?.ok_or_else(not_found)?)
         }
         ("DELETE", ["groups", id]) => {
             let id: i64 = id.parse().map_err(|_| not_found())?;

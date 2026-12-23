@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use crate::app::Shared;
 use crate::db::{OptionalExtension, params};
 use crate::ldap::{Conn, Entry, Target};
-use crate::store::{LocalDomains, Store, now};
+use crate::store::{LocalDomains, Store, now, shown_name};
 
 pub const DEFAULT_USER_FILTER: &str = "(&(objectClass=person)(mail=*))";
 const MAX_ENTRIES: usize = 50_000;
@@ -155,9 +155,9 @@ impl Store {
         Ok(())
     }
 
-    /// The directory entry an account is linked to.
-    fn ldap_guid(&self, user_id: i64) -> Result<Option<String>> {
-        self.db_read().query_row("SELECT guid FROM ldap_links WHERE kind = 'user' AND local_id = ?1", [user_id], |r| r.get(0)).optional()
+    /// The directory entry an account (`user`) or a list (`group`) is linked to.
+    fn ldap_guid(&self, kind: &str, local: i64) -> Result<Option<String>> {
+        self.db_read().query_row("SELECT guid FROM ldap_links WHERE kind = ?1 AND local_id = ?2", params![kind, local], |r| r.get(0)).optional()
     }
 
     /// The directory entry (DN) of a synced account.
@@ -255,7 +255,7 @@ pub fn test(s: &LdapSettings) -> Result<(usize, usize)> {
 }
 
 fn name_of(e: &Entry) -> String {
-    e.text("displayName").or_else(|| e.text("cn")).unwrap_or_else(|| format!("{} {}", e.text("givenName").unwrap_or_default(), e.text("sn").unwrap_or_default()).trim().to_string())
+    shown_name(&e.text("displayName").or_else(|| e.text("cn")).unwrap_or_else(|| format!("{} {}", e.text("givenName").unwrap_or_default(), e.text("sn").unwrap_or_default())))
 }
 
 /// One run; the report is also kept for the Admin Center.
@@ -308,13 +308,16 @@ fn person(
         report.skipped += 1;
         return Ok(());
     };
-    let linked = store.ldap_link_by_guid("user", id)?.and_then(|uid| store.user(uid).ok().flatten());
+    let linked = match store.ldap_link_by_guid("user", id)? {
+        Some(uid) => store.user(uid)?,
+        None => None,
+    };
     // An address that is entered twice stays with the entry the account
     // is linked to. Its password would open the account otherwise, and
     // whoever may write one entry could take over any other's account.
     if linked.is_none()
         && let Some((uid, true)) = store.resolve_address(&mail)?
-        && let Some(other) = store.ldap_guid(uid)?
+        && let Some(other) = store.ldap_guid("user", uid)?
         && other != id
         && found.contains(&other)
     {
@@ -327,6 +330,15 @@ fn person(
         Some(u) => u,
         None => match store.resolve_address(&mail)? {
             Some((uid, true)) => match store.user(uid)? {
+                // An administrator's account made here isn't taken over: its
+                // password would be the directory's from then on, and who may
+                // enter an address there would administer this server. (One
+                // that was linked before was the directory's already.)
+                Some(u) if u.kind == "user" && store.ldap_guid("user", uid)?.is_none() && crate::admin::is_any_admin(store, &u) => {
+                    tracing::warn!(address = %mail, dn = %e.dn, "directory entry skipped: the account with this address has administrator rights");
+                    report.skipped += 1;
+                    return Ok(());
+                }
                 Some(u) if u.kind == "user" => u,
                 _ => {
                     report.skipped += 1;
@@ -357,7 +369,9 @@ fn person(
     }
     if let Some(uac) = e.text("userAccountControl").and_then(|v| v.parse::<u32>().ok()) {
         let enabled = uac & 2 == 0;
-        if enabled != user.enabled {
+        if !enabled && store.is_last_admin(&user)? {
+            tracing::warn!(address = %user.email, "the last administrator is switched off in the directory; the account stays on");
+        } else if enabled != user.enabled {
             store.update_user(user.id, None, None, None, Some(enabled))?;
             if enabled {
                 changed = true;
@@ -433,12 +447,16 @@ fn sync(app: &Shared, s: &LdapSettings, report: &mut Report) -> Result<()> {
     // more likely a wrong filter than everyone leaving).
     if s.disable_missing && !entries.is_empty() {
         for uid in store.ldap_links("user")?.into_iter().filter(|u| !seen.contains(u)) {
-            if store.ldap_guid(uid)?.is_some_and(|g| failed.contains(&g)) {
+            if store.ldap_guid("user", uid)?.is_some_and(|g| failed.contains(&g)) {
                 continue;
             }
             if let Some(u) = store.user(uid)?
                 && u.enabled
             {
+                if store.is_last_admin(&u)? {
+                    tracing::warn!(address = %u.email, "the last administrator is no longer in the directory; the account stays on");
+                    continue;
+                }
                 store.update_user(uid, None, None, None, Some(false))?;
                 store.audit("ldap", "mailbox.disable", &format!("{} (not in the directory)", u.email));
                 report.disabled += 1;
@@ -446,44 +464,26 @@ fn sync(app: &Shared, s: &LdapSettings, report: &mut Report) -> Result<()> {
             store.drop_ldap_link("user", uid)?;
         }
     }
-    // Groups as distribution lists.
-    if !s.group_filter.trim().is_empty() {
-        let domain = store.domains()?.into_iter().next();
-        for g in &groups {
-            let id = guid(g);
-            let cn = g.text("cn").unwrap_or_default();
-            let address = match g.text("mail").map(|m| m.to_ascii_lowercase()) {
-                Some(m) if own.has_address(&m) => m,
-                Some(_) => continue,
-                None => match &domain {
-                    Some(d) if !cn.is_empty() => format!("{}@{d}", cn.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '-' }).collect::<String>().trim_matches('-')),
-                    _ => continue,
-                },
-            };
-            let name = g.text("displayName").unwrap_or(cn);
-            let members: Vec<String> = g.texts("member").iter().filter_map(|dn| by_dn.get(&dn.to_ascii_lowercase()).cloned()).collect();
-            let existing = store.ldap_link_by_guid("group", &id)?.and_then(|gid| store.group(gid).ok().flatten()).or_else(|| store.group_by_address(&address).ok().flatten());
-            let group = match existing {
-                Some(x) => {
-                    if x.name != name {
-                        store.update_group(x.id, &name, &x.who)?;
-                    }
-                    x
-                }
-                None => {
-                    if store.resolve_address(&address)?.is_some_and(|(_, exact)| exact) {
-                        continue;
-                    }
-                    let x = store.add_group(&address, &name, "list", "org", 0, 0)?;
-                    store.audit("ldap", "group.create", &x.address);
-                    x
-                }
-            };
-            store.set_group_members(group.id, &members)?;
-            store.set_ldap_link("group", group.id, &id, &g.dn, started)?;
-            seen_groups.insert(group.id);
-            report.groups += 1;
+    // Groups as distribution lists. One that can't be kept in step doesn't
+    // keep the others from it, and its list stays as it is.
+    let first = store.domains()?.into_iter().next();
+    let found: std::collections::HashSet<String> = groups.iter().map(guid).collect();
+    for g in &groups {
+        let id = guid(g);
+        match list(store, &own, first.as_deref(), g, &id, started, &found, &by_dn) {
+            Ok(Some(kept)) => {
+                seen_groups.insert(kept);
+                report.groups += 1;
+            }
+            Ok(None) => {}
+            Err(why) => {
+                tracing::warn!(dn = %g.dn, "directory group skipped: {why:#}");
+                seen_groups.extend(store.ldap_link_by_guid("group", &id)?);
+            }
         }
+    }
+    // (As with people: a run that finds no group at all deletes no list.)
+    if !groups.is_empty() {
         for gid in store.ldap_links("group")?.into_iter().filter(|g| !seen_groups.contains(g)) {
             if let Some(g) = store.group(gid)? {
                 store.delete_group(gid)?;
@@ -493,6 +493,76 @@ fn sync(app: &Shared, s: &LdapSettings, report: &mut Report) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Keep one distribution list in step with its group; answers the list.
+#[allow(clippy::too_many_arguments)]
+fn list(
+    store: &Store,
+    own: &LocalDomains,
+    first_domain: Option<&str>,
+    g: &Entry,
+    id: &str,
+    started: i64,
+    found: &std::collections::HashSet<String>,
+    by_dn: &HashMap<String, String>,
+) -> Result<Option<i64>> {
+    let cn = g.text("cn").unwrap_or_default();
+    let linked = match store.ldap_link_by_guid("group", id)? {
+        Some(gid) => store.group(gid)?.filter(|x| x.kind == "list"),
+        None => None,
+    };
+    let address = match (g.text("mail").map(|m| m.to_ascii_lowercase()), first_domain) {
+        (Some(m), _) if own.has_address(&m) => m,
+        (None, Some(d)) if !cn.is_empty() => {
+            let local = cn.to_lowercase().chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '-' }).collect::<String>();
+            let local = local.trim_matches('-');
+            format!("{local}{}@{d}", if crate::groups::is_special(local) { "-group" } else { "" })
+        }
+        _ => return Ok(None),
+    };
+    // Active Directory sends the members of very large groups in parts, and
+    // the first answer names none: more than a list can have.
+    let people: Vec<String> = g.texts("member").iter().filter_map(|dn| by_dn.get(&dn.to_ascii_lowercase()).cloned()).collect();
+    if people.len() > crate::groups::MAX_MEMBERS || g.attrs.iter().any(|(k, _)| k.to_ascii_lowercase().starts_with("member;range=")) {
+        anyhow::bail!("it has more members than a list can have");
+    }
+    let name = g.text("displayName").unwrap_or(cn);
+    let existing = match linked {
+        Some(x) => Some(x),
+        None => match store.group_by_address(&address)? {
+            Some(x) if x.kind != "list" => anyhow::bail!("{address} is the address of a team"),
+            // As with people, an address entered twice stays with the group
+            // that has the list.
+            Some(x) if store.ldap_guid("group", x.id)?.is_some_and(|other| other != id && found.contains(&other)) => anyhow::bail!("another group has the list {address}"),
+            x => x,
+        },
+    };
+    let list = match existing {
+        Some(x) => {
+            let name = shown_name(&name);
+            if !name.is_empty() && x.name != name {
+                store.update_group(x.id, &name, &x.who)?;
+            }
+            x
+        }
+        None => {
+            if store.resolve_address(&address)?.is_some_and(|(_, exact)| exact) {
+                anyhow::bail!("{address} is the address of an account");
+            }
+            if crate::groups::is_special(&address) {
+                anyhow::bail!("{address} can only be given to a list in the Admin Center");
+            }
+            let x = store.add_group(&address, &name, "list", "org", 0, 0)?;
+            store.audit("ldap", "group.create", &x.address);
+            x
+        }
+    };
+    store.set_ldap_link("group", list.id, id, &g.dn, started)?;
+    // The people on it are the directory's. What it doesn't know (addresses
+    // outside, other lists, shared mailboxes) an administrator put there.
+    store.change_group_members(list.id, |now| now.iter().filter(|m| !matches!(m.who, crate::groups::Who::Person(_))).map(|m| m.address.clone()).chain(people).collect())?;
+    Ok(Some(list.id))
 }
 
 #[cfg(test)]

@@ -2691,7 +2691,7 @@ impl Store {
         let tx = db.transaction()?;
         let id: i64 = tx.query_row(
             "INSERT INTO users (email, name, password, kind, created) VALUES (?1, ?2, ?3, ?4, ?5) RETURNING id",
-            params![email, name.trim(), hash, kind, now()],
+            params![email, shown_name(name), hash, kind, now()],
             |r| r.get(0),
         )?;
         let modseq = Self::next_modseq(&tx, id)?;
@@ -2796,7 +2796,7 @@ impl Store {
     pub fn update_user(&self, id: i64, name: Option<&str>, quota: Option<i64>, is_admin: Option<bool>, enabled: Option<bool>) -> Result<()> {
         let db = self.db();
         if let Some(n) = name {
-            db.execute("UPDATE users SET name = ?1 WHERE id = ?2", params![n.trim(), id])?;
+            db.execute("UPDATE users SET name = ?1 WHERE id = ?2", params![shown_name(n), id])?;
         }
         if let Some(q) = quota {
             db.execute("UPDATE users SET quota = ?1 WHERE id = ?2", params![q.max(0), id])?;
@@ -2817,6 +2817,13 @@ impl Store {
         Ok(())
     }
 
+    /// Whether nobody could administer the server any more if this account
+    /// were off. (Nobody switches off their own account in the Admin Center;
+    /// a directory or an identity provider doesn't know that rule.)
+    pub fn is_last_admin(&self, u: &User) -> Result<bool> {
+        Ok(u.is_admin && u.enabled && self.db_read().query_row("SELECT 1 FROM users WHERE is_admin = 1 AND enabled = 1 AND id <> ?1 LIMIT 1", [u.id], |_| Ok(())).optional()?.is_none())
+    }
+
     pub fn delete_user(&self, id: i64) -> Result<()> {
         if self.hold(id)?.is_some() {
             bail!("The mailbox is on litigation hold; end the hold before deleting it.");
@@ -2824,6 +2831,9 @@ impl Store {
         self.hand_over(id)?;
         let mut db = self.db();
         let tx = db.transaction()?;
+        // Off the lists it was on: whoever gets one of its addresses later
+        // isn't on them.
+        tx.execute("DELETE FROM mail_group_members WHERE address IN (SELECT email FROM users WHERE id = ?1) OR address IN (SELECT address FROM aliases WHERE user_id = ?1)", [id])?;
         for table in ["items", "folders", "tombstones", "devices", "sync_keys", "device_state", "aliases", "sessions"] {
             tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1"), [id])?;
         }
@@ -4750,7 +4760,18 @@ pub fn normalize_domain(name: &str) -> Result<String> {
     Ok(name)
 }
 
+/// The name of an account or a list the way it is stored: one line without
+/// characters that turn the text around them, at most 200 characters.
+pub fn shown_name(name: &str) -> String {
+    let odd = |c: char| c.is_control() || matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    name.trim().chars().map(|c| if odd(c) { ' ' } else { c }).take(200).collect::<String>().trim().to_string()
+}
+
 pub fn normalize_address(address: &str) -> Result<String> {
+    // (No longer than SMTP can carry.)
+    if address.trim().len() > 254 {
+        bail!("the address is too long");
+    }
     let a = address.trim().to_ascii_lowercase();
     let Some((local, domain)) = a.rsplit_once('@') else { bail!("invalid address {address:?}") };
     if local.is_empty() || local.contains(['<', '>', '"', ',', ';', '@', '\\']) || local.contains(|c: char| c.is_whitespace() || c.is_control()) {
