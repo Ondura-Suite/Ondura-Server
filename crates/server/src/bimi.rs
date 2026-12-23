@@ -113,13 +113,31 @@ impl El {
     }
 }
 
+/// What the attributes of a logo may add up to while it is cleaned, in
+/// bytes. The finished logo has 32 KB at most, but a class with many
+/// declarations or a long value, used over and over, would make gigabytes
+/// of a small file first. Senders name their logos themselves, and the
+/// server reads one as soon as somebody's list shows the mail.
+const ROOM: usize = 4 * 1024 * 1024;
+
+struct Room(usize);
+
+impl Room {
+    fn take(&mut self, k: &str, v: &str) -> anyhow::Result<()> {
+        // The two strings and their place in a list.
+        self.0 = self.0.checked_sub(k.len() + v.len() + 64).ok_or_else(|| anyhow::anyhow!("The logo is too complicated. Simplify it (fewer points, no hidden layers) and try again."))?;
+        Ok(())
+    }
+}
+
+/// CSS declarations by class, in the order of the rules.
+type Rules = std::collections::HashMap<String, Vec<(String, String)>>;
+
 fn parse(svg: &str) -> anyhow::Result<El> {
     let mut reader = Reader::from_str(svg);
     let mut stack: Vec<El> = vec![El { name: String::new(), attrs: vec![], children: vec![] }];
     let start = |e: &quick_xml::events::BytesStart<'_>| -> El {
-        let attrs = e
-            .attributes()
-            .flatten()
+        let attrs = crate::xml::attributes(e)
             .filter_map(|a| Some((a.key.as_ref().to_string(), a.normalized_value(quick_xml::XmlVersion::Implicit1_0).ok()?.into_owned())))
             .collect();
         El { name: e.name().as_ref().to_string(), attrs, children: vec![] }
@@ -201,26 +219,32 @@ fn declarations(css: &str) -> Vec<(String, String)> {
 
 /// Class rules of the `<style>` elements (`.a, .b { fill: red }`); other
 /// selectors are not understood and left out.
-fn class_rules(el: &El, out: &mut Vec<(String, Vec<(String, String)>)>) {
+fn class_rules(el: &El, out: &mut Rules, room: &mut Room) -> anyhow::Result<()> {
     for c in &el.children {
         if let Child::El(e) = c {
             if local(&e.name) == "style" {
                 let css: String = e.children.iter().filter_map(|c| if let Child::Text(t) = c { Some(t.as_str()) } else { None }).collect();
-                let mut rest = strip_css_comments(&css);
+                let css = strip_css_comments(&css);
+                let mut rest = css.as_str();
                 while let Some((sel, after)) = rest.split_once('{') {
                     let Some((body, next)) = after.split_once('}') else { break };
-                    let decls = declarations(body);
+                    let decls: Vec<(String, String)> = declarations(body).into_iter().filter(|(k, _)| PRESENTATION.contains(&k.as_str())).collect();
                     for s in sel.split(',') {
                         if let Some(class) = s.trim().strip_prefix('.').filter(|c| c.chars().all(|ch| ch.is_alphanumeric() || ch == '-' || ch == '_')) {
-                            out.push((class.to_string(), decls.clone()));
+                            let all = out.entry(class.to_string()).or_default();
+                            for (k, v) in &decls {
+                                room.take(k, v)?;
+                                all.push((k.clone(), v.clone()));
+                            }
                         }
                     }
-                    rest = next.to_string();
+                    rest = next;
                 }
             }
-            class_rules(e, out);
+            class_rules(e, out, room)?;
         }
     }
+    Ok(())
 }
 
 fn strip_css_comments(css: &str) -> String {
@@ -243,42 +267,39 @@ fn external(v: &str) -> bool {
 
 /// Bring one element (not the root) into SVG Tiny PS; an error names what
 /// can't be carried over.
-fn clean(el: &mut El, rules: &[(String, Vec<(String, String)>)]) -> anyhow::Result<()> {
+fn clean(el: &mut El, rules: &Rules, room: &mut Room) -> anyhow::Result<()> {
     if local(&el.name) == "a" {
         // A link: its content stays, the link goes.
         el.name = "g".into();
     }
     // Attributes: CSS classes and `style` first (the element's own
     // attributes and `style` win over classes, like in CSS).
-    let mut from_css: Vec<(String, String)> = Vec::new();
+    let mut attrs: Vec<(String, String)> = Vec::new();
+    // What comes later replaces what was there.
+    let mut put = |k: &str, v: &str| -> anyhow::Result<()> {
+        room.take(k, v)?;
+        match attrs.iter_mut().find(|(n, _)| n == k) {
+            Some(a) => a.1 = v.to_string(),
+            None => attrs.push((k.to_string(), v.to_string())),
+        }
+        Ok(())
+    };
     if let Some(classes) = el.attr("class") {
-        for c in classes.split_whitespace() {
-            for (_, decls) in rules.iter().filter(|(n, _)| n == c) {
-                from_css.extend(decls.iter().cloned());
-            }
+        let mut seen = std::collections::HashSet::new();
+        for (k, v) in classes.split_whitespace().filter(|c| seen.insert(*c)).filter_map(|c| rules.get(c)).flatten() {
+            put(k, v)?;
         }
     }
     let style = el.attr("style").map(declarations).unwrap_or_default();
-    let mut attrs: Vec<(String, String)> = Vec::new();
-    let mut put = |k: String, v: String, over: bool| match attrs.iter_mut().find(|(n, _)| *n == k) {
-        Some(a) if over => a.1 = v,
-        Some(_) => {}
-        None => attrs.push((k, v)),
-    };
-    for (k, v) in from_css {
-        if PRESENTATION.contains(&k.as_str()) {
-            put(k, v, true);
-        }
-    }
     for (k, v) in std::mem::take(&mut el.attrs) {
-        let k = if k == "href" { "xlink:href".to_string() } else { k };
-        if PRESENTATION.contains(&k.as_str()) || ATTRS.contains(&k.as_str()) {
-            put(k, v, true);
+        let k = if k == "href" { "xlink:href" } else { &k };
+        if PRESENTATION.contains(&k) || ATTRS.contains(&k) {
+            put(k, &v)?;
         }
     }
     for (k, v) in style {
         if PRESENTATION.contains(&k.as_str()) {
-            put(k, v, true);
+            put(&k, &v)?;
         }
     }
     attrs.retain(|(k, v)| !external(v) && !(k == "xlink:href" && !v.starts_with('#')));
@@ -299,7 +320,7 @@ fn clean(el: &mut El, rules: &[(String, Vec<(String, String)>)]) -> anyhow::Resu
                         "The logo uses <{name}>, which BIMI (SVG Tiny PS) doesn't allow. Save it without it, e.g. with clip paths and masks applied and pictures turned into paths."
                     );
                 }
-                clean(&mut e, rules)?;
+                clean(&mut e, rules, room)?;
                 kept.push(Child::El(e));
             }
         }
@@ -376,8 +397,9 @@ pub fn normalize(data: &[u8], title: &str) -> anyhow::Result<String> {
     }
     let text = std::str::from_utf8(data).map_err(|_| anyhow::anyhow!("The SVG file must be UTF-8 text."))?;
     let mut root = parse(text)?;
-    let mut rules = Vec::new();
-    class_rules(&root, &mut rules);
+    let mut room = Room(ROOM);
+    let mut rules = Rules::new();
+    class_rules(&root, &mut rules, &mut room)?;
 
     // The drawing area, square: from viewBox, or else width and height.
     let vb: Option<[f64; 4]> = root.attr("viewBox").and_then(|v| {
@@ -411,7 +433,7 @@ pub fn normalize(data: &[u8], title: &str) -> anyhow::Result<String> {
         .collect();
     root.attrs = keep_root;
     root.name = "svg".into();
-    clean(&mut root, &rules)?;
+    clean(&mut root, &rules, &mut room)?;
     root.attrs.retain(|(k, _)| PRESENTATION.contains(&k.as_str()) || k == "preserveAspectRatio" || k == "xml:space" || k == "xml:lang");
     let mut attrs = vec![
         ("xmlns".to_string(), "http://www.w3.org/2000/svg".to_string()),
@@ -529,7 +551,7 @@ async fn fetch_logo(app: &crate::app::App, domain: &str) -> Option<String> {
                 return None;
             }
         };
-        return match normalize(&data, domain) {
+        return match crate::blocking(|| normalize(&data, domain)) {
             Ok(svg) if svg.len() <= MAX => Some(svg),
             Ok(_) => None,
             Err(e) => {
@@ -548,14 +570,14 @@ pub async fn sender_logo(app: &crate::app::App, domain: &str) -> Option<std::syn
     if app.store.is_local_domain(&domain) {
         return Some(std::sync::Arc::new(logo(&app.store).unwrap_or_else(|| DEFAULT.to_string())));
     }
-    if let Some((at, v)) = cache().lock().unwrap().get(&domain) {
+    if let Some((at, v)) = cache().lock().unwrap_or_else(|e| e.into_inner()).get(&domain) {
         let ttl = if v.is_some() { FOUND_TTL } else { MISSING_TTL };
         if at.elapsed() < ttl {
             return v.clone();
         }
     }
     let found = fetch_logo(app, &domain).await.map(std::sync::Arc::new);
-    let mut c = cache().lock().unwrap();
+    let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
     if c.len() >= CACHE_MAX {
         let now = std::time::Instant::now();
         c.retain(|_, (at, v)| now.duration_since(*at) < if v.is_some() { FOUND_TTL } else { MISSING_TTL });
@@ -590,6 +612,35 @@ pub async fn sender_response(app: &crate::app::App, domain: &str) -> Response {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Anyone who sends a mail names a logo, and the server cleans it as
+    /// soon as the message is listed. A few hundred kilobytes must not
+    /// become gigabytes there, nor keep a processor busy.
+    #[test]
+    fn a_small_logo_stays_small() {
+        let svg = |css: &str, body: &str| format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 10 10\"><style>{css}</style>{body}</svg>");
+        let n = 30_000usize;
+        let many = [
+            // A class with many declarations, used many times by one element.
+            svg(&format!(".a{{{}}}", "fill:red;".repeat(n / 2)), &format!("<g class=\"{}\"/>", "a ".repeat(n))),
+            // Many rules of one class.
+            svg(&".a{fill:red}".repeat(n / 2), &format!("<g class=\"{}\"/>", "a ".repeat(n))),
+            // Many classes with the same declarations.
+            svg(&format!("{}.z{{{}}}", (0..n / 2).map(|i| format!(".c{i},")).collect::<String>(), "fill:red;".repeat(n / 3)), "<g class=\"z\"/>"),
+            // A long value on many elements.
+            svg(&format!(".a{{fill:{}}}", "x".repeat(n * 5)), &"<g class=\"a\"/>".repeat(n / 2)),
+            svg(&format!(".a{{fill:url(http{})}}", "x".repeat(n * 5)), &"<g class=\"a\"/>".repeat(n / 2)),
+            // An element with attributes only.
+            svg("", &format!("<g {}/>", (0..n).map(|i| format!("a{i}=\"\" ")).collect::<String>())),
+        ];
+        for (i, s) in many.iter().enumerate() {
+            assert!(s.len() <= MAX_UPLOAD, "{i}: {}", s.len());
+            let t = std::time::Instant::now();
+            let r = normalize(s.as_bytes(), "x");
+            assert!(t.elapsed() < std::time::Duration::from_secs(3), "{i} took {:?}", t.elapsed());
+            assert!(r.is_err() || r.is_ok_and(|v| v.len() <= MAX), "{i}");
+        }
+    }
 
     #[test]
     fn sender_records() {
