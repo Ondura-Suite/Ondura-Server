@@ -1,0 +1,4 @@
+# The tests' threads get the stack the server gives its own (`STACK` in
+# crates/server/src/lib.rs).
+[env]
+RUST_MIN_STACK = "8388608"

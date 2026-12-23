@@ -509,7 +509,7 @@ pub fn run() -> Result<()> {
         // is often 1,024, which is soon reached.
         #[cfg(target_os = "linux")]
         let _ = rlimit::increase_nofile_limit(1 << 16);
-        return tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(serve(cfg, cli.config.clone()));
+        return tokio::runtime::Builder::new_multi_thread().thread_stack_size(STACK).enable_all().build()?.block_on(serve(cfg, cli.config.clone()));
     }
     // Admin commands run by a person: with a local peer-authenticated
     // PostgreSQL database, connecting only works as the service user, so when
@@ -521,6 +521,13 @@ pub fn run() -> Result<()> {
     fix_ownership(&cfg);
     result
 }
+
+/// The stack of each thread that works for clients. An ordinary request needs
+/// some 300 KB of it (in a debug build several times that), and whatever is
+/// nested in what it reads comes on top. A thread that runs out of its stack
+/// takes the whole server with it. (Only what is used takes memory. The tests
+/// get the same, see `.cargo/config.toml`.)
+const STACK: usize = 8 << 20;
 
 /// Whether the current process is running as root (real uid 0).
 fn process_is_root() -> bool {
