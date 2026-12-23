@@ -5204,8 +5204,12 @@ function mailTarget(href) {
 // the links themselves have to say so.
 function mailLinks(html) {
   const doc = new DOMParser().parseFromString(String(html || ""), "text/html");
-  doc.querySelectorAll("a[href], area[href]").forEach((a) => {
-    const url = mailTarget(a.getAttribute("href"));
+  // In a drawing (SVG) a link can have its address as xlink:href as well, and
+  // in a formula every part can be one.
+  doc.querySelectorAll("math *").forEach((el) => { if (el.localName !== "a") ["href", "xlink:href"].forEach((n) => el.removeAttribute(n)); });
+  doc.querySelectorAll("a, area").forEach((a) => {
+    const url = mailTarget(a.getAttribute("href") || a.getAttribute("xlink:href"));
+    a.removeAttribute("xlink:href");
     if (!url) { a.removeAttribute("href"); return; }
     a.setAttribute("href", url);
     a.setAttribute("target", "_blank");
