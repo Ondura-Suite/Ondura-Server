@@ -27,7 +27,7 @@ fn zlib(data: &[u8]) -> Vec<u8> {
 }
 
 /// A finished file from its objects (numbered from 1; the first is the catalog).
-fn assemble(objects: &[Vec<u8>]) -> Vec<u8> {
+pub(super) fn assemble(objects: &[Vec<u8>]) -> Vec<u8> {
     let mut out = b"%PDF-1.7\n%\xe2\xe3\xcf\xd3\n".to_vec();
     let mut offsets = Vec::new();
     for (i, o) in objects.iter().enumerate() {

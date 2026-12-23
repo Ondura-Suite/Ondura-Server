@@ -147,6 +147,11 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   the web app encrypts get a copy of their own, as the certificates a
   message is encrypted for can be read by everybody who gets it. Transport
   rules and the virus scanner look at it before it is encrypted.
+- **Redacted PDFs.** Redacting a PDF and removing pages from one take the
+  content out of the file, not only out of view: text, pictures, forms,
+  drawings, field values, and copies of them in previews, bookmarks and texts
+  for screen readers. What can't be read isn't redacted halfway but refused
+  (see [docs/cloud.md](docs/cloud.md)).
 - **Password hashing.** Argon2id; no more passwords are hashed at once
   than there are processors (at most 16), so sign-in attempts from many
   addresses can't take memory by the gigabyte.

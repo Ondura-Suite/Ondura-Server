@@ -42,12 +42,14 @@
 //! really gone.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
+mod clean;
 pub mod create;
+mod metrics;
 mod pagetext;
 mod redact;
 mod sign;
@@ -356,7 +358,6 @@ impl<'a> Lex<'a> {
                 Ok(Obj::Array(a))
             }
             b'0'..=b'9' | b'+' | b'-' | b'.' => {
-                let start = self.p;
                 let w = self.word();
                 let s = std::str::from_utf8(w).unwrap_or("0");
                 if let Ok(i) = s.parse::<i64>() {
@@ -373,23 +374,15 @@ impl<'a> Lex<'a> {
                     }
                     return Ok(Obj::Int(i));
                 }
-                // Lenient: "--1", "1.2.3" and the like read as far as they go.
-                let clean: String = s.chars().scan(false, |dot, c| {
-                    if c == '.' {
-                        if *dot { return None }
-                        *dot = true;
-                    }
-                    Some(c)
-                }).collect();
-                let clean = clean.trim_start_matches('+').replacen("--", "-", 1);
-                match clean.parse::<f64>() {
-                    Ok(r) => Ok(Obj::Real(r)),
-                    Err(_) if clean == "-" || clean == "." || clean == "-." => Ok(Obj::Int(0)),
-                    Err(_) => {
-                        self.p = start;
-                        bail!("bad number")
-                    }
+                if let Some(r) = s.parse::<f64>().ok().filter(|r| r.is_finite()) {
+                    return Ok(Obj::Real(r));
                 }
+                // Lenient: "--1", "1.2.3", "0.-5" and the like read as far as they go.
+                let digits = s.trim_start_matches(['+', '-']);
+                let mut dot = false;
+                let end = digits.find(|c: char| !c.is_ascii_digit() && (c != '.' || std::mem::replace(&mut dot, true))).unwrap_or(digits.len());
+                let r: f64 = digits[..end].parse().unwrap_or(0.0);
+                Ok(Obj::Real(if s.starts_with('-') { -r } else { r }))
             }
             _ => {
                 if self.keyword(b"true") {
@@ -420,9 +413,11 @@ fn rfind(hay: &[u8], needle: &[u8]) -> Option<usize> {
 // ---------------------------------------------------------------------------
 // Streams
 
+/// The most a stream unpacks to.
+const LIMIT: usize = 256 << 20;
+
 /// zlib (or raw DEFLATE) data.
 fn inflate_zlib(data: &[u8]) -> Result<Vec<u8>> {
-    const LIMIT: usize = 256 << 20;
     if data.len() >= 2 && data[0] & 0x0f == 8 && (u16::from(data[0]) << 8 | u16::from(data[1])) % 31 == 0 {
         crate::zipread::inflate(&data[2..], LIMIT)
     } else {
@@ -430,7 +425,110 @@ fn inflate_zlib(data: &[u8]) -> Result<Vec<u8>> {
     }
 }
 
-/// The decoded data of a stream (Flate with predictors, or unfiltered).
+/// Bytes written as text, five characters for four of them.
+fn from_ascii85(data: &[u8]) -> Result<Vec<u8>> {
+    let mut out = Vec::with_capacity(data.len() / 5 * 4);
+    let mut group: Vec<u32> = Vec::with_capacity(5);
+    let mut put = |group: &mut Vec<u32>| {
+        let have = group.len();
+        group.resize(5, 84);
+        let v = group.drain(..).fold(0u32, |v, d| v.wrapping_mul(85).wrapping_add(d));
+        out.extend_from_slice(&v.to_be_bytes()[..have - 1]);
+    };
+    for &c in data.strip_prefix(b"<~").unwrap_or(data) {
+        match c {
+            b'!'..=b'u' => {
+                group.push(u32::from(c - b'!'));
+                if group.len() == 5 {
+                    put(&mut group);
+                }
+            }
+            b'z' if group.is_empty() => put(&mut vec![0; 5]),
+            b'~' => break,
+            c if is_ws(c) => {}
+            _ => bail!("bad ASCII85 data"),
+        }
+    }
+    if group.len() > 1 {
+        put(&mut group);
+    }
+    Ok(out)
+}
+
+/// Runs of equal bytes, and of different ones.
+fn from_runs(mut data: &[u8]) -> Result<Vec<u8>> {
+    let mut out = Vec::new();
+    while let Some((&n, rest)) = data.split_first().filter(|(n, _)| **n != 128) {
+        if n < 128 {
+            let (copied, more) = rest.split_at_checked(usize::from(n) + 1).ok_or_else(|| anyhow!("run-length data ends too early"))?;
+            out.extend_from_slice(copied);
+            data = more;
+        } else {
+            let (&byte, more) = rest.split_first().ok_or_else(|| anyhow!("run-length data ends too early"))?;
+            out.extend(std::iter::repeat_n(byte, 257 - usize::from(n)));
+            data = more;
+        }
+        if out.len() > LIMIT {
+            bail!("the stream unpacks to too much");
+        }
+    }
+    Ok(out)
+}
+
+/// LZW data, as older programs packed it. `early`: codes get longer one
+/// code before they have to.
+fn from_lzw(data: &[u8], early: bool) -> Result<Vec<u8>> {
+    let mut out: Vec<u8> = Vec::new();
+    // Codes from 258 on: where in the output what they stand for is.
+    let mut table: Vec<(usize, usize)> = Vec::new();
+    let mut last: Option<(usize, usize)> = None;
+    let (mut bits, mut have, mut wide) = (0u32, 0, 9);
+    for &b in data {
+        bits = bits << 8 | u32::from(b);
+        have += 8;
+        if have < wide {
+            continue;
+        }
+        have -= wide;
+        let code = (bits >> have & ((1 << wide) - 1)) as usize;
+        match code {
+            256 => {
+                table.clear();
+                (last, wide) = (None, 9);
+                continue;
+            }
+            257 => break,
+            _ => {}
+        }
+        let at = out.len();
+        let next = last.map(|(from, n)| (from, n + 1));
+        if code < 256 {
+            out.push(code as u8);
+        } else {
+            // The one being made right now is what came last and its first byte.
+            let (from, n) = table.get(code - 258).copied().or(next.filter(|_| code - 258 == table.len())).ok_or_else(|| anyhow!("bad LZW data"))?;
+            for i in from..from + n {
+                out.push(out[i]);
+            }
+        }
+        if let Some(next) = next.filter(|_| table.len() < 4096 - 258) {
+            table.push(next);
+        }
+        last = Some((at, out.len() - at));
+        wide = match 258 + table.len() + usize::from(early) {
+            ..512 => 9,
+            512..1024 => 10,
+            1024..2048 => 11,
+            _ => 12,
+        };
+        if out.len() > LIMIT {
+            bail!("the stream unpacks to too much");
+        }
+    }
+    Ok(out)
+}
+
+/// The decoded data of a stream: packed, written as text, or neither.
 fn decode(dict: &Dict, raw: &[u8]) -> Result<Vec<u8>> {
     let filters: Vec<String> = match dict.get("Filter") {
         None => vec![],
@@ -445,14 +543,24 @@ fn decode(dict: &Dict, raw: &[u8]) -> Result<Vec<u8>> {
     };
     let mut data = raw.to_vec();
     for (i, f) in filters.iter().enumerate() {
-        match f.as_str() {
-            "FlateDecode" | "Fl" => {
-                data = inflate_zlib(&data)?;
-                if let Some(Some(p)) = parms.get(i) {
-                    data = unpredict(p, data)?;
+        let p = parms.get(i).copied().flatten();
+        data = match f.as_str() {
+            "FlateDecode" | "Fl" => inflate_zlib(&data)?,
+            "LZWDecode" | "LZW" => from_lzw(&data, p.and_then(|p| p.get("EarlyChange")?.num()) != Some(0.0))?,
+            "ASCII85Decode" | "A85" => from_ascii85(&data)?,
+            "ASCIIHexDecode" | "AHx" => {
+                data.insert(0, b'<');
+                data.push(b'>');
+                match Lex::new(&data, 0).obj(0)? {
+                    Obj::Str(s) => s,
+                    _ => bail!("bad hex data"),
                 }
             }
+            "RunLengthDecode" | "RL" => from_runs(&data)?,
             other => bail!("unsupported filter {other}"),
+        };
+        if let Some(p) = p {
+            data = unpredict(p, data)?;
         }
     }
     Ok(data)
@@ -1618,8 +1726,12 @@ impl Changes {
     fn new(pdf: &Pdf) -> Changes {
         Changes { objects: BTreeMap::new(), next: pdf.size().max(1), font: None }
     }
+    /// Changes an object the file has, or one made here. The number may come
+    /// from the file: one it has no object for stays without.
     fn set(&mut self, pdf: &Pdf, num: u32, o: Obj) {
-        self.objects.insert(num, (pdf.generation(num), o));
+        if pdf.xref.contains_key(&num) || self.objects.contains_key(&num) {
+            self.objects.insert(num, (pdf.generation(num), o));
+        }
     }
     fn add(&mut self, o: Obj) -> Obj {
         let n = self.next;
@@ -1791,9 +1903,9 @@ fn text_body(a: &Annot, rect: [f64; 4], font: &str) -> Vec<u8> {
 /// resources, or `None` where its content can't be read.
 fn bake_text(pdf: &Pdf, page: &Page, boxes: &[&Annot], ch: &mut Changes) -> Option<(Obj, Dict)> {
     let mut res = pdf.rdict(page.resources.as_ref());
-    let content = pagetext::page_content(pdf, &page.dict).ok()?;
+    let content = pagetext::page_content(&|o| pdf.resolve(o), &page.dict).ok()?;
     let areas: Vec<[f64; 4]> = boxes.iter().map(|a| a.rp.unwrap_or_default()).collect();
-    let (stripped, hits) = pagetext::strip(pdf, &content, &res, &areas).ok()?;
+    let (stripped, hits) = pagetext::strip(pdf, &content, &res, &areas, pagetext::M::I, pagetext::Take::Line).ok()?;
     let mut out = b"q\n".to_vec();
     out.extend_from_slice(&stripped);
     out.extend_from_slice(b"\nQ\n");
@@ -1963,7 +2075,7 @@ fn import_page(src: &Pdf, page: &Page, ch: &mut Changes, map: &mut HashMap<u32, 
             other => other.clone(),
         }
     }
-    let page_obj = remap(&Obj::Dict(d), map, ch, &mut queue, &skip);
+    let page_obj = remap(&clean::alone(src, Obj::Dict(d)), map, ch, &mut queue, &skip);
     let annots: Vec<Obj> = annots.iter().map(|a| remap(a, map, ch, &mut queue, &skip)).collect();
     ch.objects.insert(num, (0, page_obj));
     let mut copied = 0usize;
@@ -1972,8 +2084,7 @@ fn import_page(src: &Pdf, page: &Page, ch: &mut Changes, map: &mut HashMap<u32, 
         if copied > 200_000 {
             break;
         }
-        let o = src.get(n);
-        let o = remap(&o, map, ch, &mut queue, &skip);
+        let o = remap(&clean::alone(src, src.get(n)), map, ch, &mut queue, &skip);
         if let Some(k) = map.get(&n) {
             ch.objects.insert(*k, (0, o));
         }
@@ -2309,25 +2420,8 @@ fn runs(offsets: &BTreeMap<u32, (usize, u16)>) -> Vec<(u32, Vec<(usize, u16)>)> 
 
 /// Write the file anew with only what is still reachable.
 fn rewrite(pdf: &Pdf, ch: &Changes, dropped: &HashSet<u32>) -> Vec<u8> {
-    let get = |n: u32| ch.objects.get(&n).map(|(_, o)| o.clone()).unwrap_or_else(|| pdf.get(n));
     let keep = |n: u32| !dropped.contains(&n);
-    // Objects reachable from the catalog and document info.
-    let mut objects: BTreeMap<u32, Obj> = BTreeMap::new();
-    let mut todo: Vec<u32> = ["Root", "Info"].iter().filter_map(|k| if let Some(Obj::Ref(n, _)) = pdf.trailer.get(k) { Some(*n) } else { None }).collect();
-    while let Some(num) = todo.pop() {
-        if objects.contains_key(&num) || !keep(num) {
-            continue;
-        }
-        let mut o = get(num);
-        if matches!(o, Obj::Null) {
-            continue;
-        }
-        if let Obj::Stream(d, _) = &mut o {
-            d.remove("Length");
-        }
-        refs_in(&o, &mut todo);
-        objects.insert(num, o);
-    }
+    let objects = clean::reachable(pdf, ch, dropped);
     let version = std::str::from_utf8(&pdf.data[..pdf.data.len().min(1024)])
         .ok()
         .and_then(|h| h.find("%PDF-").map(|i| h[i + 5..].chars().take(3).collect::<String>()))
@@ -2335,13 +2429,13 @@ fn rewrite(pdf: &Pdf, ch: &Changes, dropped: &HashSet<u32>) -> Vec<u8> {
         .unwrap_or_else(|| "1.7".into());
     let mut out = format!("%PDF-{version}\n").into_bytes();
     out.extend_from_slice(&[b'%', 0xe2, 0xe3, 0xcf, 0xd3, b'\n']);
-    let size = objects.keys().max().map_or(1, |m| m + 1);
+    let size = objects.last().map_or(1, |m| m + 1);
     let mut offsets = vec![None; size as usize];
-    for (num, o) in &objects {
+    for num in &objects {
         offsets[*num as usize] = Some(out.len());
         let g = ch.objects.get(num).map(|(g, _)| *g).unwrap_or_else(|| pdf.generation(*num));
         out.extend_from_slice(format!("{num} {g} obj\n").as_bytes());
-        write_obj(&mut out, o, &keep);
+        write_obj(&mut out, &ch.current(pdf, *num), &keep);
         out.extend_from_slice(b"\nendobj\n");
     }
     let xref = out.len();
@@ -2409,7 +2503,10 @@ pub fn write_with(orig: &[u8], text: &str, sources: Sources) -> Result<Vec<u8>> 
     let pdf = Pdf::load(orig).context("reading the PDF")?;
     let model = Model::read(&pdf)?;
     let state = State::parse(text);
-    let p = plan(&pdf, &model, &state, false, sources)?;
+    let mut p = plan(&pdf, &model, &state, false, sources)?;
+    if !p.dropped.is_empty() {
+        clean::detach(&pdf, &model, &mut p.changes, &mut p.dropped)?;
+    }
     if p.dropped.is_empty() && !pdf.rebuilt {
         Ok(incremental(&pdf, &p.changes))
     } else {
@@ -2616,9 +2713,67 @@ mod tests {
         assert_eq!(pdf_date(0), "D:19700101000000Z");
         assert_eq!(pdf_date(1_764_442_800), "D:20251129190000Z");
         assert_eq!(parse_da("/Helv 9 Tf 1 0 0 rg"), (9.0, Some("#ff0000".into())));
+        for (written, read) in [("+1", 1.0), ("-.5", -0.5), ("--7", -7.0), ("1.2.3", 1.2), ("0.-5", 0.0), ("4.5-6", 4.5), ("1.5e-05", 1.5e-5), ("-", 0.0), (".", 0.0), ("-inf", 0.0), ("9999999999999999999999", 1e22)] {
+            assert_eq!(Lex::new(written.as_bytes(), 0).obj(0).unwrap().num(), Some(read), "{written}");
+        }
         let mut out = Vec::new();
         write_obj(&mut out, &Lex::new(b"<</A#20b (x\\(y) /C [1 2.5 -3 0 0 R] /D <414243>>>", 0).obj(0).unwrap(), ALL);
         assert_eq!(String::from_utf8_lossy(&out), "<</A#20b (x\\(y)/C [1 2.5 -3 0 0 R]/D (ABC)>>");
+    }
+
+    #[test]
+    fn older_ways_to_pack_streams() {
+        let read = |filter: &str, data: &[u8]| {
+            let Obj::Dict(d) = Lex::new(filter.as_bytes(), 0).obj(0).unwrap() else { unreachable!() };
+            decode(&d, data)
+        };
+        assert_eq!(read("<< /Filter /ASCIIHexDecode >>", b"48 65 6C6c 6F>").unwrap(), b"Hello");
+        assert_eq!(read("<< /Filter /ASCII85Decode >>", b"<~87cURD]i,\"Ebo80~>").unwrap(), b"Hello World!");
+        assert_eq!(read("<< /Filter [/A85] >>", b"z!!\n~>").unwrap(), [0, 0, 0, 0, 0]);
+        assert_eq!(read("<< /Filter /RunLengthDecode >>", &[2, b'a', b'b', b'c', 254, b'x', 128, 9]).unwrap(), b"abcxxx");
+        assert!(read("<< /Filter /RunLengthDecode >>", &[5, b'a']).is_err());
+        assert!(read("<< /Filter /JBIG2Decode >>", b"x").is_err());
+        // The example of the PDF reference, and all lengths of codes both ways.
+        assert_eq!(read("<< /Filter /LZWDecode >>", &[0x80, 0x0b, 0x60, 0x50, 0x22, 0x0c, 0x0c, 0x85, 0x01]).unwrap(), [45, 45, 45, 45, 45, 65, 45, 45, 45, 66]);
+        let text: Vec<u8> = (0..60_000u32).map(|i| (i.wrapping_mul(i) >> 7) as u8 & 31).collect();
+        for early in [0, 1] {
+            let mut known: HashMap<Vec<u8>, usize> = HashMap::new();
+            let (mut packed, mut bits, mut have, mut wide) = (Vec::new(), 0u64, 0, 9);
+            let mut put = |code: usize, wide: u32| {
+                bits = bits << wide | code as u64;
+                have += wide;
+                while have >= 8 {
+                    have -= 8;
+                    packed.push((bits >> have) as u8);
+                }
+            };
+            put(256, wide);
+            let mut word: Vec<u8> = Vec::new();
+            let code = |known: &HashMap<Vec<u8>, usize>, w: &[u8]| known.get(w).copied().unwrap_or(w[0] as usize);
+            for b in &text {
+                word.push(*b);
+                if word.len() == 1 || known.contains_key(&word) {
+                    continue;
+                }
+                word.pop();
+                put(code(&known, &word), wide);
+                word.push(*b);
+                known.insert(std::mem::replace(&mut word, vec![*b]), 258 + known.len());
+                // A reader knows each word one code later than this writer.
+                let next = 258 + known.len();
+                wide = (next - 1 + early).ilog2() + 1;
+                if next == 4094 {
+                    put(256, wide.min(12));
+                    known.clear();
+                    wide = 9;
+                }
+            }
+            put(code(&known, &word), wide);
+            wide = (258 + known.len() + early).ilog2() + 1;
+            put(257, wide.min(12));
+            put(0, 8);
+            assert_eq!(read(&format!("<< /Filter /LZWDecode /DecodeParms << /EarlyChange {early} >> >>"), &packed).unwrap(), text);
+        }
     }
 
     /// The written files check out with qpdf, and poppler shows the edits.

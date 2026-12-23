@@ -1061,10 +1061,16 @@ sessions, versions, conflict handling, unsaved-edit writes and endpoints;
   nested). Everything already in the file stays byte for byte, so
   signatures stay valid for annotations and form entries; viewers count
   turned, moved or removed pages as changes to the signed document.
-- **Removing pages** writes the file anew with only what is still reachable,
-  so the removed pages' content is really gone; references to them
-  (outlines, links) become null. Files whose cross-references are damaged
-  are read by scanning and also written anew.
+- **Removing pages** writes the file anew with only what is still used, so
+  the removed pages are really gone (`pdfedit/clean.rs`): their text, notes
+  and form fields (a field on several pages keeps the other places), the
+  pictures, fonts and forms only they showed, also where all pages share one
+  list of them, their part of the document structure with the texts for
+  screen readers, bookmarks and named places that lead there (a bookmark
+  with others below it stays, leading nowhere), and previews of the document.
+  Links to them become null. Earlier versions of the file (Version history)
+  still have the pages. Files whose cross-references are damaged are read by
+  scanning and also written anew.
 - **Pages into a new PDF:** *⎘* asks for page numbers (`1-3, 5`) and
   `POST /mail/api/cloud/office/extract { item, pages }` (pages by their `o`)
   writes a PDF of just those pages, as the editor shows them (turned,
@@ -1077,8 +1083,8 @@ sessions, versions, conflict handling, unsaved-edit writes and endpoints;
   lines `P {"o": <number past the file's pages>, "s": <src>, "i": <page>}`,
   blank ones `"s": "blank"` with their box. Writing copies each such page
   with what it uses (content, fonts, pictures, annotations — not that
-  file's form fields or links to its other pages) into the file, once per
-  shared object. `pdfpage`/`pdfwords` take `src=` for those pages. A JPEG or
+  file's form fields or links to its other pages, nor what else is on a list
+  of pictures its pages share) into the file, once per shared object. `pdfpage`/`pdfwords` take `src=` for those pages. A JPEG or
   PNG picture uploaded there becomes a page of its own (see below).
 - **New PDFs** (`pdfedit/create.rs`): *New PDF* in Files starts with an empty
   A4 page (`POST …/office/new` with `kind: "pdf"`) or puts PDFs and pictures
@@ -1093,13 +1099,23 @@ sessions, versions, conflict handling, unsaved-edit writes and endpoints;
   is no text, an area) for redaction; marks are kept in the file as `Redact`
   annotations (red frame, `A` lines with `"k": "redact"`) until applied.
   *⬛✓* (`POST /mail/api/cloud/office/redact { item }`) applies them into a
-  new file beside this one, `<name> (redacted).pdf`: on each marked page the
-  glyphs inside the areas are taken out of the page's own text, pictures and
-  form XObjects that overlap them are removed, black boxes are drawn over
-  them, and annotations and form fields there go (field values too). The
-  file is written anew with only what is still used, so neither the removed
-  content nor earlier revisions remain. Vector drawings under a mark stay,
-  covered. The open file keeps its marks. Recorded as `pdf.redact`.
+  new file beside this one, `<name> (redacted).pdf` (`pdfedit/redact.rs`,
+  `pdfedit/pagetext.rs`). On each marked page, and in the forms it draws,
+  the glyphs inside the areas are taken out of the text, pictures that
+  overlap them go as a whole (a scanned page is one picture), and so do
+  drawings inside them; black boxes are drawn over the areas. Notes there go
+  with their answers, form fields with all their places and values and the
+  form's XFA copy, and what was marked also goes from the texts for screen
+  readers. Where a font doesn't tell how wide its letters are, the line goes
+  from the mark on. The file is written anew with only what is still used,
+  without previews of the page or the document, so neither the removed
+  content nor earlier revisions remain. If a page can't be read well enough
+  for that, nothing is written and the editor says so.
+  What stays: lines and coloured areas that reach beyond a mark (covered),
+  bookmarks, attachments, and the document's properties such as title and
+  author. The width of a removed word can still be seen, so a very short
+  secret is better marked with some of the words around it. The open file
+  keeps its marks and its text. Recorded as `pdf.redact`.
 - **Signing with a certificate:** *🔏* signs the file as the editor shows it
   with the account's S/MIME certificate (Settings → S/MIME) into a new file
   `<name> (signed).pdf`: an incremental update adds a signature field with an
@@ -1116,8 +1132,9 @@ sessions, versions, conflict handling, unsaved-edit writes and endpoints;
   `pdf.sign`.
 - **Not edited:** encrypted files can't be opened; existing annotations of
   other kinds (stamps, links, shapes…) and pushbuttons and signature fields
-  stay and are shown as part of the page. Only Flate-compressed
-  cross-reference and object streams are read.
+  stay and are shown as part of the page. Streams packed with Flate, LZW or
+  run lengths or written as text (ASCII85, hex) are read, others (JPEG and
+  other pictures) are kept as they are.
 - **Editor:** pages drawn by `pdftoppm` from a copy without the annotations
   and fields the editor draws itself, page list with drag-and-drop, turning,
   moving and removing pages, zoom, marking text word by word (positions from

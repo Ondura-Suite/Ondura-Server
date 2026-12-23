@@ -3,9 +3,10 @@
 //! (The text forms come from the browser, so anyone who may edit a file can
 //! put anything into them.)
 
-const FILES: [(&str, &[u8]); 8] = [
+const FILES: [(&str, &[u8]); 9] = [
     ("pdf", include_bytes!("testdata/forms.pdf")),
     ("pdf", include_bytes!("testdata/forms-objstm.pdf")),
+    ("pdf", include_bytes!("testdata/tagged.pdf")),
     ("pptx", include_bytes!("testdata/libreoffice.pptx")),
     ("docx", include_bytes!("testdata/libreoffice.docx")),
     ("xlsx", include_bytes!("testdata/libreoffice-chart.xlsx")),
@@ -33,6 +34,17 @@ fn no_uploads(_: &str) -> Option<Vec<u8>> {
     None
 }
 
+/// What the editor does with a PDF and its text form: writes it back, also
+/// without its first page, and with a part of every page redacted.
+fn edit_pdf(d: &[u8], t: &str) {
+    let _ = crate::pdfedit::write_onto(d, t);
+    let first = t.lines().position(|l| l.starts_with("P "));
+    let fewer: Vec<&str> = t.lines().enumerate().filter(|(i, _)| Some(*i) != first).map(|(_, l)| l).collect();
+    let _ = crate::pdfedit::write_onto(d, &fewer.join("\n"));
+    let marks: String = (0..3).map(|p| format!("\nA {{\"id\":\"m{p}\",\"p\":{p},\"k\":\"redact\",\"q\":[60,790,200,790,60,600,200,600]}}")).collect();
+    let _ = crate::pdfedit::redact(d, &format!("{t}{marks}"), &no_uploads);
+}
+
 #[test]
 fn readers_survive_damaged_files() {
     let mut rnd = Rnd(12345);
@@ -51,7 +63,7 @@ fn readers_survive_damaged_files() {
             let r = std::panic::catch_unwind(move || match kind {
                 "pdf" => {
                     if let Ok(t) = crate::pdfedit::read_pdf(&d) {
-                        let _ = crate::pdfedit::write_onto(&d, &t);
+                        edit_pdf(&d, &t);
                         let _ = crate::pdfedit::view_copy(&d);
                     }
                 }
@@ -121,9 +133,7 @@ fn writers_survive_damaged_text() {
             }
             let t: String = t.into_iter().collect();
             let r = std::panic::catch_unwind(move || match kind {
-                "pdf" => {
-                    let _ = crate::pdfedit::write_onto(data, &t);
-                }
+                "pdf" => edit_pdf(data, &t),
                 "pptx" => {
                     let _ = crate::pptxfile::write_onto(data, &t, &no_uploads);
                 }
@@ -316,7 +326,7 @@ fn run_all(kind: &str, d: &[u8]) {
     match kind {
         "pdf" => {
             if let Ok(t) = crate::pdfedit::read_pdf(d) {
-                let _ = crate::pdfedit::write_onto(d, &t);
+                edit_pdf(d, &t);
             }
             let _ = crate::pdfedit::view_copy(d);
         }
@@ -456,9 +466,7 @@ fn writers_survive_huge_numbers() {
                 let t = key.replace_all(&text, format!("{name}{sep}{big}")).into_owned();
                 tried += 1;
                 noting(&mut fails, move || match kind {
-                    "pdf" => {
-                        let _ = crate::pdfedit::write_onto(data, &t);
-                    }
+                    "pdf" => edit_pdf(data, &t),
                     "pptx" => {
                         let _ = crate::pptxfile::write_onto(data, &t, &no_uploads);
                     }
