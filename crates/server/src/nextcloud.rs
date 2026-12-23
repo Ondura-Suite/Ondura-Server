@@ -1483,8 +1483,7 @@ fn dav_copy(app: &Shared, user: &User, personal: i64, src: &Target, headers: &He
 /// `drive`, folders with their contents. Returns the new item's id.
 fn copy_tree(app: &Shared, user: &User, src: &Target, it: &Item, drive: i64, parent: Option<i64>, name: &str) -> anyhow::Result<i64> {
     if it.kind == "folder" {
-        // Folder by folder from a list, not by a call for each level:
-        // nothing limits how deep someone nests folders.
+        // Folder by folder from a list, not by a call for each level.
         let top = app.store.create_drive_folder(drive, parent, name, user.id)?;
         let mut todo = vec![(it.id, top, src.writable)];
         while let Some((from, to, writable)) = todo.pop() {

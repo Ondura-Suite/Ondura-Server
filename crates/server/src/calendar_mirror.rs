@@ -119,10 +119,11 @@ pub async fn mirror_site_calendars(app: &Shared, user: &User) -> Result<()> {
         }
     }
     for (site, role) in &sites {
+        let want = crate::store::as_folder_name(&site.name);
         let folder = match mapped.get(&site.id).and_then(|f| store.folder(*f).ok().flatten()).filter(|f| !f.deleted && f.user_id == user.id && f.class == FolderClass::Calendar) {
             Some(f) => {
-                if !f.name.starts_with(&site.name) {
-                    let _ = store.update_folder(f.id, Some(&site.name), None);
+                if !f.name.starts_with(&want) {
+                    let _ = store.update_folder(f.id, Some(&want), None);
                 }
                 f.id
             }
@@ -132,7 +133,7 @@ pub async fn mirror_site_calendars(app: &Shared, user: &User) -> Result<()> {
                 }
                 let mut made = None;
                 for n in 1..20 {
-                    let name = if n == 1 { site.name.clone() } else { format!("{} ({n})", site.name) };
+                    let name = if n == 1 { want.clone() } else { format!("{want} ({n})") };
                     if let Ok(f) = store.create_folder(user.id, Some(cal.id), &name, FolderClass::Calendar, WRITER) {
                         made = Some(f.id);
                         break;

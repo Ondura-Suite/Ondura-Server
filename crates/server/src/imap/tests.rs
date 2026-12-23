@@ -355,3 +355,58 @@ async fn a_changed_password_ends_the_connection() {
     assert!(r.starts_with("* BYE") && !r.contains("Hallo"), "{r}");
     assert_eq!(c.read(&mut [0u8; 16]).await.unwrap(), 0);
 }
+
+/// The number of a message is never given out again, not even that of the
+/// newest one, and a message that is written over (a draft) gets a new one:
+/// mail programs show what they have for a number they know.
+#[tokio::test]
+async fn a_number_stands_for_one_message() {
+    let (_c, user, app) = connect().await;
+    let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
+    let uids = || app.store.mailbox_uids(inbox.id).unwrap().iter().map(|m| m.0).collect::<Vec<_>>();
+    let deliver = |text: &str| {
+        let raw = format!("From: max@other.org\r\nSubject: {text}\r\n\r\n{text}");
+        app.store.insert_mail(NewMail { user_id: user.id, folder_id: inbox.id, mime: raw.as_bytes(), flags: 0, received: now(), writer: "smtp" }).unwrap()
+    };
+    assert_eq!((uids(), app.store.imap_uidnext(user.id).unwrap()), (vec![1, 2], 3));
+    let third = deliver("Drei");
+    assert_eq!(uids(), [1, 2, 3]);
+    app.store.delete_item(third, "webmail").unwrap();
+    assert_eq!(app.store.imap_uidnext(user.id).unwrap(), 4, "still the same with the message gone");
+    let fourth = deliver("Vier");
+    assert_eq!(uids(), [1, 2, 4]);
+    app.store.replace_mime(fourth, b"Subject: Anders\r\n\r\nAnders", "webmail").unwrap();
+    assert_eq!(uids(), [1, 2, 5]);
+    // A mailbox from before the last number was kept.
+    app.store.db().execute("UPDATE users SET last_imap_uid = 0 WHERE id = ?1", [user.id]).unwrap();
+    assert_eq!(app.store.imap_uidnext(user.id).unwrap(), 6);
+    deliver("Sechs");
+    assert_eq!(uids(), [1, 2, 5, 6]);
+}
+
+/// A message that is gone doesn't turn into the next one that somebody else
+/// gets: SQLite gives the number of the newest row out again.
+#[tokio::test]
+async fn a_deleted_message_does_not_become_someone_elses() {
+    let (mut c, user, app) = connect().await;
+    let anna = app.store.create_user("anna@example.com", "Anna", "geheim-Anna-1", "user").unwrap();
+    let hers = app.store.folder_by_role(anna.id, "inbox").unwrap().unwrap();
+    let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
+    let deliver = |user_id, folder_id, text: &str| {
+        let raw = format!("From: bank@other.org\r\nSubject: Vertraulich\r\n\r\n{text}");
+        app.store.insert_mail(NewMail { user_id, folder_id, mime: raw.as_bytes(), flags: 0, received: now(), writer: "smtp" }).unwrap()
+    };
+    let last = deliver(user.id, inbox.id, "Kurz da.");
+    read_greeting(&mut c).await;
+    assert!(cmd(&mut c, "a1 LOGIN niklas@example.com secret").await.contains("a1 OK"));
+    assert!(cmd(&mut c, "a2 SELECT INBOX").await.contains("3 EXISTS"));
+    app.store.delete_item(last, "webmail").unwrap();
+    let id = deliver(anna.id, hers.id, "Nur fuer Anna.");
+    println!("ids: {last} and {id}");
+    let r = cmd(&mut c, "a3 FETCH 1:* (FLAGS BODY[])").await;
+    assert!(!r.contains("Nur fuer Anna"), "{r}");
+    cmd(&mut c, "a4 STORE 1:* +FLAGS (\\Seen \\Deleted)").await;
+    cmd(&mut c, "a5 EXPUNGE").await;
+    let left = app.store.item(id).unwrap().expect("still there");
+    assert_eq!((left.user_id, left.folder_id, left.flags), (anna.id, hers.id, 0));
+}

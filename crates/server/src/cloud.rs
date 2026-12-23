@@ -10,6 +10,20 @@ use serde::Serialize;
 use crate::db::{like_literal, params, OptionalExtension};
 use crate::store::{now, Store};
 
+/// Levels of folders inside each other. Permissions, labels and the recycle
+/// bin are asked for at every level above an item.
+pub const MAX_DEPTH: usize = 100;
+
+/// An item (`?1`) and the folders it is in, from the inside out.
+const WAY_UP: &str = "WITH RECURSIVE up(id, parent_id, depth) AS (SELECT id, parent_id, 0 FROM drive_items WHERE id = ?1 \
+     UNION ALL SELECT d.id, d.parent_id, up.depth + 1 FROM drive_items d JOIN up ON d.id = up.parent_id WHERE up.depth < 1000) \
+     SELECT id FROM up ORDER BY depth";
+
+/// `sub(id)`: an item (`?1`) and everything in it, also what is in the
+/// recycle bin. A plain `UNION` takes each item once, so it has an end
+/// whatever the table says.
+pub(crate) const SUBTREE: &str = "WITH RECURSIVE sub(id) AS (SELECT id FROM drive_items WHERE id = ?1 UNION SELECT d.id FROM drive_items d JOIN sub ON d.parent_id = sub.id)";
+
 /// A member's role in a drive, from least to most privileged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Role {
@@ -569,35 +583,57 @@ impl Store {
         Ok(())
     }
 
-    /// Whether `node` is `ancestor` or sits somewhere beneath it, so a move into
-    /// it would create a cycle.
+    /// An item and the folders it is in, from the inside out.
+    pub fn way_up(&self, item: i64) -> Result<Vec<i64>> {
+        self.db_read().query_all(WAY_UP, [item], |r| r.get(0))
+    }
+
+    /// Whether `node` is `ancestor` or sits somewhere beneath it.
     pub fn is_within(&self, ancestor: i64, node: Option<i64>) -> Result<bool> {
-        let mut cur = node;
-        let db = self.db_read();
-        let mut hops = 0;
-        while let Some(c) = cur {
-            if c == ancestor {
-                return Ok(true);
+        Ok(node.map(|n| self.way_up(n)).transpose()?.is_some_and(|way| way.contains(&ancestor)))
+    }
+
+    /// Whether an item (a new folder: `None`) can go into the folder
+    /// `parent`: not into itself or what is in it, and not ever deeper.
+    /// Asked in the transaction that then writes: two people who move two
+    /// folders into each other at the same moment would otherwise both be
+    /// told yes, and what walks from one item to the next would never end.
+    fn check_drive_place(tx: &crate::db::Tx<'_>, item: Option<i64>, parent: Option<i64>) -> Result<()> {
+        let Some(parent) = parent else { return Ok(()) };
+        let way = tx.query_all(WAY_UP, [parent], |r| r.get::<_, i64>(0))?;
+        // A folder counts with the folders in it.
+        let mut own = 1;
+        if let Some(item) = item {
+            if way.contains(&item) {
+                bail!("a folder can't be moved into itself");
             }
-            cur = db.query_row("SELECT parent_id FROM drive_items WHERE id = ?1", [c], |r| r.get(0)).optional()?.flatten();
-            hops += 1;
-            if hops > 1024 {
-                return Ok(true); // treat a pre-existing cycle as "within"
-            }
+            own = tx.query_row(
+                "WITH RECURSIVE sub(id, depth) AS (SELECT id, 1 FROM drive_items WHERE id = ?1 AND kind = 'folder' \
+                 UNION ALL SELECT d.id, sub.depth + 1 FROM drive_items d JOIN sub ON d.parent_id = sub.id WHERE d.kind = 'folder' AND sub.depth < 1000) \
+                 SELECT CAST(COALESCE(MAX(depth), 0) AS BIGINT) FROM sub",
+                [item],
+                |r| r.get(0),
+            )?;
         }
-        Ok(false)
+        if way.len() as i64 + own > MAX_DEPTH as i64 {
+            bail!("folders can be at most {MAX_DEPTH} levels deep");
+        }
+        Ok(())
     }
 
     /// Move an item to a new parent folder and name in one step (WebDAV MOVE).
     pub fn relocate_item(&self, id: i64, parent: Option<i64>, name: &str, by: i64) -> Result<()> {
-        if self.is_within(id, parent)? {
-            bail!("cannot move an item into itself");
-        }
         let name = sanitize_name(name)?;
-        self.db().execute(
-            "UPDATE drive_items SET parent_id = ?1, name = ?2, updated = ?3, updated_by = ?4 WHERE id = ?5",
-            params![parent, name.as_str(), now(), by, id],
-        )?;
+        {
+            let mut db = self.db();
+            let tx = db.transaction()?;
+            Self::check_drive_place(&tx, Some(id), parent)?;
+            tx.execute(
+                "UPDATE drive_items SET parent_id = ?1, name = ?2, updated = ?3, updated_by = ?4 WHERE id = ?5",
+                params![parent, name.as_str(), now(), by, id],
+            )?;
+            tx.commit()?;
+        }
         self.item_changed(id);
         Ok(())
     }
@@ -617,13 +653,16 @@ impl Store {
     pub fn create_drive_folder(&self, drive_id: i64, parent: Option<i64>, name: &str, by: i64) -> Result<i64> {
         let name = sanitize_name(name)?;
         let ts = now();
-        let db = self.db();
-        let id: i64 = db.query_row(
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        Self::check_drive_place(&tx, None, parent)?;
+        let id: i64 = tx.query_row(
             "INSERT INTO drive_items (drive_id, parent_id, kind, name, created, created_by, updated, updated_by) \
              VALUES (?1, ?2, 'folder', ?3, ?4, ?5, ?4, ?5) RETURNING id",
             params![drive_id, parent, name, ts, by],
             |r| r.get(0),
         )?;
+        tx.commit()?;
         Self::touch_drive(&db, drive_id);
         Ok(id)
     }
@@ -677,40 +716,20 @@ impl Store {
     /// Move an item to a new parent folder (or the root when `parent` is
     /// `None`) within the same drive.
     pub fn move_drive_item(&self, id: i64, parent: Option<i64>, by: i64) -> Result<()> {
-        if self.is_within(id, parent)? {
-            bail!("cannot move a folder into itself");
+        {
+            let mut db = self.db();
+            let tx = db.transaction()?;
+            Self::check_drive_place(&tx, Some(id), parent)?;
+            tx.execute("UPDATE drive_items SET parent_id = ?1, updated = ?2, updated_by = ?3 WHERE id = ?4", params![parent, now(), by, id])?;
+            tx.commit()?;
         }
-        self.db().execute("UPDATE drive_items SET parent_id = ?1, updated = ?2, updated_by = ?3 WHERE id = ?4", params![parent, now(), by, id])?;
         self.item_changed(id);
         Ok(())
     }
 
-    /// Delete an item (recursively for folders). Returns the ids of the file
-    /// items whose on-disk contents the caller must remove.
-    /// An item and all of its descendants (trashed ones included).
-    pub fn subtree_ids(&self, id: i64) -> Result<Vec<i64>> {
-        let mut stack = vec![id];
-        let mut all = Vec::new();
-        while let Some(cur) = stack.pop() {
-            all.push(cur);
-            let children: Vec<i64> = {
-                let db = self.db_read();
-                let st = db.prepare("SELECT id FROM drive_items WHERE parent_id = ?1")?;
-                st.query_map([cur], |r| r.get::<_, i64>(0))?
-            };
-            stack.extend(children);
-        }
-        Ok(all)
-    }
-
     /// Total size of the files in an item's subtree (the item itself if a file).
     pub fn subtree_file_size(&self, id: i64) -> Result<i64> {
-        let mut total = 0;
-        for item in self.subtree_ids(id)? {
-            let size: Option<i64> = self.db_read().query_row("SELECT size FROM drive_items WHERE id = ?1 AND kind = 'file'", [item], |r| r.get(0)).optional()?;
-            total += size.unwrap_or(0);
-        }
-        Ok(total)
+        self.db_read().query_row(&format!("{SUBTREE} SELECT CAST(COALESCE(SUM(i.size), 0) AS BIGINT) FROM drive_items i JOIN sub ON sub.id = i.id WHERE i.kind = 'file'"), [id], |r| r.get(0))
     }
 
     /// Move an item (with its subtree) into another drive, under `parent` there
@@ -719,26 +738,27 @@ impl Store {
     pub fn move_to_drive(&self, id: i64, drive_id: i64, parent: Option<i64>, name: &str, by: i64) -> Result<Vec<i64>> {
         let name = sanitize_name(name)?;
         self.item_changed(id);
-        let all = self.subtree_ids(id)?;
-        let db = self.db();
-        let mut files = Vec::new();
-        for item in &all {
-            let kind: Option<String> = db.query_row("SELECT kind FROM drive_items WHERE id = ?1", [*item], |r| r.get(0)).optional()?;
-            if kind.as_deref() == Some("file") {
-                files.push(*item);
-            }
-            db.execute("UPDATE drive_items SET drive_id = ?1 WHERE id = ?2", params![drive_id, *item])?;
-            // Own permissions and metadata values belong to the old library.
-            db.execute("DELETE FROM drive_item_acl WHERE item_id = ?1", [*item])?;
-            db.execute("DELETE FROM drive_restricted WHERE item_id = ?1", [*item])?;
-            db.execute("DELETE FROM drive_item_fields WHERE item_id = ?1", [*item])?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        Self::check_drive_place(&tx, Some(id), parent)?;
+        let files = Self::subtree_files(&tx, id)?;
+        tx.execute(&format!("{SUBTREE} UPDATE drive_items SET drive_id = ?2 WHERE id IN (SELECT id FROM sub)"), params![id, drive_id])?;
+        // Own permissions and metadata values belong to the old library.
+        for table in ["drive_item_acl", "drive_restricted", "drive_item_fields"] {
+            tx.execute(&format!("{SUBTREE} DELETE FROM {table} WHERE item_id IN (SELECT id FROM sub)"), [id])?;
         }
-        db.execute(
+        tx.execute(
             "UPDATE drive_items SET parent_id = ?1, name = ?2, updated = ?3, updated_by = ?4 WHERE id = ?5",
             params![parent, name.as_str(), now(), by, id],
         )?;
+        tx.commit()?;
         Self::touch_drive(&db, drive_id);
         Ok(files)
+    }
+
+    /// The files in an item's subtree (the item itself if it is one).
+    fn subtree_files(tx: &crate::db::Tx<'_>, id: i64) -> Result<Vec<i64>> {
+        tx.query_all(&format!("{SUBTREE} SELECT i.id FROM drive_items i JOIN sub ON sub.id = i.id WHERE i.kind = 'file'"), [id], |r| r.get(0))
     }
 
     /// A fingerprint of everything below a folder (or the drive root when
@@ -750,36 +770,28 @@ impl Store {
         let tail = "SELECT COALESCE(MAX(i.updated), 0), COUNT(CASE WHEN i.trashed = 0 THEN 1 END) FROM drive_items i JOIN sub ON i.id = sub.id";
         match folder {
             Some(f) => db.query_row(
-                &format!("WITH RECURSIVE sub(id) AS (SELECT id FROM drive_items WHERE parent_id = ?1 UNION ALL SELECT d.id FROM drive_items d JOIN sub ON d.parent_id = sub.id) {tail}"),
+                &format!("WITH RECURSIVE sub(id) AS (SELECT id FROM drive_items WHERE parent_id = ?1 UNION SELECT d.id FROM drive_items d JOIN sub ON d.parent_id = sub.id) {tail}"),
                 [f],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             ),
             None => db.query_row(
-                &format!("WITH RECURSIVE sub(id) AS (SELECT id FROM drive_items WHERE drive_id = ?1 AND parent_id IS NULL UNION ALL SELECT d.id FROM drive_items d JOIN sub ON d.parent_id = sub.id) {tail}"),
+                &format!("WITH RECURSIVE sub(id) AS (SELECT id FROM drive_items WHERE drive_id = ?1 AND parent_id IS NULL UNION SELECT d.id FROM drive_items d JOIN sub ON d.parent_id = sub.id) {tail}"),
                 [drive_id],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             ),
         }
     }
 
+    /// Delete an item (recursively for folders). Returns the ids of the file
+    /// items whose on-disk contents the caller must remove.
     pub fn delete_drive_item(&self, id: i64) -> Result<Vec<i64>> {
         self.item_changed(id);
-        let all = self.subtree_ids(id)?;
-        let db = self.db();
-        let mut files = Vec::new();
-        for item in &all {
-            let kind: Option<String> = db.query_row("SELECT kind FROM drive_items WHERE id = ?1", [*item], |r| r.get(0)).optional()?;
-            match kind.as_deref() {
-                Some("file") => files.push(*item),
-                Some("doc") => {
-                    db.execute("DELETE FROM collab_docs WHERE id = (SELECT doc_id FROM drive_items WHERE id = ?1)", [*item])?;
-                }
-                _ => {}
-            }
-        }
-        for item in &all {
-            db.execute("DELETE FROM drive_items WHERE id = ?1", [*item])?;
-        }
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let files = Self::subtree_files(&tx, id)?;
+        tx.execute(&format!("{SUBTREE} DELETE FROM collab_docs WHERE id IN (SELECT i.doc_id FROM drive_items i JOIN sub ON sub.id = i.id WHERE i.kind = 'doc')"), [id])?;
+        tx.execute(&format!("{SUBTREE} DELETE FROM drive_items WHERE id IN (SELECT id FROM sub)"), [id])?;
+        tx.commit()?;
         Ok(files)
     }
 
@@ -1120,6 +1132,33 @@ mod tests {
         assert!(s.is_trashed(file).unwrap());
         s.restore_item(folder).unwrap();
         assert!(!s.is_trashed(file).unwrap());
+    }
+
+    /// Two folders moved into each other at the same moment: with both moves
+    /// done, neither would be anywhere, and everything that walks up or down
+    /// from them would never end.
+    #[test]
+    fn folders_moved_at_the_same_time_dont_hold_each_other() {
+        let (app, user) = App::test();
+        let s = &app.store;
+        let d = s.ensure_personal_drive(user.id).unwrap();
+        for i in 0..60 {
+            let a = s.create_drive_folder(d, None, &format!("a{i}"), user.id).unwrap();
+            let b = s.create_drive_folder(d, None, &format!("b{i}"), user.id).unwrap();
+            let start = std::sync::Barrier::new(2);
+            let moved = std::thread::scope(|t| {
+                let one = t.spawn(|| {
+                    start.wait();
+                    s.move_drive_item(a, Some(b), user.id).is_ok()
+                });
+                let two = t.spawn(|| {
+                    start.wait();
+                    s.relocate_item(b, Some(a), "b", user.id).is_ok()
+                });
+                (one.join().unwrap(), two.join().unwrap())
+            });
+            assert!(moved.0 != moved.1, "round {i}: {moved:?}");
+        }
     }
 
     #[test]

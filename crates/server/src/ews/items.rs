@@ -75,6 +75,19 @@ pub fn find_folder(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     Ok(wrap("FindFolder", &out))
 }
 
+/// A folder that can't be made, renamed or moved as asked; `code` where
+/// there is no code of its own for the reason.
+fn refused(e: anyhow::Error, code: &'static str) -> EwsError {
+    use crate::store::FolderRefused::*;
+    match e.downcast_ref() {
+        Some(Taken(_)) => EwsError::new("ErrorFolderExists", "A folder with the specified name already exists."),
+        Some(NoParent) => EwsError::folder_not_found(),
+        Some(other) => EwsError::new(code, other.to_string()),
+        None if e.to_string().contains("default folders") => EwsError::new(code, e.to_string()),
+        None => EwsError::from(e),
+    }
+}
+
 pub fn create_folder(ctx: &Ctx, op: &Node) -> EwsResult<String> {
     let parent = folder_in(ctx, op.child("ParentFolderId")).unwrap_or_else(|| Err(EwsError::folder_not_found()));
     let mut out = String::new();
@@ -87,13 +100,7 @@ pub fn create_folder(ctx: &Ctx, op: &Node) -> EwsResult<String> {
                 _ => f.text_of("FolderClass").map(FolderClass::from_ipf).unwrap_or(FolderClass::Mail),
             };
             let name = f.text_of("DisplayName").unwrap_or_default();
-            let created = ctx.app.store.create_folder(p.user_id, Some(p.id), name, class, WRITER).map_err(|e| {
-                if e.to_string().contains("already exists") {
-                    EwsError::new("ErrorFolderExists", "A folder with the specified name already exists.")
-                } else {
-                    EwsError::from(e)
-                }
-            })?;
+            let created = ctx.app.store.create_folder(p.user_id, Some(p.id), name, class, WRITER).map_err(|e| refused(e, "ErrorInvalidOperation"))?;
             Ok(format!("<m:Folders><t:{0}>{1}</t:{0}></m:Folders>", class_element(created.class), super::folder_id(&created)))
         });
         out.push_str(&message("CreateFolder", res));
@@ -127,7 +134,7 @@ pub fn update_folder(ctx: &Ctx, op: &Node) -> EwsResult<String> {
                 updates.find_all("DisplayName", &mut names);
                 name = names.first().map(|n| n.text.trim().to_string());
             }
-            let f = ctx.app.store.update_folder(f.id, name.as_deref(), None).map_err(|e| EwsError::new("ErrorInvalidOperation", e.to_string()))?;
+            let f = ctx.app.store.update_folder(f.id, name.as_deref(), None).map_err(|e| refused(e, "ErrorInvalidOperation"))?;
             Ok(format!("<m:Folders><t:{0}>{1}</t:{0}></m:Folders>", class_element(f.class), super::folder_id(&f)))
         });
         out.push_str(&message("UpdateFolder", res));
@@ -144,7 +151,7 @@ pub fn move_folder(ctx: &Ctx, op: &Node) -> EwsResult<String> {
             if f.user_id != to.user_id {
                 return Err(EwsError::new("ErrorMoveCopyFailed", "Folders cannot be moved between mailboxes."));
             }
-            let f = ctx.app.store.update_folder(f.id, None, Some(to.id)).map_err(|e| EwsError::new("ErrorMoveCopyFailed", e.to_string()))?;
+            let f = ctx.app.store.update_folder(f.id, None, Some(to.id)).map_err(|e| refused(e, "ErrorMoveCopyFailed"))?;
             Ok(format!("<m:Folders><t:{0}>{1}</t:{0}></m:Folders>", class_element(f.class), super::folder_id(&f)))
         });
         out.push_str(&message("MoveFolder", res));

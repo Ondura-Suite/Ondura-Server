@@ -31,7 +31,10 @@ always `INBOX`, and Sent/Drafts/Trash/Junk/Archive carry their special-use
 flags. Message flags map to `\Seen`, `\Flagged`, `\Answered` and `\Draft`;
 `\Deleted` is tracked per session and acted on at `EXPUNGE` (moved to Deleted
 Items, or removed outright when already there). Each mailbox reports a stable
-`UIDVALIDITY` and messages carry a monotonic UID that rises on arrival. `APPEND`
+`UIDVALIDITY` and messages carry a monotonic UID that rises on arrival and is
+never given out again, also not after the newest message was deleted. A draft
+that is saved over in the web app or Outlook gets a new one, so a mail program
+loads it again. `APPEND`
 keeps the date-time a client passes as the message's arrival time (so
 imapsync and other migration tools keep the original dates); without one it
 is the time of the upload.
@@ -46,5 +49,6 @@ answered `BAD`.
 Limits: a line has at most 64 KiB (8 KiB before the sign-in) and all lines of
 one command together twice that, however many literals join them; literals have
 at most 64 MiB together. A `FETCH` names at most 100 different parts of a
-message, a `SEARCH` at most 200 keys. A client that takes nothing of an answer
+message, a `SEARCH` at most 200 keys. A mailbox has at most 10,000 folders, 50
+levels deep, with names of up to 255 characters. A client that takes nothing of an answer
 for three minutes is disconnected.

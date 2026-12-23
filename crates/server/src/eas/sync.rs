@@ -131,8 +131,18 @@ pub fn folder_create(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
             let key = next_hierarchy_key(ctx, ctx.app.store.current_modseq(ctx.user.id)?)?;
             Ok(folder_reply(TAG, "1", Some(key), Some(f.id)))
         }
-        Err(e) if e.to_string().contains("already exists") => Ok(folder_reply(TAG, "2", None, None)),
-        Err(_) => Ok(folder_reply(TAG, "6", None, None)),
+        Err(e) => Ok(folder_reply(TAG, refused(&e), None, None)),
+    }
+}
+
+/// The status for a folder that can't be made, renamed or moved as asked.
+fn refused(e: &anyhow::Error) -> &'static str {
+    use crate::store::FolderRefused::*;
+    match e.downcast_ref() {
+        Some(Taken(_)) => "2",
+        Some(NoParent) => "5",
+        Some(NoName | LongName) => "10",
+        _ => "6",
     }
 }
 
@@ -159,7 +169,7 @@ pub fn folder_update(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
             Ok(folder_reply(TAG, "1", Some(key), None))
         }
         Err(e) if e.to_string().contains("default folders") => Ok(folder_reply(TAG, "2", None, None)),
-        Err(_) => Ok(folder_reply(TAG, "6", None, None)),
+        Err(e) => Ok(folder_reply(TAG, refused(&e), None, None)),
     }
 }
 

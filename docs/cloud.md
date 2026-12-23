@@ -40,6 +40,7 @@ Administrators can also switch Files and Sites on and off in the Admin Center
   it around (U+202D, U+202E): `Rechnung[U+202E]fdp.exe` would be shown as a
   PDF. An upload with such a name is refused; a file that brings its own, such
   as a saved attachment, gets one without them.
+- Folders can be at most 100 levels deep.
 - A library folder can have **its own permissions**. From then on it and
   everything below it use the folder's access list instead of the library's
   members; the list starts as a copy of the members and can include accounts

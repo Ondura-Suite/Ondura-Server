@@ -1,6 +1,7 @@
 //! Tasks, notes, folder management and bulk message actions.
 
 use axum::body::Bytes;
+use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
@@ -372,8 +373,16 @@ pub fn create_folder(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         Some(p) => Some(app.store.folder(p).map_err(internal)?.filter(|f| f.user_id == user.id).ok_or_else(not_found)?.id),
         None => app.store.folder_by_role(user.id, "msgfolderroot").map_err(internal)?.map(|f| f.id),
     };
-    let f = app.store.create_folder(user.id, parent, name, FolderClass::Mail, WRITER).map_err(|e| if e.to_string().contains("already exists") { bad(e.to_string()) } else { internal(e) })?;
+    let f = app.store.create_folder(user.id, parent, name, FolderClass::Mail, WRITER).map_err(folder_error)?;
     Ok(json!({ "ok": true, "id": f.id }))
+}
+
+/// What was asked for can't be done, or something went wrong here.
+fn folder_error(e: anyhow::Error) -> (StatusCode, String) {
+    match e.downcast_ref::<crate::store::FolderRefused>() {
+        Some(why) => bad(why.to_string()),
+        None => internal(e),
+    }
 }
 
 /// POST /folder/rename — { id, name }
@@ -388,7 +397,7 @@ pub fn rename_folder(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if folder.role.is_some() {
         return Err(bad("system folders cannot be renamed"));
     }
-    app.store.update_folder(folder.id, Some(b.name.trim()), None).map_err(internal)?;
+    app.store.update_folder(folder.id, Some(b.name.trim()), None).map_err(folder_error)?;
     Ok(json!({ "ok": true }))
 }
 

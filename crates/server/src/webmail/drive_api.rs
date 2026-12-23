@@ -482,7 +482,7 @@ pub fn move_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         }
     }
     guard_profile(app, &it, b.force)?;
-    app.store.move_drive_item(b.item, b.parent, user.id).map_err(internal)?;
+    app.store.move_drive_item(b.item, b.parent, user.id).map_err(|e| bad(e.to_string()))?;
     Ok(json!({ "ok": true }))
 }
 

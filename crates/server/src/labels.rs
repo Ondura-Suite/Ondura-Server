@@ -147,16 +147,9 @@ impl Store {
     /// Whether an item, or a folder it is in, has a label that keeps it
     /// inside the organisation.
     pub fn kept_inside(&self, item: i64) -> Result<Option<Label>> {
-        let mut cur = Some(item);
-        let mut depth = 0;
-        while let Some(id) = cur {
+        for id in self.way_up(item)? {
             if let Some(l) = self.item_label(id)?.filter(|l| l.internal_only) {
                 return Ok(Some(l));
-            }
-            cur = self.drive_item(id)?.and_then(|it| it.parent_id);
-            depth += 1;
-            if depth > 64 {
-                break;
             }
         }
         Ok(None)

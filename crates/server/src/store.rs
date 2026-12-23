@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
 use anyhow::{Context, Result, anyhow, bail};
 use crate::db::{Backend, Db, OptionalExtension, Row, params};
@@ -44,7 +44,8 @@ CREATE TABLE IF NOT EXISTS users (
     settings TEXT NOT NULL DEFAULT '{}',
     created INTEGER NOT NULL,
     mailbox INTEGER NOT NULL DEFAULT 1,
-    hidden INTEGER NOT NULL DEFAULT 0
+    hidden INTEGER NOT NULL DEFAULT 0,
+    last_imap_uid INTEGER NOT NULL DEFAULT 0
 );
 CREATE TABLE IF NOT EXISTS aliases (
     address TEXT PRIMARY KEY,
@@ -270,6 +271,7 @@ CREATE TABLE IF NOT EXISTS drive_items (
     trashed_at INTEGER
 );
 CREATE INDEX IF NOT EXISTS drive_items_loc ON drive_items(drive_id, parent_id);
+CREATE INDEX IF NOT EXISTS drive_items_parent ON drive_items(parent_id);
 CREATE INDEX IF NOT EXISTS drive_items_doc ON drive_items(doc_id);
 CREATE TABLE IF NOT EXISTS drive_links (
     token TEXT PRIMARY KEY,
@@ -1845,6 +1847,59 @@ fn folder_from_row(r: &Row) -> Result<Folder> {
     })
 }
 
+/// Folders of a mailbox, and levels of them inside each other. Whatever
+/// lists folders goes through all of them and from each one to the top.
+pub const MAX_FOLDERS: usize = 10_000;
+pub const MAX_FOLDER_DEPTH: usize = 50;
+const MAX_FOLDER_NAME: usize = 255;
+
+/// Why a folder can't be made, renamed or moved as someone asked. The
+/// protocols each have their own answer for some of these.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FolderRefused {
+    NoName,
+    LongName,
+    Taken(String),
+    NoParent,
+    IntoItself,
+    TooDeep,
+    TooMany,
+}
+
+impl std::fmt::Display for FolderRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::NoName => write!(f, "folder name is empty"),
+            Self::LongName => write!(f, "a folder name can have at most {MAX_FOLDER_NAME} characters"),
+            Self::Taken(name) => write!(f, "a folder named {name} already exists"),
+            Self::NoParent => write!(f, "parent folder not found"),
+            Self::IntoItself => write!(f, "a folder can't be moved into itself"),
+            Self::TooDeep => write!(f, "folders can be at most {MAX_FOLDER_DEPTH} levels deep"),
+            Self::TooMany => write!(f, "a mailbox can have at most {MAX_FOLDERS} folders"),
+        }
+    }
+}
+
+impl std::error::Error for FolderRefused {}
+
+/// The name a folder gets when someone asks for `name`.
+fn folder_name(name: &str) -> Result<String> {
+    let name: String = name.trim().chars().filter(|c| !c.is_control()).collect();
+    if name.is_empty() {
+        bail!(FolderRefused::NoName);
+    }
+    if name.chars().count() > MAX_FOLDER_NAME {
+        bail!(FolderRefused::LongName);
+    }
+    Ok(name)
+}
+
+/// The start of a title, for the folder that shows what has it (there is
+/// room for a number behind it).
+pub fn as_folder_name(title: &str) -> String {
+    title.trim().chars().filter(|c| !c.is_control()).take(MAX_FOLDER_NAME - 10).collect()
+}
+
 const FOLDER_COLUMNS: &str = "id, user_id, parent_id, name, class, role, modseq, deleted";
 
 fn user_from_row(r: &Row) -> Result<User> {
@@ -1972,6 +2027,17 @@ impl Drop for Readers {
                 let _ = std::fs::remove_file(format!("{}{ext}", p.display()));
             }
         }
+    }
+}
+
+/// A connection as soon as it is free. While someone else has it, the other
+/// tasks of this thread go on elsewhere (see `pg::answer` in db.rs): a long
+/// transaction would otherwise stop everything that has nothing to do with it.
+fn wait_for(conn: &Mutex<Db>) -> MutexGuard<'_, Db> {
+    match conn.try_lock() {
+        Ok(g) => g,
+        Err(TryLockError::Poisoned(e)) => e.into_inner(),
+        Err(TryLockError::WouldBlock) => crate::blocking(|| conn.lock().unwrap_or_else(|e| e.into_inner())),
     }
 }
 
@@ -2212,7 +2278,7 @@ impl Store {
     }
 
     pub(crate) fn db(&self) -> MutexGuard<'_, Db> {
-        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+        wait_for(&self.conn)
     }
 
     /// A connection for reading only: a free read connection, else the next
@@ -2228,7 +2294,7 @@ impl Store {
                 return g;
             }
         }
-        pool[start % pool.len()].lock().unwrap_or_else(|e| e.into_inner())
+        wait_for(&pool[start % pool.len()])
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Notice> {
@@ -2241,6 +2307,22 @@ impl Store {
 
     fn next_modseq(tx: &crate::db::Tx<'_>, user_id: i64) -> Result<i64> {
         tx.query_row("UPDATE users SET modseq = modseq + 1 WHERE id = ?1 RETURNING modseq", [user_id], |r| r.get(0))
+    }
+
+    /// Gives a message that comes into a mailbox its IMAP UID. The last one
+    /// given out is kept with the user: the highest there is and one more
+    /// would be given out again after the newest message was deleted, and
+    /// mail programs show what they have for a UID they know, not the new
+    /// message.
+    fn number_for_imap(tx: &crate::db::Tx<'_>, user_id: i64, id: i64) -> Result<()> {
+        let uid: i64 = tx.query_row(
+            "UPDATE users SET last_imap_uid = 1 + (SELECT CASE WHEN COALESCE(MAX(i.imap_uid), 0) > users.last_imap_uid THEN MAX(i.imap_uid) ELSE users.last_imap_uid END FROM items i WHERE i.user_id = users.id) \
+             WHERE id = ?1 RETURNING last_imap_uid",
+            [user_id],
+            |r| r.get(0),
+        )?;
+        tx.execute("UPDATE items SET imap_uid = ?1 WHERE id = ?2", [uid, id])?;
+        Ok(())
     }
 
     pub fn current_modseq(&self, user_id: i64) -> Result<i64> {
@@ -3065,10 +3147,7 @@ impl Store {
     }
 
     pub fn create_folder(&self, user_id: i64, parent_id: Option<i64>, name: &str, class: FolderClass, _writer: &str) -> Result<Folder> {
-        let name = name.trim();
-        if name.is_empty() {
-            bail!("folder name is empty");
-        }
+        let name = &folder_name(name)?;
         let parent = match parent_id {
             Some(p) => p,
             None => self.folder_by_role(user_id, "msgfolderroot")?.ok_or_else(|| anyhow!("mailbox without root folder"))?.id,
@@ -3076,16 +3155,7 @@ impl Store {
         let id = {
             let mut db = self.db();
             let tx = db.transaction()?;
-            let exists: Option<i64> = tx
-                .query_row("SELECT id FROM folders WHERE user_id = ?1 AND parent_id = ?2 AND LOWER(name) = LOWER(?3) AND deleted = 0", params![user_id, parent, name], |r| r.get(0))
-                .optional()?;
-            if exists.is_some() {
-                bail!("a folder named {name} already exists");
-            }
-            let owner: Option<i64> = tx.query_row("SELECT user_id FROM folders WHERE id = ?1 AND deleted = 0", [parent], |r| r.get(0)).optional()?;
-            if owner != Some(user_id) {
-                bail!("parent folder not found");
-            }
+            Self::check_folder_place(&tx, user_id, None, parent, name)?;
             let modseq = Self::next_modseq(&tx, user_id)?;
             let id: i64 = tx.query_row(
                 "INSERT INTO folders (user_id, parent_id, name, class, modseq, created_modseq) VALUES (?1, ?2, ?3, ?4, ?5, ?5) RETURNING id",
@@ -3099,29 +3169,58 @@ impl Store {
         self.folder(id)?.ok_or_else(|| anyhow!("folder vanished"))
     }
 
+    /// Whether a folder (`id`; a new one: `None`) can be called `name` in
+    /// `parent`: a folder of the same mailbox, without another one of that
+    /// name, not the folder itself or one in it. Asked in the transaction
+    /// that then writes: two people who move two folders into each other at
+    /// the same moment would otherwise both be told yes, and what walks from
+    /// one folder to the next would never end.
+    fn check_folder_place(tx: &crate::db::Tx<'_>, user_id: i64, id: Option<i64>, parent: i64, name: &str) -> Result<()> {
+        let rows: Vec<(i64, Option<i64>)> = tx.query_all("SELECT id, parent_id FROM folders WHERE user_id = ?1 AND deleted = 0", [user_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        if id.is_none() && rows.len() >= MAX_FOLDERS {
+            bail!(FolderRefused::TooMany);
+        }
+        let up: HashMap<i64, Option<i64>> = rows.into_iter().collect();
+        if !up.contains_key(&parent) {
+            bail!(FolderRefused::NoParent);
+        }
+        // Only a new name for it leaves the folder where it is.
+        if id.is_none_or(|id| up.get(&id) != Some(&Some(parent))) {
+            // The way up from a folder: itself first, the root last.
+            let way = |from: i64| std::iter::successors(Some(from), |f| up.get(f).copied().flatten()).take(2 * MAX_FOLDER_DEPTH);
+            if id.is_some_and(|id| way(parent).any(|f| f == id)) {
+                bail!(FolderRefused::IntoItself);
+            }
+            // How far the folder reaches down with those in it.
+            let below = id.map_or(0, |id| up.keys().filter_map(|f| way(*f).position(|x| x == id)).max().unwrap_or(0));
+            if way(parent).count() + below > MAX_FOLDER_DEPTH {
+                bail!(FolderRefused::TooDeep);
+            }
+        }
+        let taken: Option<i64> = tx
+            .query_row("SELECT id FROM folders WHERE user_id = ?1 AND parent_id = ?2 AND LOWER(name) = LOWER(?3) AND deleted = 0 AND id <> ?4", params![user_id, parent, name, id.unwrap_or(0)], |r| r.get(0))
+            .optional()?;
+        if taken.is_some() {
+            bail!(FolderRefused::Taken(name.to_string()));
+        }
+        Ok(())
+    }
+
     pub fn update_folder(&self, id: i64, name: Option<&str>, parent_id: Option<i64>) -> Result<Folder> {
         let f = self.folder(id)?.ok_or_else(|| anyhow!("folder not found"))?;
         if f.role.is_some() && (name.is_some_and(|n| n != f.name) || parent_id.is_some_and(|p| Some(p) != f.parent_id)) {
             bail!("default folders cannot be renamed or moved");
         }
-        if let Some(p) = parent_id {
-            // No cycles: the new parent must not be inside the folder.
-            let mut cur = Some(p);
-            while let Some(c) = cur {
-                if c == id {
-                    bail!("a folder cannot be moved into itself");
-                }
-                cur = self.folder(c)?.and_then(|x| x.parent_id);
-            }
-        }
+        let name = name.map(folder_name).transpose()?.unwrap_or_else(|| f.name.clone());
+        let parent = parent_id.or(f.parent_id);
         {
             let mut db = self.db();
             let tx = db.transaction()?;
+            if let Some(p) = parent.filter(|p| Some(*p) != f.parent_id || name != f.name) {
+                Self::check_folder_place(&tx, f.user_id, Some(id), p, &name)?;
+            }
             let modseq = Self::next_modseq(&tx, f.user_id)?;
-            tx.execute(
-                "UPDATE folders SET name = COALESCE(?1, name), parent_id = COALESCE(?2, parent_id), modseq = ?3 WHERE id = ?4",
-                params![name.map(str::trim), parent_id, modseq, id],
-            )?;
+            tx.execute("UPDATE folders SET name = ?1, parent_id = ?2, modseq = ?3 WHERE id = ?4", params![name, parent, modseq, id])?;
             tx.commit()?;
         }
         self.notify(f.user_id, 0);
@@ -3134,17 +3233,20 @@ impl Store {
         if f.role.is_some() {
             bail!("default folders cannot be deleted");
         }
-        let all = self.folders(f.user_id)?;
-        let mut ids = vec![id];
-        let mut i = 0;
-        while i < ids.len() {
-            let cur = ids[i];
-            ids.extend(all.iter().filter(|x| x.parent_id == Some(cur)).map(|x| x.id));
-            i += 1;
-        }
         {
             let mut db = self.db();
             let tx = db.transaction()?;
+            let mut inside: HashMap<i64, Vec<i64>> = HashMap::new();
+            for (x, parent) in tx.query_all("SELECT id, COALESCE(parent_id, 0) FROM folders WHERE user_id = ?1 AND deleted = 0", [f.user_id], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
+                inside.entry(parent).or_default().push(x);
+            }
+            let mut ids = vec![id];
+            let mut i = 0;
+            while i < ids.len() {
+                // Taken out, so none is gone through twice.
+                ids.extend(inside.remove(&ids[i]).unwrap_or_default());
+                i += 1;
+            }
             let modseq = Self::next_modseq(&tx, f.user_id)?;
             for fid in &ids {
                 tx.execute("UPDATE folders SET deleted = 1, modseq = ?1 WHERE id = ?2", params![modseq, fid])?;
@@ -3256,12 +3358,7 @@ impl Store {
                 ],
                 |r| r.get(0),
             )?;
-            // Assign a per-mailbox IMAP UID, strictly ascending by arrival. The
-            // store Mutex serializes writes, so MAX+1 is race-free.
-            tx.execute(
-                "UPDATE items SET imap_uid = (SELECT COALESCE(MAX(imap_uid), 0) + 1 FROM items WHERE user_id = ?1) WHERE id = ?2",
-                params![m.user_id, id],
-            )?;
+            Self::number_for_imap(&tx, m.user_id, id)?;
             tx.commit()?;
             id
         };
@@ -3364,6 +3461,11 @@ impl Store {
                     meta.search_text,
                 ],
             )?;
+            // What a UID stands for never changes in IMAP: a mail program
+            // would go on showing (and sending) the text it has.
+            if item.imap_uid.is_some() {
+                Self::number_for_imap(&tx, item.user_id, id)?;
+            }
             tx.commit()?;
         }
         self.notify(item.user_id, item.folder_id);
@@ -3395,10 +3497,9 @@ impl Store {
             )?;
             // A message arriving in a mailbox takes the next (highest) IMAP UID,
             // so UIDs stay ascending by arrival within each folder.
-            tx.execute(
-                "UPDATE items SET imap_uid = (SELECT COALESCE(MAX(imap_uid), 0) + 1 FROM items WHERE user_id = ?1) WHERE id = ?2 AND imap_uid IS NOT NULL",
-                params![item.user_id, id],
-            )?;
+            if item.imap_uid.is_some() {
+                Self::number_for_imap(&tx, item.user_id, id)?;
+            }
             tx.commit()?;
         }
         self.notify(item.user_id, item.folder_id);
@@ -3487,12 +3588,11 @@ impl Store {
         st.query_map([folder_id], |r| Ok((r.get(0)?, r.get::<_, Option<String>>(1)?.unwrap_or_default(), r.get(2)?, r.get(3)?)))
     }
 
-    /// The next IMAP UID a folder would assign (max UID in the mailbox + 1).
+    /// The IMAP UID the next message of a mailbox gets.
     pub fn imap_uidnext(&self, user_id: i64) -> Result<i64> {
-        self.db_read().query_row("SELECT COALESCE(MAX(imap_uid), 0) + 1 FROM items WHERE user_id = ?1", [user_id], |r| r.get(0))
+        let (newest, last): (i64, i64) = self.db_read().query_row("SELECT (SELECT COALESCE(MAX(imap_uid), 0) FROM items WHERE user_id = ?1), last_imap_uid FROM users WHERE id = ?1", [user_id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(newest.max(last) + 1)
     }
-
-
 
     /// Calendar items that may have occurrences in `[from, to)`.
     pub fn events_in_range(&self, folder_id: i64, from: i64, to: i64) -> Result<Vec<Item>> {
@@ -4087,6 +4187,63 @@ pub(crate) fn test_store() -> (Store, User) {
     s.add_domain("example.com").unwrap();
     let u = s.create_user("niklas@example.com", "Niklas Linz", "secret", "user").unwrap();
     (s, u)
+}
+
+/// Two mail folders moved into each other at the same moment (see the drive's
+/// test of the same kind).
+#[cfg(test)]
+#[test]
+fn folders_moved_at_the_same_time_dont_hold_each_other() {
+    let (s, u) = test_store();
+    for i in 0..60 {
+        let a = s.create_folder(u.id, None, &format!("a{i}"), FolderClass::Mail, "t").unwrap().id;
+        let b = s.create_folder(u.id, None, &format!("b{i}"), FolderClass::Mail, "t").unwrap().id;
+        let start = std::sync::Barrier::new(2);
+        let into = |x: i64, y: i64| {
+            start.wait();
+            s.update_folder(x, None, Some(y)).is_ok()
+        };
+        let moved = std::thread::scope(|t| {
+            let (one, two) = (t.spawn(|| into(a, b)), t.spawn(|| into(b, a)));
+            (one.join().unwrap(), two.join().unwrap())
+        });
+        assert!(moved.0 != moved.1, "round {i}: {moved:?}");
+    }
+}
+
+/// How deep mail folders go, and what they may be called.
+#[cfg(test)]
+#[test]
+fn folders_have_an_end() {
+    let (s, u) = test_store();
+    let why = |r: Result<Folder>| r.unwrap_err().downcast::<FolderRefused>().unwrap();
+    let new = |parent, name: &str| s.create_folder(u.id, parent, name, FolderClass::Mail, "t");
+    let mut way = Vec::new();
+    while let Ok(f) = new(way.last().copied(), "a") {
+        way.push(f.id);
+    }
+    assert_eq!(way.len(), MAX_FOLDER_DEPTH);
+    assert_eq!(why(new(way.last().copied(), "b")), FolderRefused::TooDeep);
+    // A folder counts with those in it.
+    let b = new(None, "b").unwrap().id;
+    new(Some(b), "c").unwrap();
+    assert_eq!(why(s.update_folder(b, None, Some(way[way.len() - 2]))), FolderRefused::TooDeep);
+    s.update_folder(b, None, Some(way[way.len() - 3])).unwrap();
+    assert_eq!(why(s.update_folder(way[0], None, Some(b))), FolderRefused::IntoItself);
+    assert_eq!(why(s.update_folder(b, None, Some(b))), FolderRefused::IntoItself);
+    // Names: one of a kind in a folder, in upper or lower case.
+    assert_eq!(why(new(None, "A")), FolderRefused::Taken("A".into()));
+    let d = new(None, "d").unwrap().id;
+    assert_eq!(why(s.update_folder(d, Some("A"), None)), FolderRefused::Taken("A".into()));
+    assert_eq!(s.update_folder(d, Some("D"), None).unwrap().name, "D");
+    assert_eq!(why(s.update_folder(d, Some(" \r\n"), None)), FolderRefused::NoName);
+    assert_eq!(s.update_folder(d, Some("x\r\n* BYE"), None).unwrap().name, "x* BYE");
+    assert_eq!(why(new(None, &"ä".repeat(256))), FolderRefused::LongName);
+    new(None, &"ä".repeat(255)).unwrap();
+    assert_eq!(why(new(Some(987_654), "e")), FolderRefused::NoParent);
+    // All of them go at once.
+    s.delete_folder(way[0], "t").unwrap();
+    assert!(s.folders(u.id).unwrap().iter().all(|f| f.name != "a" && f.name != "b" && f.name != "c"));
 }
 
 /// A zero byte in a text (a mail's subject or body, a file's text) is data

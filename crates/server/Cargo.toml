@@ -33,7 +33,7 @@ quick-xml = "0.42"
 rand = "0.10.4"
 ring = "0.17"
 rcgen = { version = "0.13", default-features = false, features = ["ring", "pem"] }
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.43.0", features = ["bundled", "hooks"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"

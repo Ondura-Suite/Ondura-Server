@@ -237,6 +237,15 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   goes on with the rest. A delivery attempt counts from its start, so a
   message isn't sent over and over when the result can't be written (a full
   disk).
+- **Folders.** Mail folders and folders in Files are checked in the same
+  transaction that moves them, so two people can't put two folders into each
+  other at the same moment (whatever went from one to the next would never
+  have come to an end). A mailbox has at most 10,000 folders, 50 levels deep;
+  in Files it is 100 levels. Permissions and labels are looked up over all of
+  them.
+- **Waiting for the database.** A request that waits for a slow query or for
+  someone else's change gives its thread to others, so a few heavy searches
+  don't stop mail, calls and sign-ins.
 - **Script in the web app.** The web app and the Admin Center run only their
   own script: each response names it with a fresh nonce in the
   Content-Security-Policy, so markup that reaches a page some other way (a

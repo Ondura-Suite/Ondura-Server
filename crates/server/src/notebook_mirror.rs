@@ -79,6 +79,7 @@ impl Store {
         }
         for e in &entries {
             let want = if e.site_name.is_empty() { e.notebook.name.clone() } else { format!("{} – {}", e.notebook.name, e.site_name) };
+            let want = crate::store::as_folder_name(&want);
             let folder = match mapped.get(&e.notebook.id).and_then(|f| self.folder(*f).ok().flatten()).filter(|f| !f.deleted && f.user_id == user_id && f.class == FolderClass::Notes) {
                 Some(f) => {
                     // Follow a renamed notebook (a free name only).

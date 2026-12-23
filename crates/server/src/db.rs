@@ -55,6 +55,24 @@ pub fn like_literal(s: &str) -> String {
     s.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_")
 }
 
+/// How long a statement on PostgreSQL may hold up the other tasks of its
+/// thread (see `pg::answer`).
+const SOON: std::time::Duration = std::time::Duration::from_millis(2);
+
+/// The same for SQLite, which runs in the calling thread: every so many
+/// steps of a statement it calls back, and in the short pause another thread
+/// takes over the tasks that wait.
+fn make_way(conn: &mut rusqlite::Connection) -> Result<()> {
+    conn.progress_handler(
+        20_000,
+        Some(|| {
+            crate::blocking(|| std::thread::sleep(std::time::Duration::from_micros(50)));
+            false
+        }),
+    )?;
+    Ok(())
+}
+
 /// Mirrors `rusqlite::OptionalExtension`: turn a "no rows" error into `None`.
 pub trait OptionalExtension<T> {
     fn optional(self) -> Result<Option<T>>;
@@ -283,8 +301,9 @@ impl Db {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let conn = rusqlite::Connection::open(path)?;
+        let mut conn = rusqlite::Connection::open(path)?;
         conn.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;")?;
+        make_way(&mut conn)?;
         Ok(Db::Sqlite(conn))
     }
 
@@ -293,8 +312,9 @@ impl Db {
     /// other and alongside the writer; `query_only` makes any write through
     /// one fail instead of slipping past the writer's lock.
     pub fn open_sqlite_reader(path: &Path) -> Result<Db> {
-        let conn = rusqlite::Connection::open(path)?;
+        let mut conn = rusqlite::Connection::open(path)?;
         conn.execute_batch("PRAGMA query_only=ON; PRAGMA busy_timeout=5000;")?;
+        make_way(&mut conn)?;
         Ok(Db::Sqlite(conn))
     }
 
@@ -578,7 +598,7 @@ mod pg {
     use super::{Row, Val};
     use anyhow::{Result, anyhow, bail};
     use postgres::types::{IsNull, ToSql, Type, to_sql_checked};
-    use std::sync::mpsc::{Sender, channel};
+    use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 
     /// A request to the worker thread. Each carries a reply channel.
     pub enum Cmd {
@@ -824,20 +844,32 @@ mod pg {
     pub fn exec(sender: &Sender<Cmd>, sql: &str, params: Vec<Val>) -> Result<u64> {
         let (resp, rx) = channel();
         sender.send(Cmd::Exec { sql: sql.to_string(), params, resp }).map_err(|_| anyhow!("PostgreSQL worker gone"))?;
-        rx.recv().map_err(|_| anyhow!("PostgreSQL worker gone"))?
+        answer(&rx)
     }
 
     pub fn query<T>(sender: &Sender<Cmd>, sql: &str, params: Vec<Val>, f: impl FnMut(&Row) -> Result<T>) -> Result<Vec<T>> {
         let (resp, rx) = channel();
         sender.send(Cmd::Query { sql: sql.to_string(), params, resp }).map_err(|_| anyhow!("PostgreSQL worker gone"))?;
-        let rows = rx.recv().map_err(|_| anyhow!("PostgreSQL worker gone"))??;
+        let rows = answer(&rx)?;
         rows.iter().map(f).collect()
     }
 
     pub fn batch(sender: &Sender<Cmd>, sql: &str) -> Result<()> {
         let (resp, rx) = channel();
         sender.send(Cmd::Batch { sql: sql.to_string(), resp }).map_err(|_| anyhow!("PostgreSQL worker gone"))?;
-        rx.recv().map_err(|_| anyhow!("PostgreSQL worker gone"))?
+        answer(&rx)
+    }
+
+    /// Waits for the worker's answer. Most come at once. For one that takes
+    /// longer, the other tasks of this thread go on elsewhere: a handful of
+    /// slow searches would otherwise hold up everything the server does.
+    fn answer<T>(rx: &Receiver<Result<T>>) -> Result<T> {
+        rx.recv_timeout(super::SOON)
+            .or_else(|e| match e {
+                RecvTimeoutError::Timeout => crate::blocking(|| rx.recv()).map_err(|_| e),
+                RecvTimeoutError::Disconnected => Err(e),
+            })
+            .map_err(|_| anyhow!("PostgreSQL worker gone"))?
     }
 
     // ------------------------------------------------------- parameter codec

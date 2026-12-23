@@ -10,7 +10,7 @@
 use anyhow::{bail, Result};
 use serde::Serialize;
 
-use crate::cloud::{ItemLink, Member, Role};
+use crate::cloud::{ItemLink, Member, Role, SUBTREE};
 use crate::db::{params, OptionalExtension};
 use crate::store::{now, Store};
 
@@ -88,7 +88,7 @@ impl Store {
             .query_row(
                 "WITH RECURSIVE up(id, parent_id, depth) AS ( \
                      SELECT id, parent_id, 0 FROM drive_items WHERE id = ?1 \
-                     UNION ALL SELECT d.id, d.parent_id, up.depth + 1 FROM drive_items d JOIN up ON d.id = up.parent_id WHERE up.depth < 256) \
+                     UNION ALL SELECT d.id, d.parent_id, up.depth + 1 FROM drive_items d JOIN up ON d.id = up.parent_id WHERE up.depth < 1000) \
                  SELECT up.id FROM up JOIN drive_restricted r ON r.item_id = up.id ORDER BY up.depth LIMIT 1",
                 [item],
                 |r| r.get(0),
@@ -125,11 +125,11 @@ impl Store {
             return Ok(false);
         }
         let db = self.db_read();
-        let st = db.prepare(
-            "WITH RECURSIVE sub(id) AS (SELECT id FROM drive_items WHERE id = ?1 UNION SELECT d.id FROM drive_items d JOIN sub ON d.parent_id = sub.id) \
+        let st = db.prepare(&format!(
+            "{SUBTREE} \
              SELECT a.role FROM sub JOIN drive_restricted r ON r.item_id = sub.id \
-             LEFT JOIN drive_item_acl a ON a.item_id = sub.id AND a.user_id = ?2",
-        )?;
+             LEFT JOIN drive_item_acl a ON a.item_id = sub.id AND a.user_id = ?2"
+        ))?;
         let roles: Vec<Option<String>> = st.query_map(params![item, user_id], |r| r.get(0))?;
         Ok(roles.iter().any(|r| !r.as_deref().is_some_and(|r| Role::parse(r).can_write())))
     }
@@ -272,8 +272,7 @@ impl Store {
         let found: Option<i64> = self
             .db()
             .query_row(
-                "WITH RECURSIVE sub(id) AS (SELECT id FROM drive_items WHERE id = ?1 UNION ALL SELECT d.id FROM drive_items d JOIN sub ON d.parent_id = sub.id) \
-                 SELECT 1 FROM drive_checkouts c JOIN sub ON c.item_id = sub.id WHERE c.user_id <> ?2 LIMIT 1",
+                &format!("{SUBTREE} SELECT 1 FROM drive_checkouts c JOIN sub ON c.item_id = sub.id WHERE c.user_id <> ?2 LIMIT 1"),
                 params![item, user_id.unwrap_or(-1)],
                 |r| r.get(0),
             )
