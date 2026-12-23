@@ -72,7 +72,7 @@ fn server(name: &str) -> (Shared, User, String) {
         queue_wake: tokio::sync::Notify::new(),
         calls: Default::default(),
         mirrored: Default::default(),
-        services: Default::default(),
+        services: Default::default(), rooms: Default::default(),
     });
     SERVERS.lock().unwrap().push(Arc::downgrade(&app));
     (app, user, domain)

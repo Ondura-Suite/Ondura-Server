@@ -7,6 +7,7 @@
 //! same keys as the English texts; the page fetches it when that language is
 //! chosen, and any key it lacks falls back to English.
 
+use axum::body::Bytes;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 
@@ -65,7 +66,7 @@ fn pack(ui: Ui, code: &str) -> Option<&'static str> {
 pub fn pack_response(ui: Ui, code: &str) -> Response {
     match pack(ui, code) {
         Some(json) => {
-            let mut r = (StatusCode::OK, json).into_response();
+            let mut r = crate::filebody::shared(vec![Bytes::from_static(json.as_bytes())]);
             r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/json; charset=utf-8"));
             // Packs change only with the server version.
             r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=3600"));
@@ -82,22 +83,57 @@ pub fn text(ui: Ui, code: &str, key: &str) -> Option<String> {
 }
 
 /// A page with the icon set and the picture dialog put in where it says `<!--ondura:icons-->`.
-pub fn with_icons(page: &str) -> String {
+fn with_icons(page: &str) -> String {
     page.replacen("<!--ondura:icons-->", &format!("<script>\n{ICONS}</script>\n<script>\n{CROP}</script>"), 1).replace("<script>", SCRIPT_TAG)
 }
 
-/// How a page's own scripts are marked until it is sent (see [`for_sending`]).
+/// How a page's own scripts are marked until it is sent (see [`Page::answer`]).
 const SCRIPT_TAG: &str = "<script nonce=\"ondura-script-nonce\">";
 
-/// A page of [`with_icons`] ready to send, and the Content-Security-Policy
-/// that goes with it. Only the page's own scripts run: each response names
-/// them with a fresh random value, so script that reaches the page some
-/// other way (markup in a document, a mail, a name) is not run by the
-/// browser, and neither are `on…` attributes or `javascript:` links.
-pub fn for_sending(page: &str, rest: &str) -> (String, String) {
-    let nonce = crate::forms::token();
-    let tag = format!("<script nonce=\"{nonce}\">");
-    (page.replace(SCRIPT_TAG, &tag), format!("default-src 'self'; script-src 'self' 'nonce-{nonce}' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'self'; {rest}"))
+/// One of the two large pages, with the icon set. Its beginning, up to the
+/// styles, is made for every request; the rest is there once for all
+/// answers: people ask for the page without signing in, and with 2 MB for
+/// each of them a stranger who asks often and fetches nothing would soon
+/// have all the memory there is.
+pub struct Page {
+    /// Up to the styles: names, icons, colours.
+    pub head: String,
+    /// The rest, cut where a script begins.
+    rest: Vec<Bytes>,
+}
+
+impl Page {
+    pub fn new(html: &str) -> Page {
+        let html = with_icons(html);
+        let (head, rest) = html.split_at(html.find("<style>").unwrap_or(0));
+        Page { head: head.to_string(), rest: rest.split(SCRIPT_TAG).map(|p| Bytes::copy_from_slice(p.as_bytes())).collect() }
+    }
+
+    /// The page with `head` as its beginning, and the Content-Security-Policy
+    /// that goes with it (`rules`: what it says besides scripts). Only the
+    /// page's own scripts run: each answer names them with a fresh random
+    /// value, so script that reaches the page some other way (markup in a
+    /// document, a mail, a name) is not run by the browser, and neither are
+    /// `on…` attributes or `javascript:` links.
+    pub fn answer(&self, head: String, rules: &str) -> Response {
+        let nonce = crate::forms::token();
+        let tag = Bytes::from(format!("<script nonce=\"{nonce}\">"));
+        let mut pieces = vec![Bytes::from(head)];
+        for (i, p) in self.rest.iter().enumerate() {
+            if i > 0 {
+                pieces.push(tag.clone());
+            }
+            pieces.push(p.clone());
+        }
+        let mut r = crate::filebody::shared(pieces);
+        let h = r.headers_mut();
+        h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
+        let csp = format!("default-src 'self'; script-src 'self' 'nonce-{nonce}' 'wasm-unsafe-eval'; object-src 'none'; base-uri 'none'; form-action 'self'; {rules}");
+        if let Ok(v) = HeaderValue::from_str(&csp) {
+            h.insert(header::CONTENT_SECURITY_POLICY, v);
+        }
+        r
+    }
 }
 
 /// How a Content-Security-Policy names the one fixed script of a page: only

@@ -594,7 +594,7 @@ mod tests {
         std::fs::write(&path, format!("{base}[smtp]\nmax_message_size = 1000000\n")).unwrap();
         let (test, _u) = crate::app::App::test();
         let cfg = crate::config::Config::load(&path).unwrap();
-        let app = std::sync::Arc::new(crate::app::App { cfg: crate::app::LiveConfig::new(cfg), config_path: Some(path.clone()), store: test.store.clone(), settings: Default::default(), smtp_tls: None, https_tls: None, dns: None, queue_wake: Default::default(), calls: Default::default(), mirrored: Default::default(), services: Default::default() });
+        let app = std::sync::Arc::new(crate::app::App { cfg: crate::app::LiveConfig::new(cfg), config_path: Some(path.clone()), store: test.store.clone(), settings: Default::default(), smtp_tls: None, https_tls: None, dns: None, queue_wake: Default::default(), calls: Default::default(), mirrored: Default::default(), services: Default::default(), rooms: Default::default() });
         let held: &crate::config::Config = &app.cfg;
         // A new limit and a new host name: the limit applies, the name waits for a restart.
         std::fs::write(&path, format!("{}[smtp]\nmax_message_size = 2000000\n", base.replace("mail.example.com", "mx.example.com"))).unwrap();
@@ -618,7 +618,7 @@ mod tests {
         let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let mut cfg = app.cfg.clone();
         cfg.imap.imap = vec![taken.local_addr().unwrap()];
-        let app = std::sync::Arc::new(crate::app::App { cfg: crate::app::LiveConfig::new(cfg), config_path: None, store: app.store.clone(), settings: Default::default(), smtp_tls: None, https_tls: None, dns: None, queue_wake: Default::default(), calls: Default::default(), mirrored: Default::default(), services: Default::default() });
+        let app = std::sync::Arc::new(crate::app::App { cfg: crate::app::LiveConfig::new(cfg), config_path: None, store: app.store.clone(), settings: Default::default(), smtp_tls: None, https_tls: None, dns: None, queue_wake: Default::default(), calls: Default::default(), mirrored: Default::default(), services: Default::default(), rooms: Default::default() });
         launch(&app, def("imap").unwrap());
         launch(&app, def("maintenance").unwrap());
         for _ in 0..50 {

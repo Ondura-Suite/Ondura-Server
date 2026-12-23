@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use tokio::sync::Notify;
 
 use crate::config::Config;
+use crate::netlimit::Pool;
 use crate::store::Store;
 
 /// Operational settings an admin can change at runtime from the Admin Center.
@@ -276,6 +277,20 @@ pub struct App {
     pub mirrored: std::sync::Mutex<std::collections::HashMap<i64, i64>>,
     /// The services' states (see [`crate::services`]).
     pub services: crate::services::Registry,
+    /// Memory for what is being received and sent.
+    pub rooms: Rooms,
+}
+
+/// See [`App::mail_room`] and [`App::web_room`].
+pub struct Rooms {
+    mail: Arc<Pool>,
+    web: Arc<Pool>,
+}
+
+impl Default for Rooms {
+    fn default() -> Rooms {
+        Rooms { mail: Pool::memory(), web: Pool::memory() }
+    }
 }
 
 pub type Shared = Arc<App>;
@@ -288,6 +303,21 @@ impl App {
 
     pub fn hostname(&self) -> &str {
         &self.cfg.hostname
+    }
+
+    /// Memory for the messages mail programs and other servers are sending.
+    pub fn mail_room(&self) -> &Arc<Pool> {
+        self.rooms.mail.fit(self.cfg.smtp.max_message_size)
+    }
+
+    /// The largest request the web server takes (a message as base64).
+    pub fn largest_request(&self) -> usize {
+        self.cfg.smtp.max_message_size * 2 + 1024 * 1024
+    }
+
+    /// Memory for requests being received and answers being fetched.
+    pub fn web_room(&self) -> &Arc<Pool> {
+        self.rooms.web.fit(self.largest_request())
     }
 
     /// The mail server's host name (MX, SMTP greeting and EHLO, SMTP/IMAP
@@ -691,7 +721,7 @@ impl App {
     pub fn test_in(data_dir: std::path::PathBuf) -> (Shared, crate::store::User) {
         let (store, user) = crate::store::test_store();
         let cfg: Config = toml::from_str(&format!("hostname = \"mail.example.com\"\ndata_dir = {:?}\n", data_dir.to_string_lossy())).expect("config");
-        (Arc::new(App { cfg: LiveConfig::new(cfg), config_path: None, store, settings: RwLock::new(SettingsOverrides::default()), smtp_tls: None, https_tls: None, dns: None, queue_wake: Notify::new(), calls: Default::default(), mirrored: Default::default(), services: Default::default() }), user)
+        (Arc::new(App { cfg: LiveConfig::new(cfg), config_path: None, store, settings: RwLock::new(SettingsOverrides::default()), smtp_tls: None, https_tls: None, dns: None, queue_wake: Notify::new(), calls: Default::default(), mirrored: Default::default(), services: Default::default(), rooms: Default::default() }), user)
     }
 }
 

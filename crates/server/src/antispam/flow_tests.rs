@@ -15,7 +15,7 @@ async fn send(app: &Shared, from: &str, raw: &str) -> String {
     let app2 = app.clone();
     tokio::spawn(async move {
         let (tcp, peer) = listener.accept().await.unwrap();
-        let _ = crate::smtp::session(app2, tcp, peer, Mode::Inbound).await;
+        let _ = crate::smtp::session(app2, tcp, peer, Mode::Inbound, &crate::netlimit::tests::connection()).await;
     });
     let mut c = TcpStream::connect(addr).await.unwrap();
     let mut last = String::new();
@@ -142,7 +142,7 @@ async fn mail_log_records_deliveries_and_refusals() {
     let app2 = app.clone();
     tokio::spawn(async move {
         let (tcp, peer) = listener.accept().await.unwrap();
-        let _ = crate::smtp::session(app2, tcp, peer, Mode::Inbound).await;
+        let _ = crate::smtp::session(app2, tcp, peer, Mode::Inbound, &crate::netlimit::tests::connection()).await;
     });
     let mut c = TcpStream::connect(addr).await.unwrap();
     for line in ["EHLO mx.other.example", "MAIL FROM:<news@shop.example>", "RCPT TO:<nobody@example.com>", "QUIT"] {

@@ -195,16 +195,33 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 - **Password hashing.** Argon2id; no more passwords are hashed at once
   than there are processors (at most 16), so sign-in attempts from many
   addresses can't take memory by the gigabyte.
-- **Connection limits.** Every listener caps concurrent connections in total
-  and per address (SMTP 512/20, HTTP 1024/64; relaxed per address behind a
-  reverse proxy). IMAP and POP3 close idle connections (a minute before
-  sign-in), HTTP gives a client a minute to send its request head.
-- **Request bodies.** A body is read before its request is handled, so the
-  bytes being received are bounded per client address and in total; past
-  that an upload is answered `503` with `Retry-After`. Unfinished chunked
-  uploads count against the account's storage and are removed after two
-  days. Booking a time, answering a form and registering for a webinar
-  without signing in are limited per address and hour.
+- **Connection limits.** Every listener has a limit in total, per address
+  and per account ([docs/admin.md](docs/admin.md#connections-and-memory)
+  has the numbers; addresses of the own network have none, a reverse proxy
+  or a gateway may stand there for everyone). When all connections are in
+  use the next one still gets in: it takes the place of one without a
+  sign-in from the network that holds most of them, so a few hosts can't
+  shut out everybody else. And a connection has to be for something. Mail
+  programs have three minutes to sign in, browsers one to send a request;
+  a line, a reply and an upload have to arrive in time as a whole, not only
+  byte by byte; an SMTP connection ends after 100 commands or refused
+  recipients that led to no message. WebSockets count like any connection,
+  are asked every minute whether anybody is still there, and make room for
+  others when nobody is signed in on them.
+- **What is on its way.** Requests, messages and IMAP literals being
+  received and answers being sent stay in memory until they are through.
+  They count from the first byte, per network and in total (at most a
+  quarter of the machine's memory for mail and as much for the web), also
+  over HTTP/2, where one connection has up to 100 requests. When it gets
+  tight, whoever holds most has to give way; what then doesn't fit is
+  answered `503` or `452` and comes again later. Pages that are the same for
+  everyone are kept once, however many people load them at the same time.
+  Unfinished chunked uploads count against the account's storage and are
+  removed after two days.
+- **What strangers leave behind.** Booking a time, answering a form and
+  registering for a webinar without signing in are limited per address and
+  hour. So are the lines that refused mail, failed sign-ins and greylisting
+  write into logs and tables, so nobody can fill the disk with them.
 - **Downloads.** Stored files and folder archives are read from disk while
   they are sent, one piece at a time: a download costs the same little
   memory whether the file has a kilobyte or four gigabytes and however

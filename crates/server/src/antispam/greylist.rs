@@ -11,16 +11,22 @@
 //! `smtp::Session::greylisted`).
 
 use std::net::IpAddr;
+use std::time::Duration;
 
 use anyhow::Result;
 
 use crate::db::params;
+use crate::netlimit::Tally;
 use crate::store::Store;
 
 /// How long a passed network is let through without waiting.
 pub const PASS_DAYS: i64 = 35;
 /// Attempts older than this are forgotten.
 const ENTRY_DAYS: i64 = 2;
+/// How many new attempts are remembered in an hour, of one address and in
+/// all: every sender and recipient somebody thinks up is another one. The
+/// others are told to come back as well, and count when they do so later.
+static REMEMBERED: Tally = Tally::new(Duration::from_secs(3600), 200, 50_000);
 
 /// The network a greylisting entry is kept for.
 pub fn network(ip: IpAddr) -> String {
@@ -57,6 +63,7 @@ impl Store {
                 Ok(true)
             }
             Some(_) => Ok(false),
+            None if !REMEMBERED.one_more(ip) => Ok(false),
             None => {
                 db.execute("INSERT INTO greylist (key, first_seen, passed) VALUES (?1, ?2, 0) ON CONFLICT (key) DO NOTHING", params![key.clone(), now])?;
                 Ok(false)

@@ -130,6 +130,7 @@ pub mod usage;
 pub mod views;
 pub mod webinars;
 pub mod webpush;
+pub mod websocket;
 pub mod whiteboard;
 pub mod zipread;
 pub mod webmail;
@@ -501,6 +502,10 @@ pub fn run() -> Result<()> {
         // than letting the first write log a cryptic "readonly database".
         fix_ownership(&cfg);
         preflight_storage(&cfg)?;
+        // Every connection is an open file. Without a service unit the limit
+        // is often 1,024, which is soon reached.
+        #[cfg(target_os = "linux")]
+        let _ = rlimit::increase_nofile_limit(1 << 16);
         return tokio::runtime::Builder::new_multi_thread().enable_all().build()?.block_on(serve(cfg, cli.config.clone()));
     }
     // Admin commands run by a person: with a local peer-authenticated
@@ -836,7 +841,7 @@ async fn serve(cfg: Config, config_path: std::path::PathBuf) -> Result<()> {
     if dns.is_none() {
         warn!("no DNS resolver available: SPF/DKIM/DMARC checks and MX delivery will fail");
     }
-    let app = Arc::new(App { cfg: crate::app::LiveConfig::new(cfg.clone()), config_path: Some(config_path), store, settings: std::sync::RwLock::new(crate::app::SettingsOverrides::default()), smtp_tls, https_tls, dns, queue_wake: Notify::new(), calls: Default::default(), mirrored: Default::default(), services: Default::default() });
+    let app = Arc::new(App { cfg: crate::app::LiveConfig::new(cfg.clone()), config_path: Some(config_path), store, settings: std::sync::RwLock::new(crate::app::SettingsOverrides::default()), smtp_tls, https_tls, dns, queue_wake: Notify::new(), calls: Default::default(), mirrored: Default::default(), services: Default::default(), rooms: Default::default() });
     app.load_settings();
     if app.store.users()?.is_empty() {
         warn!("no mailboxes yet: run `ondura-server bootstrap` to create your mail domain and an admin mailbox in one step");

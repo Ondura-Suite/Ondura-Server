@@ -228,6 +228,9 @@ async fn authenticate(app: &Shared, headers: &HeaderMap, ip: IpAddr) -> std::res
             store.touch_app_password(&token);
             Some(u)
         });
+        if let Some(u) = &user {
+            crate::http::signed_in(u.id);
+        }
         return user.ok_or_else(|| unauthorized("Invalid token."));
     }
     if scheme.eq_ignore_ascii_case("basic") {

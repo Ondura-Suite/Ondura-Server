@@ -59,8 +59,8 @@ fn security_headers(mut r: Response) -> Response {
     h.insert("X-Frame-Options", HeaderValue::from_static("DENY"));
     h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
     h.insert("Referrer-Policy", HeaderValue::from_static("no-referrer"));
-    h.insert(
-        "Content-Security-Policy",
+    // The page itself brings rules of its own.
+    h.entry("Content-Security-Policy").or_insert(
         HeaderValue::from_static("default-src 'self'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"),
     );
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -81,7 +81,9 @@ fn session_token(headers: &HeaderMap) -> Option<String> {
 fn session_user(app: &Shared, headers: &HeaderMap) -> Option<User> {
     let token = session_token(headers)?;
     // An administrator without two-step sign-in sets it up in the web app first.
-    app.store.admin_session_user(&token).ok().flatten().filter(|u| u.enabled && Access::of(&app.store, u).any() && !app.store.must_set_up_two_step(u.id))
+    let user = app.store.admin_session_user(&token).ok().flatten().filter(|u| u.enabled && Access::of(&app.store, u).any() && !app.store.must_set_up_two_step(u.id))?;
+    crate::http::signed_in(user.id);
+    Some(user)
 }
 
 /// An Admin Center session ends after eight hours without use; using it
@@ -137,14 +139,8 @@ async fn handle_inner(app: Shared, method: Method, path: &str, query: &str, head
         if let Some(code) = rest.strip_prefix("/i18n/").and_then(|f| f.strip_suffix(".json")) {
             return security_headers(crate::i18n::pack_response(crate::i18n::Ui::Admin, code));
         }
-        static PAGE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| crate::i18n::with_icons(INDEX));
-        let (page, csp) = crate::i18n::for_sending(&crate::branding::page(&app, &PAGE), "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'");
-        let mut r = security_headers((StatusCode::OK, page).into_response());
-        r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
-        if let Ok(v) = HeaderValue::from_str(&csp) {
-            r.headers_mut().insert("Content-Security-Policy", v);
-        }
-        return r;
+        static PAGE: std::sync::LazyLock<crate::i18n::Page> = std::sync::LazyLock::new(|| crate::i18n::Page::new(INDEX));
+        return security_headers(PAGE.answer(crate::branding::page(&app, &PAGE.head), "style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'"));
     }
     let api = rest.trim_start_matches("/api");
     // Mutating requests must come from the Admin Center itself.

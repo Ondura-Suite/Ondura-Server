@@ -8,9 +8,11 @@
 //! EXPUNGE, CLOSE, IDLE and LOGOUT.
 
 use std::borrow::Cow;
+use std::collections::{HashMap, HashSet};
 use std::io;
 use std::net::SocketAddr;
 use std::pin::Pin;
+use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -18,13 +20,15 @@ use base64::Engine as _;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::time::Instant;
 use tokio_rustls::TlsAcceptor;
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 
 use crate::app::Shared;
 use crate::auth;
 use crate::model::{FolderClass, flags};
-use crate::store::{Folder, Item, NewMail, now};
+use crate::netlimit::{self, Hold, Pace, Pool};
+use crate::store::{Folder, FolderRefused, Item, MAX_FOLDER_DEPTH, NewMail, now};
 
 pub mod pop3;
 mod tests;
@@ -42,6 +46,11 @@ const MAX_SEARCH_KEYS: usize = 200;
 /// How long the other side may take for the next 64 KB of an answer. The
 /// message being sent stays in memory until then.
 const WRITE_STALL: Duration = Duration::from_secs(180);
+/// How long a connection may take to sign in, and how many an account can
+/// have: a mail program opens about five, a shared mailbox has many people.
+const SIGN_IN_WITHIN: Duration = Duration::from_secs(180);
+const MAX_CONNECTIONS_PER_ACCOUNT: usize = 200;
+const TOO_MANY: &str = "Too many connections for this account";
 
 // ---------------------------------------------------------------- TLS-able stream
 
@@ -88,8 +97,10 @@ struct Conn {
     stream: Stream,
     rbuf: Vec<u8>,
     rpos: usize,
-    /// How long the connection may stay silent before it is closed.
+    /// How long the connection may take for its next line before it is closed.
     idle: Duration,
+    /// When it is closed anyway (it hasn't signed in).
+    until: Option<Instant>,
     /// The longest line it may send.
     max_line: usize,
 }
@@ -102,18 +113,16 @@ const IDLE_SIGNED_IN: Duration = Duration::from_secs(35 * 60);
 
 impl Conn {
     fn new(stream: Stream) -> Conn {
-        Conn { stream, rbuf: Vec::with_capacity(8192), rpos: 0, idle: IDLE_SIGNED_OUT, max_line: MAX_LINE_SIGNED_OUT }
+        Conn { stream, rbuf: Vec::with_capacity(8192), rpos: 0, idle: IDLE_SIGNED_OUT, until: Some(Instant::now() + SIGN_IN_WITHIN), max_line: MAX_LINE_SIGNED_OUT }
     }
     fn is_tls(&self) -> bool {
         matches!(self.stream, Stream::Tls(_))
     }
-    async fn fill(&mut self) -> io::Result<usize> {
-        let mut tmp = [0u8; 8192];
-        let n = tokio::time::timeout(self.idle, self.stream.read(&mut tmp)).await.map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "idle for too long"))??;
-        if n > 0 {
-            self.rbuf.extend_from_slice(&tmp[..n]);
-        }
-        Ok(n)
+    /// More of what the other side sends: at most `most` bytes, until `by`.
+    async fn read_more(&mut self, buf: &mut Vec<u8>, most: usize, by: Instant) -> io::Result<usize> {
+        let by = self.until.map_or(by, |u| u.min(by));
+        let mut stream = (&mut self.stream).take(most as u64);
+        tokio::time::timeout_at(by, stream.read_buf(buf)).await.map_err(|_| io::Error::new(io::ErrorKind::TimedOut, "idle for too long"))?
     }
     fn compact(&mut self) {
         if self.rpos > 8192 {
@@ -122,6 +131,11 @@ impl Conn {
         }
     }
     async fn read_line(&mut self) -> io::Result<Option<String>> {
+        self.read_line_by(Instant::now() + self.idle).await
+    }
+    /// The next line, complete by then (what has come of it stays when the
+    /// call is given up).
+    async fn read_line_by(&mut self, by: Instant) -> io::Result<Option<String>> {
         loop {
             if let Some(off) = self.rbuf[self.rpos..].iter().position(|&b| b == b'\n') {
                 let end = self.rpos + off;
@@ -136,21 +150,31 @@ impl Conn {
             if self.rbuf.len() - self.rpos > self.max_line {
                 return Err(io::Error::new(io::ErrorKind::InvalidData, "line too long"));
             }
-            if self.fill().await? == 0 {
+            let mut more = Vec::with_capacity(8192);
+            if self.read_more(&mut more, 8192, by).await? == 0 {
                 return Ok(None);
             }
+            self.rbuf.extend_from_slice(&more);
         }
     }
     async fn read_n(&mut self, n: usize) -> io::Result<Vec<u8>> {
-        while self.rbuf.len() - self.rpos < n {
-            if self.fill().await? == 0 {
-                break;
-            }
-        }
         let take = (self.rbuf.len() - self.rpos).min(n);
-        let data = self.rbuf[self.rpos..self.rpos + take].to_vec();
+        let mut data = self.rbuf[self.rpos..self.rpos + take].to_vec();
         self.rpos += take;
         self.compact();
+        let mut pace = Pace::start();
+        while data.len() < n {
+            let left = n - data.len();
+            if data.len() == data.capacity() {
+                // As much memory as has come, not as was announced.
+                data.reserve_exact(left.min(data.len().max(8192)));
+            }
+            let got = self.read_more(&mut data, left, Instant::now() + self.idle.min(Duration::from_secs(300))).await?;
+            if got == 0 {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            pace.keeps_up(got)?;
+        }
         Ok(data)
     }
     async fn write(&mut self, s: &[u8]) -> io::Result<()> {
@@ -274,8 +298,9 @@ fn tokenize_line(line: &str, out: &mut Vec<Tok>) -> Option<(usize, bool)> {
 /// Read a full command (tag + tokens), expanding literals: together at
 /// most `max_literals` bytes. The lines have a limit together as well: each
 /// can end in a literal, also an empty one, and the command goes on, so with
-/// a limit per line only it would never have to end.
-async fn read_command(conn: &mut Conn, max_literals: usize) -> io::Result<Option<(String, Vec<Tok>)>> {
+/// a limit per line only it would never have to end. `room` counts what is
+/// large; without room for it the command is refused.
+async fn read_command(conn: &mut Conn, max_literals: usize, room: &Hold) -> io::Result<Option<(String, Vec<Tok>)>> {
     let Some(mut line) = conn.read_line().await? else { return Ok(None) };
     let mut toks = Vec::new();
     let mut left = max_literals;
@@ -286,6 +311,17 @@ async fn read_command(conn: &mut Conn, max_literals: usize) -> io::Result<Option
             return Err(io::Error::new(io::ErrorKind::InvalidData, "literal too large"));
         }
         left -= n;
+        if n > MAX_LITERAL_SIGNED_OUT && !room.grow(n) {
+            const LATER: &str = "[UNAVAILABLE] Too many large messages at once, try again later";
+            if !sync {
+                // It comes without being asked for, and as large as it is.
+                conn.write(format!("* BYE {LATER}\r\n").as_bytes()).await?;
+                return Ok(None);
+            }
+            let tag = toks.first().map(Tok::text).unwrap_or_default();
+            conn.write(format!("{tag} NO {LATER}\r\n").as_bytes()).await?;
+            return Ok(Some((String::new(), Vec::new())));
+        }
         if sync {
             conn.write(b"+ OK\r\n").await?;
         }
@@ -308,22 +344,19 @@ async fn read_command(conn: &mut Conn, max_literals: usize) -> io::Result<Option
 pub async fn serve(app: Shared, addr: SocketAddr, implicit_tls: bool) -> anyhow::Result<()> {
     let listener = TcpListener::bind(addr).await.map_err(|e| anyhow::anyhow!("bind IMAP {addr}: {e}"))?;
     info!(%addr, tls = implicit_tls, "IMAP listening");
-    let limiter = crate::netlimit::ConnLimiter::new(512, 32);
+    // The connections of mail programs stay open all day.
+    let pool = Pool::connections(4096, 64);
     loop {
-        let (tcp, peer) = match listener.accept().await {
-            Ok(x) => x,
-            Err(e) => {
-                warn!("IMAP accept: {e}");
-                continue;
-            }
+        let (tcp, peer) = netlimit::accept(&listener, "IMAP").await;
+        let Some(hold) = pool.admit(peer.ip()) else {
+            debug!(%peer, "IMAP connection refused: limit reached");
+            continue;
         };
-        let Some(guard) = limiter.admit(peer.ip()) else { continue };
         let app = app.clone();
         tokio::spawn(async move {
-            if let Err(e) = session(app, tcp, implicit_tls, peer.ip()).await {
+            if let Err(e) = hold.unless_ended(session(app, tcp, implicit_tls, peer.ip(), &hold)).await {
                 debug!(%peer, "IMAP session ended: {e}");
             }
-            drop(guard);
         });
     }
 }
@@ -338,6 +371,47 @@ struct Mailbox {
     /// Messages in UID order: (uid, item id, flags).
     msgs: Vec<(i64, i64, i64)>,
     read_only: bool,
+}
+
+/// The mail folders of an account, each with its name in IMAP.
+struct Folders(Vec<(String, Folder)>);
+
+impl Folders {
+    fn new(all: Vec<Folder>) -> Folders {
+        // Without the mailbox root (stored as "msgfolderroot"), whose
+        // children are the top-level mailboxes.
+        let mail: Vec<Folder> = all.into_iter().filter(|f| !is_root(f) && f.class == FolderClass::Mail && !f.deleted).collect();
+        let inbox = |f: &Folder| f.role.as_deref() == Some("inbox");
+        let names: Vec<String> = {
+            let by_id: HashMap<i64, &Folder> = mail.iter().map(|f| (f.id, f)).collect();
+            let above = |f: &&Folder| f.parent_id.filter(|_| !inbox(f)).and_then(|id| by_id.get(&id).copied());
+            mail.iter()
+                .map(|f| {
+                    let mut parts: Vec<&str> = std::iter::successors(Some(f), above).take(2 * MAX_FOLDER_DEPTH).map(|f| if inbox(f) { "INBOX" } else { &f.name }).collect();
+                    parts.reverse();
+                    parts.join("/")
+                })
+                .collect()
+        };
+        Folders(names.into_iter().zip(mail).collect())
+    }
+
+    fn find(&self, name: &str) -> Option<Folder> {
+        self.0.iter().find(|(n, _)| n.eq_ignore_ascii_case(name)).map(|(_, f)| f.clone())
+    }
+}
+
+/// The answer when a folder was to be made or renamed (codes of RFC 5530).
+fn folder_answer(tag: &str, command: &str, done: anyhow::Result<Folder>) -> String {
+    let Err(e) = done else { return format!("{tag} OK {command} completed\r\n") };
+    let why = match e.downcast_ref::<FolderRefused>() {
+        Some(FolderRefused::Taken(_)) => "[ALREADYEXISTS] Mailbox already exists",
+        Some(FolderRefused::TooDeep | FolderRefused::TooMany) => "[LIMIT] Too many mailboxes, or too many inside each other",
+        Some(FolderRefused::NoName | FolderRefused::LongName) => "[CANNOT] A mailbox can't have this name",
+        Some(FolderRefused::IntoItself) => "[CANNOT] A mailbox can't be moved into itself",
+        Some(FolderRefused::NoParent) | None => "The mailbox can't be changed right now",
+    };
+    format!("{tag} NO {why}\r\n")
 }
 
 impl Mailbox {
@@ -363,26 +437,35 @@ struct Session {
     standing: Option<(auth::Standing, std::time::Instant)>,
     mailbox: Option<Mailbox>,
     /// Message ids marked \Deleted this session.
-    deleted: std::collections::HashSet<i64>,
+    deleted: HashSet<i64>,
     ip: std::net::IpAddr,
     /// Why the last sign-in was refused for now (not a wrong password):
     /// answered as temporary, so apps don't ask for the password again.
     later: Option<&'static str>,
+    /// Counts the connection, and the message being received.
+    hold: Arc<Hold>,
+    room: Arc<Hold>,
 }
 
-async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::IpAddr) -> io::Result<()> {
+/// One connection; `hold` counts it (see [`Pool`]).
+async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::IpAddr, hold: &Arc<Hold>) -> io::Result<()> {
     let mut conn = Conn::new(Stream::Plain(tcp));
     if implicit_tls {
         let Some(tls) = app.imap_tls() else { return Ok(()) };
         conn.start_tls(TlsAcceptor::from(tls)).await?;
     }
-    let mut s = Session { app, user: None, standing: None, mailbox: None, deleted: std::collections::HashSet::new(), ip, later: None };
+    let room = app.mail_room().begin(ip, true, Some(hold));
+    let mut s = Session { app, user: None, standing: None, mailbox: None, deleted: HashSet::new(), ip, later: None, hold: hold.clone(), room };
     conn.write(format!("* OK [CAPABILITY {}] Ondura IMAP ready\r\n", s.capability(&conn)).as_bytes()).await?;
     loop {
         let max_literals = if s.user.is_some() { MAX_LITERAL } else { MAX_LITERAL_SIGNED_OUT };
         conn.idle = if s.user.is_some() { IDLE_SIGNED_IN } else { IDLE_SIGNED_OUT };
         conn.max_line = if s.user.is_some() { MAX_LINE } else { MAX_LINE_SIGNED_OUT };
-        let Some((tag, args)) = read_command(&mut conn, max_literals).await? else { return Ok(()) };
+        if s.user.is_some() {
+            conn.until = None;
+        }
+        s.room.set(0);
+        let Some((tag, args)) = read_command(&mut conn, max_literals, &s.room).await? else { return Ok(()) };
         if tag.is_empty() {
             continue;
         }
@@ -402,6 +485,7 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
                 conn.write(format!("* CAPABILITY {}\r\n{tag} OK CAPABILITY completed\r\n", s.capability(&conn)).as_bytes()).await?;
             }
             "NOOP" | "CHECK" => {
+                s.announce(&mut conn).await?;
                 conn.write(format!("{tag} OK {cmd} completed\r\n").as_bytes()).await?;
             }
             "STARTTLS" => {
@@ -443,7 +527,7 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
             "MOVE" => s.cmd_move(&mut conn, &tag, rest, false).await?,
             "EXPUNGE" => s.cmd_expunge(&mut conn, &tag).await?,
             "CLOSE" => {
-                s.expunge(&mut conn, false).await?;
+                s.expunge();
                 s.mailbox = None;
                 conn.write(format!("{tag} OK CLOSE completed\r\n").as_bytes()).await?;
             }
@@ -501,8 +585,14 @@ impl Session {
         }
         self.later = res.as_ref().ok().and_then(|r| r.as_ref().err()?.later());
         match res {
+            Ok(Ok((user, _))) if user.mailbox && !self.hold.signed_in(user.id, MAX_CONNECTIONS_PER_ACCOUNT) => {
+                info!(user = %user.email, %ip, "IMAP login refused: too many connections");
+                self.later = Some(TOO_MANY);
+                Ok(false)
+            }
             // A valid account with no mailbox cannot use IMAP.
             Ok(Ok((user, standing))) if user.mailbox => {
+                self.room.belongs_to(user.id);
                 self.user = Some(user);
                 self.standing = Some((standing, std::time::Instant::now()));
                 Ok(true)
@@ -569,40 +659,24 @@ impl Session {
 
     // --------------------------------------------------------- folder mapping
 
-    fn folders(&self) -> Vec<Folder> {
-        // Mail folders only, without the mailbox root (stored as
-        // "msgfolderroot"), whose children are the top-level mailboxes.
-        self.app.store.folders(self.uid()).unwrap_or_default().into_iter().filter(|f| !is_root(f) && f.class == crate::model::FolderClass::Mail && !f.deleted).collect()
+    fn folders(&self) -> Folders {
+        Folders::new(self.app.store.folders(self.uid()).unwrap_or_default())
     }
 
-    fn mailbox_name(&self, folders: &[Folder], f: &Folder) -> String {
-        if f.role.as_deref() == Some("inbox") {
-            return "INBOX".to_string();
+    /// The folder that `parents` (`["A", "B"]` for `A/B`) lead to, made where
+    /// it is missing; none for the top.
+    fn folder_above(&self, folders: &Folders, parents: &[&str]) -> anyhow::Result<Option<i64>> {
+        if parents.len() >= MAX_FOLDER_DEPTH {
+            anyhow::bail!(FolderRefused::TooDeep);
         }
-        let mut parts = vec![f.name.clone()];
-        let mut cur = f.parent_id;
-        while let Some(pid) = cur {
-            match folders.iter().find(|x| x.id == pid) {
-                Some(p) if p.role.as_deref() == Some("inbox") => {
-                    parts.push("INBOX".to_string());
-                    break;
-                }
-                Some(p) if !is_root(p) => {
-                    parts.push(p.name.clone());
-                    cur = p.parent_id;
-                }
-                _ => break,
-            }
+        let mut above = None;
+        for (i, name) in parents.iter().enumerate() {
+            above = Some(match folders.find(&parents[..=i].join("/")) {
+                Some(f) => f.id,
+                None => self.app.store.create_folder(self.uid(), above, name, FolderClass::Mail, "imap")?.id,
+            });
         }
-        parts.reverse();
-        parts.join("/")
-    }
-
-    fn resolve(&self, folders: &[Folder], name: &str) -> Option<Folder> {
-        if name.eq_ignore_ascii_case("INBOX") {
-            return folders.iter().find(|f| f.role.as_deref() == Some("inbox")).cloned();
-        }
-        folders.iter().find(|f| self.mailbox_name(folders, f).eq_ignore_ascii_case(name)).cloned()
+        Ok(above)
     }
 
     fn special_use(f: &Folder) -> &'static str {
@@ -619,14 +693,15 @@ impl Session {
     async fn cmd_list(&mut self, conn: &mut Conn, tag: &str, cmd: &str, args: &[Tok]) -> io::Result<()> {
         let folders = self.folders();
         let pattern = args.get(1).map(|t| t.text()).unwrap_or_default();
-        for f in &folders {
-            let name = self.mailbox_name(&folders, f);
-            if list_match(&pattern, &name) {
-                let kids = if folders.iter().any(|c| c.parent_id == Some(f.id)) { "\\HasChildren" } else { "\\HasNoChildren" };
-                conn.write(format!("* {cmd} ({kids}{}) \"/\" \"{}\"\r\n", Self::special_use(f), imap_escape(&name)).as_bytes()).await?;
+        let parents: HashSet<i64> = folders.0.iter().filter_map(|(_, f)| f.parent_id).collect();
+        let mut out = String::new();
+        for (name, f) in &folders.0 {
+            if list_match(&pattern, name) {
+                let kids = if parents.contains(&f.id) { "\\HasChildren" } else { "\\HasNoChildren" };
+                out.push_str(&format!("* {cmd} ({kids}{}) \"/\" \"{}\"\r\n", Self::special_use(f), imap_escape(name)));
             }
         }
-        conn.write(format!("{tag} OK {cmd} completed\r\n").as_bytes()).await?;
+        conn.write(format!("{out}{tag} OK {cmd} completed\r\n").as_bytes()).await?;
         Ok(())
     }
 
@@ -641,7 +716,7 @@ impl Session {
             conn.write(format!("{tag} BAD {cmd} needs a mailbox\r\n").as_bytes()).await?;
             return Ok(());
         };
-        let Some(folder) = self.resolve(&folders, &name) else {
+        let Some(folder) = folders.find(&name) else {
             conn.write(format!("{tag} NO [NONEXISTENT] Mailbox does not exist\r\n").as_bytes()).await?;
             return Ok(());
         };
@@ -673,7 +748,7 @@ impl Session {
             conn.write(format!("{tag} BAD STATUS needs a mailbox\r\n").as_bytes()).await?;
             return Ok(());
         };
-        let Some(folder) = self.resolve(&folders, &name) else {
+        let Some(folder) = folders.find(&name) else {
             conn.write(format!("{tag} NO Mailbox does not exist\r\n").as_bytes()).await?;
             return Ok(());
         };
@@ -709,36 +784,18 @@ impl Session {
             conn.write(format!("{tag} BAD CREATE needs a name\r\n").as_bytes()).await?;
             return Ok(());
         };
-        let mut parent: Option<i64> = None;
-        for (i, _) in parents.iter().enumerate() {
-            let path = parts[..=i].join("/");
-            let folders = self.folders();
-            parent = match self.resolve(&folders, &path) {
-                Some(f) => Some(f.id),
-                None => match self.app.store.create_folder(self.uid(), parent, parts[i], FolderClass::Mail, "imap") {
-                    Ok(f) => Some(f.id),
-                    Err(_) => {
-                        conn.write(format!("{tag} NO CREATE failed\r\n").as_bytes()).await?;
-                        return Ok(());
-                    }
-                },
-            };
-        }
-        let exists = self.resolve(&self.folders(), &parts.join("/")).is_some();
-        if exists {
+        let folders = self.folders();
+        if folders.find(&parts.join("/")).is_some() {
             conn.write(format!("{tag} NO [ALREADYEXISTS] Mailbox already exists\r\n").as_bytes()).await?;
             return Ok(());
         }
-        match self.app.store.create_folder(self.uid(), parent, leaf, FolderClass::Mail, "imap") {
-            Ok(_) => conn.write(format!("{tag} OK CREATE completed\r\n").as_bytes()).await?,
-            Err(_) => conn.write(format!("{tag} NO CREATE failed\r\n").as_bytes()).await?,
-        }
-        Ok(())
+        let made = self.folder_above(&folders, parents).and_then(|above| self.app.store.create_folder(self.uid(), above, leaf, FolderClass::Mail, "imap"));
+        conn.write(folder_answer(tag, "CREATE", made).as_bytes()).await
     }
 
     async fn cmd_delete(&mut self, conn: &mut Conn, tag: &str, args: &[Tok]) -> io::Result<()> {
         let folders = self.folders();
-        let Some(folder) = args.first().map(|t| t.text()).and_then(|n| self.resolve(&folders, &n)) else {
+        let Some(folder) = args.first().and_then(|t| folders.find(&t.text())) else {
             conn.write(format!("{tag} NO Mailbox does not exist\r\n").as_bytes()).await?;
             return Ok(());
         };
@@ -759,16 +816,37 @@ impl Session {
             conn.write(format!("{tag} BAD RENAME needs two names\r\n").as_bytes()).await?;
             return Ok(());
         };
-        let Some(folder) = self.resolve(&folders, &from) else {
-            conn.write(format!("{tag} NO Mailbox does not exist\r\n").as_bytes()).await?;
+        let Some(folder) = folders.find(&from) else {
+            conn.write(format!("{tag} NO [NONEXISTENT] Mailbox does not exist\r\n").as_bytes()).await?;
             return Ok(());
         };
-        let leaf = to.trim_end_matches('/').rsplit('/').next().unwrap_or(&to).to_string();
-        match self.app.store.update_folder(folder.id, Some(&leaf), None) {
-            Ok(_) => conn.write(format!("{tag} OK RENAME completed\r\n").as_bytes()).await?,
-            Err(_) => conn.write(format!("{tag} NO RENAME failed\r\n").as_bytes()).await?,
+        if folder.role.is_some() {
+            conn.write(format!("{tag} NO [CANNOT] A system mailbox keeps its name\r\n").as_bytes()).await?;
+            return Ok(());
         }
-        Ok(())
+        // "A/B" to "C/D" moves the folder to C under the name D, "A/B" to
+        // "B" to the top.
+        let parts: Vec<&str> = to.split('/').filter(|p| !p.is_empty()).collect();
+        let Some((leaf, parents)) = parts.split_last() else {
+            conn.write(format!("{tag} BAD RENAME needs two names\r\n").as_bytes()).await?;
+            return Ok(());
+        };
+        // Said before the folders above it are made.
+        let refused = if folders.find(&parts.join("/")).is_some_and(|f| f.id != folder.id) {
+            Some(FolderRefused::Taken(String::new()))
+        } else if (0..parents.len()).any(|i| folders.find(&parts[..=i].join("/")).is_some_and(|f| f.id == folder.id)) {
+            Some(FolderRefused::IntoItself)
+        } else {
+            None
+        };
+        if let Some(e) = refused {
+            return conn.write(folder_answer(tag, "RENAME", Err(e.into())).as_bytes()).await;
+        }
+        let moved = self.folder_above(&folders, parents).and_then(|above| {
+            let above = above.map_or_else(|| self.app.store.folder_by_role(self.uid(), "root").map(|f| f.map(|f| f.id)), |id| Ok(Some(id)))?;
+            self.app.store.update_folder(folder.id, Some(leaf), above)
+        });
+        conn.write(folder_answer(tag, "RENAME", moved).as_bytes()).await
     }
 
     async fn cmd_append(&mut self, conn: &mut Conn, tag: &str, args: &[Tok]) -> io::Result<()> {
@@ -777,7 +855,7 @@ impl Session {
             conn.write(format!("{tag} BAD APPEND needs a mailbox\r\n").as_bytes()).await?;
             return Ok(());
         };
-        let Some(folder) = self.resolve(&folders, &name) else {
+        let Some(folder) = folders.find(&name) else {
             conn.write(format!("{tag} NO [TRYCREATE] Mailbox does not exist\r\n").as_bytes()).await?;
             return Ok(());
         };
@@ -825,6 +903,31 @@ impl Session {
         self.mailbox.as_ref()
     }
 
+    /// A message of the open folder. Since that was opened, others may have
+    /// deleted it or moved it somewhere else: there it is left alone.
+    fn here(&self, id: i64) -> Option<Item> {
+        let folder = self.mailbox.as_ref()?.folder.id;
+        self.app.store.item(id).ok().flatten().filter(|i| i.folder_id == folder)
+    }
+
+    /// Tells the mail program what has come and gone in the open folder.
+    async fn announce(&mut self, conn: &mut Conn) -> io::Result<()> {
+        let Some(mb) = &mut self.mailbox else { return Ok(()) };
+        let fresh = self.app.store.mailbox_uids(mb.folder.id).unwrap_or_default();
+        let still: HashSet<(i64, i64)> = fresh.iter().map(|(uid, id, _)| (*uid, *id)).collect();
+        let mut out = String::new();
+        // From the end, so the numbers of those before stay as they are.
+        for (i, _) in mb.msgs.iter().enumerate().rev().filter(|(_, (uid, id, _))| !still.contains(&(*uid, *id))) {
+            out.push_str(&format!("* {} EXPUNGE\r\n", i + 1));
+        }
+        let left = mb.msgs.iter().filter(|(uid, id, _)| still.contains(&(*uid, *id))).count();
+        if fresh.len() != left {
+            out.push_str(&format!("* {} EXISTS\r\n", fresh.len()));
+        }
+        mb.msgs = fresh;
+        if out.is_empty() { Ok(()) } else { conn.write(out.as_bytes()).await }
+    }
+
     /// Resolve a sequence/UID set against the current mailbox to a list of
     /// (seqno, uid, id). `by_uid` selects UID vs sequence numbering.
     fn resolve_set(&self, set: &str, by_uid: bool) -> Vec<(usize, i64, i64)> {
@@ -863,7 +966,7 @@ impl Session {
     /// straight from the one copy of the message, so asking for many of them
     /// doesn't multiply it.
     async fn fetch_one(&self, conn: &mut Conn, seq: usize, uid: i64, id: i64, want: &FetchWant, by_uid: bool) -> io::Result<()> {
-        let Some(item) = self.app.store.item(id).ok().flatten() else { return Ok(()) };
+        let Some(item) = self.here(id) else { return Ok(()) };
         let raw = if want.needs_body { self.app.store.mime(id).ok().flatten().unwrap_or_default() } else { Vec::new() };
         let mut parts: Vec<String> = Vec::new();
         // UID is always returned for UID FETCH.
@@ -974,7 +1077,7 @@ impl Session {
         }
         let targets = self.resolve_set(&set, by_uid);
         for (seq, uid, id) in targets {
-            let cur = self.app.store.item(id).ok().flatten().map(|i| i.flags).unwrap_or(0);
+            let Some(item) = self.here(id) else { continue };
             let (set_b, clear_b) = match mode {
                 1 => (new_bits, 0),
                 -1 => (0, new_bits),
@@ -999,9 +1102,8 @@ impl Session {
                 }
                 _ => {}
             }
-            let _ = cur;
             if !silent {
-                let bits = self.app.store.item(id).ok().flatten().map(|i| i.flags).unwrap_or(0);
+                let bits = (item.flags | set_b) & !clear_b;
                 let uidpart = if by_uid { format!(" UID {uid}") } else { String::new() };
                 conn.write(format!("* {seq} FETCH (FLAGS ({}){uidpart})\r\n", self.flags_string(id, bits)).as_bytes()).await?;
             }
@@ -1014,7 +1116,7 @@ impl Session {
 
     fn reload_flags(&mut self) {
         if let Some(mb) = &mut self.mailbox {
-            let now: std::collections::HashMap<i64, i64> = self.app.store.mailbox_uids(mb.folder.id).unwrap_or_default().into_iter().map(|(_, id, fl)| (id, fl)).collect();
+            let now: HashMap<i64, i64> = self.app.store.mailbox_uids(mb.folder.id).unwrap_or_default().into_iter().map(|(_, id, fl)| (id, fl)).collect();
             for m in &mut mb.msgs {
                 if let Some(fl) = now.get(&m.1) {
                     m.2 = *fl;
@@ -1054,12 +1156,14 @@ impl Session {
             conn.write(format!("{tag} BAD COPY needs a set and mailbox\r\n").as_bytes()).await?;
             return Ok(());
         };
-        let Some(target) = self.resolve(&folders, &name) else {
+        let Some(target) = folders.find(&name) else {
             conn.write(format!("{tag} NO [TRYCREATE] Mailbox does not exist\r\n").as_bytes()).await?;
             return Ok(());
         };
         for (_, _, id) in self.resolve_set(&set, by_uid) {
-            let _ = self.app.store.copy_item(id, target.id, "imap");
+            if self.here(id).is_some() {
+                let _ = self.app.store.copy_item(id, target.id, "imap");
+            }
         }
         conn.write(format!("{tag} OK COPY completed\r\n").as_bytes()).await?;
         Ok(())
@@ -1071,59 +1175,35 @@ impl Session {
             conn.write(format!("{tag} BAD MOVE needs a set and mailbox\r\n").as_bytes()).await?;
             return Ok(());
         };
-        let Some(target) = self.resolve(&folders, &name) else {
+        let Some(target) = folders.find(&name) else {
             conn.write(format!("{tag} NO [TRYCREATE] Mailbox does not exist\r\n").as_bytes()).await?;
             return Ok(());
         };
-        let targets = self.resolve_set(&set, by_uid);
-        // Report EXPUNGE for the moved messages, highest sequence first.
-        let mut seqs: Vec<usize> = targets.iter().map(|(s, _, _)| *s).collect();
-        for (_, _, id) in &targets {
-            let _ = self.app.store.move_item(*id, target.id, "imap");
+        for (_, _, id) in self.resolve_set(&set, by_uid) {
+            if self.here(id).is_some() {
+                let _ = self.app.store.move_item(id, target.id, "imap");
+            }
         }
-        seqs.sort_unstable_by_key(|s| std::cmp::Reverse(*s));
-        for s in seqs {
-            conn.write(format!("* {s} EXPUNGE\r\n").as_bytes()).await?;
-        }
-        self.refresh_mailbox();
+        self.announce(conn).await?;
         conn.write(format!("{tag} OK MOVE completed\r\n").as_bytes()).await?;
         Ok(())
     }
 
-    fn refresh_mailbox(&mut self) {
-        if let Some(mb) = &self.mailbox {
-            let folder = mb.folder.clone();
-            let read_only = mb.read_only;
-            self.mailbox = Some(self.load_mailbox(folder, read_only));
-        }
-    }
-
-    async fn expunge(&mut self, conn: &mut Conn, report: bool) -> io::Result<()> {
-        let Some(mb) = &self.mailbox else { return Ok(()) };
-        if mb.read_only {
-            return Ok(());
-        }
-        // Collect (seq, id) of \Deleted messages, highest seq first.
-        let mut to_remove: Vec<(usize, i64)> = mb.msgs.iter().enumerate().filter(|(_, (_, id, _))| self.deleted.contains(id)).map(|(idx, (_, id, _))| (idx + 1, *id)).collect();
-        to_remove.sort_unstable_by_key(|(seq, _)| std::cmp::Reverse(*seq));
-        let trash = self.app.store.folder_by_role(self.uid(), "deleteditems").ok().flatten();
-        for (seq, id) in &to_remove {
+    /// Removes the messages marked \Deleted from the open folder.
+    fn expunge(&mut self) {
+        let Some(mb) = self.mailbox.as_ref().filter(|m| !m.read_only) else { return };
+        let gone: Vec<i64> = mb.msgs.iter().map(|(_, id, _)| *id).filter(|id| self.deleted.contains(id)).collect();
+        let trash = self.app.store.folder_by_role(self.uid(), "deleteditems").ok().flatten().filter(|t| t.id != mb.folder.id);
+        for id in gone {
             // In Trash already (or no Trash): hard-delete; otherwise move to Trash.
-            match &trash {
-                Some(tr) if mb.folder.id != tr.id => {
-                    let _ = self.app.store.move_item(*id, tr.id, "imap");
-                }
-                _ => {
-                    let _ = self.app.store.delete_item(*id, "imap");
-                }
+            if self.here(id).is_some() {
+                let _ = match &trash {
+                    Some(t) => self.app.store.move_item(id, t.id, "imap").map(|_| ()),
+                    None => self.app.store.delete_item(id, "imap").map(|_| ()),
+                };
             }
-            self.deleted.remove(id);
-            if report {
-                conn.write(format!("* {seq} EXPUNGE\r\n").as_bytes()).await?;
-            }
+            self.deleted.remove(&id);
         }
-        self.refresh_mailbox();
-        Ok(())
     }
 
     async fn cmd_expunge(&mut self, conn: &mut Conn, tag: &str) -> io::Result<()> {
@@ -1131,7 +1211,8 @@ impl Session {
             conn.write(format!("{tag} NO Mailbox is read-only\r\n").as_bytes()).await?;
             return Ok(());
         }
-        self.expunge(conn, true).await?;
+        self.expunge();
+        self.announce(conn).await?;
         conn.write(format!("{tag} OK EXPUNGE completed\r\n").as_bytes()).await?;
         Ok(())
     }
@@ -1160,13 +1241,17 @@ impl Session {
         conn.write(b"+ idling\r\n").await?;
         let folder_id = self.mailbox.as_ref().map(|m| m.folder.id);
         let user_id = self.uid();
-        let mut last_len = self.mailbox.as_ref().map(|m| m.msgs.len()).unwrap_or(0);
+        self.announce(conn).await?;
         // Now and then anyway, for changes made without a notice.
         let mut fallback = tokio::time::interval(IDLE_RECHECK);
         fallback.tick().await;
+        // A program that is still there begins a new one every half hour
+        // (RFC 2177); without that the connection of one that has gone,
+        // a telephone out of reach, would stay for good.
+        let until = Instant::now() + IDLE_SIGNED_IN;
         loop {
             let check = tokio::select! {
-                line = conn.read_line() => {
+                line = conn.read_line_by(until) => {
                     match line? {
                         Some(l) if l.trim().eq_ignore_ascii_case("DONE") => break,
                         Some(_) => false,
@@ -1193,14 +1278,7 @@ impl Session {
             // A delivery or a move raises several notices at once: look once.
             tokio::time::sleep(IDLE_SETTLE).await;
             while changes.try_recv().is_ok() {}
-            let Some(mb) = &self.mailbox else { continue };
-            let fresh = self.load_mailbox(mb.folder.clone(), mb.read_only);
-            let len = fresh.msgs.len();
-            if len != last_len {
-                last_len = len;
-                self.mailbox = Some(fresh);
-                conn.write(format!("* {len} EXISTS\r\n").as_bytes()).await?;
-            }
+            self.announce(conn).await?;
         }
         conn.write(format!("{tag} OK IDLE terminated\r\n").as_bytes()).await?;
         Ok(())

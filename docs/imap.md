@@ -50,5 +50,12 @@ Limits: a line has at most 64 KiB (8 KiB before the sign-in) and all lines of
 one command together twice that, however many literals join them; literals have
 at most 64 MiB together. A `FETCH` names at most 100 different parts of a
 message, a `SEARCH` at most 200 keys. A mailbox has at most 10,000 folders, 50
-levels deep, with names of up to 255 characters. A client that takes nothing of an answer
-for three minutes is disconnected.
+levels deep, with names of up to 255 characters. A client has three minutes
+to sign in, and one that takes nothing of an answer for three minutes is
+disconnected; `IDLE` ends after 35 minutes (clients start it again after 29,
+as RFC 2177 says). How many connections there can be is in the
+[admin guide](admin.md#connections-and-memory).
+
+`RENAME` also moves a folder: `RENAME Work/2025 Archive/2025` puts it into
+the folder *Archive*. The folders every mailbox has (Inbox, Sent Items, …)
+keep their names.

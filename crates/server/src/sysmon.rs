@@ -136,6 +136,11 @@ fn parse_net_dev(s: &str) -> (u64, u64) {
     (rx, tx)
 }
 
+/// The machine's memory in bytes.
+pub fn memory() -> Option<usize> {
+    usize::try_from(meminfo()?.0).ok().filter(|m| *m > 0)
+}
+
 /// Total and available memory of the machine, in bytes.
 fn meminfo() -> Option<(u64, u64)> {
     let s = std::fs::read_to_string("/proc/meminfo").ok()?;

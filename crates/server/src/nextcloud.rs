@@ -183,6 +183,7 @@ fn authenticate(app: &Shared, headers: &HeaderMap, ip: std::net::IpAddr) -> Resu
     if user.kind != "user" || !user.enabled || !nextcloud_on(app, user.id) {
         return Err(fail());
     }
+    crate::http::signed_in(user.id);
     Ok(user)
 }
 

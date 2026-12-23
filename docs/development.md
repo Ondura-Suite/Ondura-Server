@@ -200,7 +200,7 @@ hashed when the database is opened.
 
 The web app and the Admin Center are single pages with their script inline
 (`webmail/index.html`, `admin/index.html`). Their `<script>` tags get a
-nonce when a page is sent (`i18n::for_sending`), and the
+nonce when a page is sent (`i18n::Page::answer`), and the
 Content-Security-Policy allows nothing else. So in those pages:
 
 - no `on…` attributes in markup (`onclick="…"`) and no `javascript:` links:

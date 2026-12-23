@@ -21,7 +21,7 @@ async fn connect() -> (TcpStream, crate::store::User, crate::app::Shared) {
     let app2 = app.clone();
     tokio::spawn(async move {
         let (tcp, _) = listener.accept().await.unwrap();
-        let _ = super::session(app2, tcp, false, "127.0.0.1".parse().unwrap()).await;
+        let _ = super::session(app2, tcp, false, "127.0.0.1".parse().unwrap(), &crate::netlimit::tests::connection()).await;
     });
     let client = TcpStream::connect(addr).await.unwrap();
     (client, user, app)
@@ -409,4 +409,98 @@ async fn a_deleted_message_does_not_become_someone_elses() {
     cmd(&mut c, "a5 EXPUNGE").await;
     let left = app.store.item(id).unwrap().expect("still there");
     assert_eq!((left.user_id, left.folder_id, left.flags), (anna.id, hers.id, 0));
+}
+
+/// Signs in and opens the inbox.
+async fn opened() -> (TcpStream, crate::store::User, crate::app::Shared, crate::store::Folder) {
+    let (mut c, user, app) = connect().await;
+    read_greeting(&mut c).await;
+    cmd(&mut c, "o1 LOGIN niklas@example.com secret").await;
+    let r = cmd(&mut c, "o2 SELECT INBOX").await;
+    assert!(r.contains("2 EXISTS") && r.contains("o2 OK"), "{r}");
+    let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
+    (c, user, app, inbox)
+}
+
+#[tokio::test]
+async fn folders_move_when_renamed() {
+    let (mut c, user, app, _) = opened().await;
+    for (line, answer) in [
+        ("a1 CREATE Projekte", "a1 OK"),
+        ("a2 CREATE Alt/2025", "a2 OK"),
+        ("a3 RENAME Projekte Alt/2026", "a3 OK"),
+        // The folders above it are made.
+        ("a4 RENAME Alt/2026 Archiv/Jahre/2026", "a4 OK"),
+        // Not into itself, not over another, not the mailbox's own.
+        ("a5 RENAME Alt Alt/2025/Alt", "a5 NO"),
+        ("a6 RENAME Alt/2025 Archiv/Jahre/2026", "a6 NO"),
+        ("a7 RENAME \"Sent Items\" Weg", "a7 NO"),
+        ("a8 RENAME Gibtsnicht Weg", "a8 NO"),
+        ("a9 RENAME Archiv/Jahre/2026 2026", "a9 OK"),
+    ] {
+        let r = cmd(&mut c, line).await;
+        assert!(r.contains(answer), "{line}: {r}");
+    }
+    let list = cmd(&mut c, "b1 LIST \"\" \"*\"").await;
+    for (name, there) in [("\"2026\"", true), ("\"Alt/2025\"", true), ("\"Archiv/Jahre\"", true), ("Projekte", false), ("Alt/2026", false), ("Weg", false), ("\"Sent Items\"", true)] {
+        assert_eq!(list.contains(name), there, "{name}: {list}");
+    }
+    // Deeper than there can be folders.
+    let deep = vec!["x"; 200].join("/");
+    let before = app.store.folders(user.id).unwrap().len();
+    let r = cmd(&mut c, &format!("b2 CREATE {deep}")).await;
+    assert!(r.contains("b2 NO"), "{r}");
+    assert_eq!(app.store.folders(user.id).unwrap().len(), before);
+}
+
+#[tokio::test]
+async fn what_changed_elsewhere_is_told() {
+    let (mut c, user, app, inbox) = opened().await;
+    let ids: Vec<i64> = app.store.mailbox_items(inbox.id).unwrap().iter().map(|i| i.id).collect();
+    let mail = |n: u32| {
+        let raw = format!("Subject: Neu {n}\r\n\r\nx");
+        app.store.insert_mail(NewMail { user_id: user.id, folder_id: inbox.id, mime: raw.as_bytes(), flags: 0, received: now() + 10, writer: "smtp" }).unwrap()
+    };
+    // New mail is announced to who only asks now and then.
+    mail(1);
+    let r = cmd(&mut c, "a1 NOOP").await;
+    assert!(r.contains("* 3 EXISTS") && r.contains("a1 OK"), "{r}");
+    assert!(!cmd(&mut c, "a2 NOOP").await.contains("EXISTS"));
+    // Another program moved one and mail came: gone first, then the new count.
+    let archive = app.store.folder_by_role(user.id, "archive").unwrap().unwrap();
+    app.store.move_item(ids[0], archive.id, "other").unwrap();
+    mail(2);
+    let r = cmd(&mut c, "a3 NOOP").await;
+    let (gone, count) = (r.find("* 1 EXPUNGE"), r.find("* 3 EXISTS"));
+    assert!(gone.is_some() && count > gone, "{r}");
+}
+
+#[tokio::test]
+async fn a_message_moved_elsewhere_is_left_alone() {
+    let (mut c, user, app, inbox) = opened().await;
+    let items = app.store.mailbox_items(inbox.id).unwrap();
+    let archive = app.store.folder_by_role(user.id, "archive").unwrap().unwrap();
+    app.store.move_item(items[0].id, archive.id, "other").unwrap();
+    // This session still counts it as number 1.
+    for line in ["a1 STORE 1 +FLAGS (\\Deleted \\Seen)", "a2 COPY 1 Drafts", "a3 MOVE 1 Trash", "a4 EXPUNGE"] {
+        cmd(&mut c, line).await;
+    }
+    let it = app.store.item(items[0].id).unwrap().unwrap();
+    assert_eq!((it.folder_id, it.flags & crate::model::flags::READ), (archive.id, 0));
+    let drafts = app.store.folder_by_role(user.id, "drafts").unwrap().unwrap();
+    assert!(app.store.mailbox_items(drafts.id).unwrap().is_empty());
+    assert!(app.store.item(items[1].id).unwrap().is_some_and(|i| i.folder_id == inbox.id));
+}
+
+#[tokio::test]
+async fn folders_that_hold_each_other_end_the_list() {
+    let (mut c, user, app, _) = opened().await;
+    for name in ["A", "A/B", "A/B/C"] {
+        cmd(&mut c, &format!("a1 CREATE {name}")).await;
+    }
+    // Left over from a server before this was refused.
+    let id = |name: &str| app.store.folders(user.id).unwrap().into_iter().find(|f| f.name == name).unwrap().id;
+    app.store.db().execute("UPDATE folders SET parent_id = ?1 WHERE id = ?2", [id("C"), id("A")]).unwrap();
+    let r = tokio::time::timeout(std::time::Duration::from_secs(10), cmd(&mut c, "a2 LIST \"\" \"*\"")).await.unwrap();
+    assert!(r.contains("INBOX") && r.contains("a2 OK") && r.len() < 100_000, "{}", r.len());
 }

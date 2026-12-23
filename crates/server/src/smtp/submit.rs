@@ -22,6 +22,10 @@ pub struct Options {
     pub save_copy: bool,
 }
 
+/// The most addresses one message goes to. Each is delivered to, or gets a
+/// mail server looked for, on its own.
+const MOST_RECIPIENTS: usize = 2000;
+
 /// Send `raw` as `user`. Local recipients get the message immediately,
 /// remote ones through the outbound queue (DKIM-signed). A refused message
 /// is written to the mail log for each recipient.
@@ -33,7 +37,7 @@ pub async fn send(app: &Shared, user: &User, raw: Vec<u8>, opts: Options) -> Res
     if let Err(e) = &result {
         let reason = e.to_string();
         let reason = reason.lines().next().unwrap_or_default();
-        for r in &recipients {
+        for r in recipients.iter().take(MOST_RECIPIENTS) {
             log(app, &sender, Outcome::Rejected, r, &subject, reason);
         }
     }
@@ -113,6 +117,9 @@ async fn send_checked(app: &Shared, user: &User, raw: Vec<u8>, opts: Options, su
     if recipients.is_empty() {
         bail!("The message has no recipients");
     }
+    if recipients.len() > MOST_RECIPIENTS {
+        bail!("A message can go to at most {MOST_RECIPIENTS} addresses. A distribution list counts as one.");
+    }
     if let Some(bad) = recipients.iter().find(|r| !super::outbound::wire_safe(r)) {
         bail!("The address {bad:?} is not valid.");
     }
@@ -129,6 +136,7 @@ async fn send_checked(app: &Shared, user: &User, raw: Vec<u8>, opts: Options, su
     let mut local_done = std::collections::HashSet::new();
     // Distribution lists stand for their members (when the sender may send to them).
     let mut recipients_all: Vec<String> = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for r in &recipients {
         let domain = r.rsplit_once('@').map(|(_, d)| d).unwrap_or_default();
         if app.store.is_local_domain(domain)
@@ -140,12 +148,8 @@ async fn send_checked(app: &Shared, user: &User, raw: Vec<u8>, opts: Options, su
                 super::outbound::bounce(app, &envelope_from, &transmit, &[(r.clone(), "550 5.7.1 You may not send to this group".into())]).await;
                 continue;
             }
-            for m in app.store.expand_group(r)?.unwrap_or_default() {
-                if !recipients_all.contains(&m) {
-                    recipients_all.push(m);
-                }
-            }
-        } else if !recipients_all.contains(r) {
+            recipients_all.extend(app.store.expand_group(r)?.unwrap_or_default().into_iter().filter(|m| seen.insert(m.clone())));
+        } else if seen.insert(r.clone()) {
             recipients_all.push(r.clone());
         }
     }
@@ -241,6 +245,21 @@ mod tests {
         let text = String::from_utf8_lossy(&app.store.mime(last.id).unwrap().unwrap()).into_owned();
         assert_eq!(text.lines().filter(|l| l.to_ascii_lowercase().starts_with("from")).count(), 1, "{text}");
         assert_eq!(crate::mime::parse_meta(text.as_bytes()).from.unwrap(), crate::model::Person { name: "Jörg, M.".into(), email: "Niklas@example.com".into() });
+    }
+
+    #[tokio::test]
+    async fn one_message_has_only_so_many_recipients() {
+        let (app, user) = crate::app::App::test();
+        let to = |n: usize| Some((0..n).map(|i| format!("u{i}@other.org")).collect::<Vec<_>>());
+        let raw = b"From: niklas@example.com\r\nTo: all\r\n\r\nx".to_vec();
+        let err = send(&app, &user, raw.clone(), Options { recipients: to(MOST_RECIPIENTS + 1), ..Default::default() }).await.unwrap_err();
+        assert!(err.to_string().contains("at most 2000"), "{err}");
+        assert!(app.store.queue().unwrap().is_empty());
+        let mut most = to(MOST_RECIPIENTS);
+        // Named twice, sent once.
+        most.as_mut().unwrap()[1] = "U0@other.org".into();
+        send(&app, &user, raw, Options { recipients: most, ..Default::default() }).await.unwrap();
+        assert_eq!(app.store.queue().unwrap().iter().map(|q| q.recipients.len()).sum::<usize>(), MOST_RECIPIENTS - 1);
     }
 
     #[tokio::test]

@@ -17,11 +17,10 @@
 //! the native surface is reserved for Ondura clients.
 
 use axum::body::Bytes;
-use axum::extract::State;
-use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::ws::WebSocketUpgrade;
+use axum::extract::{Extension, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
-use futures::{SinkExt, StreamExt};
 use serde_json::{Value, json};
 
 use base64::Engine;
@@ -29,9 +28,11 @@ use base64::engine::general_purpose::STANDARD as B64;
 use serde::Deserialize;
 
 use crate::app::Shared;
+use crate::http::{Line, Peer};
 use crate::model::flags;
 use crate::store::{Change, Item, NewMail, User};
 use crate::webmail::{self, ApiResult, bad, internal, own_item};
+use crate::websocket::{Held, Next, Socket, too_many};
 
 /// Writer tag of changes made through this API (see `webmail::WRITER`).
 const WRITER: &str = "ondura-client";
@@ -204,12 +205,12 @@ fn client_app_password(app: &Shared, user: &User, headers: &HeaderMap, body: &By
 
 /// WebSocket push: notify the client whenever something in its mailbox changes,
 /// so it can call `/sync`. Served at `/api/v1/ws`.
-pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, peer: Option<axum::Extension<crate::http::Peer>>, headers: HeaderMap) -> Response {
+pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, Extension(peer): Extension<Peer>, Extension(line): Extension<Line>, headers: HeaderMap) -> Response {
     if !headers.contains_key(CLIENT_HEADER) {
         return (StatusCode::BAD_REQUEST, "This endpoint is for the Ondura client.").into_response();
     }
     // WebSocket upgrades carry the Basic credentials in the request headers.
-    let ip = crate::http::client_ip(&app, peer.map_or(std::net::IpAddr::from([127, 0, 0, 1]), |p| p.0.0), &headers);
+    let ip = crate::http::client_ip(&app, peer.0, &headers);
     let by_session = crate::webmail::session(&app, &headers).map(|(u, token)| {
         let standing = crate::auth::Standing::of_session(&u, token, Some(ip));
         (u, standing)
@@ -217,12 +218,13 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, peer: Opt
     let Some((user, standing)) = by_session.or_else(|| basic_user(&app, &headers, ip)) else {
         return (StatusCode::UNAUTHORIZED, "Not signed in").into_response();
     };
+    let Some(held) = Held::new(&app, line, ip, peer, Some(user.id)) else { return too_many() };
     // While the push socket is open the client counts as connected.
     let hello = crate::clients::Hello::from_headers(&headers, ip);
     if let Some(h) = &hello {
         crate::clients::seen(&app.store, user.id, h, ip);
     }
-    ws.max_message_size(1 << 16).max_frame_size(1 << 16).on_upgrade(move |socket| async move {
+    held.open(ws, 1 << 16, move |socket| async move {
         let device = hello.map(|h| h.device);
         if let Some(d) = &device {
             crate::clients::socket(user.id, d, true);
@@ -245,41 +247,45 @@ fn basic_user(app: &Shared, headers: &HeaderMap, ip: std::net::IpAddr) -> Option
     Some((user, standing))
 }
 
-async fn push_loop(app: Shared, socket: WebSocket, user_id: i64, standing: crate::auth::Standing) {
+async fn push_loop(app: Shared, mut socket: Socket, user_id: i64, standing: crate::auth::Standing) {
+    use tokio::sync::broadcast::error::RecvError;
     let mut rx = app.store.subscribe();
     // The socket ends with the sign-in it was opened with; the client then
     // connects again and learns that it has to sign in.
     let mut recheck = tokio::time::interval(crate::auth::Standing::RECHECK * 2);
+    recheck.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     recheck.tick().await;
-    let (mut sink, mut stream) = socket.split();
     // Tell the client to do an initial sync on connect.
-    let _ = sink.send(Message::Text(json!({ "type": "sync" }).to_string().into())).await;
+    let sync = || json!({ "type": "sync" }).to_string();
+    let mut news = Some(sync());
     loop {
-        tokio::select! {
-            // A change somewhere in the server.
-            notice = rx.recv() => match notice {
-                Ok(n) if n.user_id == user_id => {
-                    if sink.send(Message::Text(json!({ "type": "changed", "folder": n.folder_id }).to_string().into())).await.is_err() {
-                        break;
+        if let Some(text) = news.take()
+            && !socket.send(text).await
+        {
+            return;
+        }
+        let other = async {
+            loop {
+                tokio::select! {
+                    // A change somewhere in the server.
+                    notice = rx.recv() => match notice {
+                        Ok(n) if n.user_id == user_id => return Some(json!({ "type": "changed", "folder": n.folder_id }).to_string()),
+                        Ok(_) => {}
+                        // Lagged behind: tell the client to resync from scratch.
+                        Err(RecvError::Lagged(_)) => return Some(sync()),
+                        Err(RecvError::Closed) => return None,
+                    },
+                    _ = recheck.tick() => {
+                        standing.user(&app.store)?;
                     }
                 }
-                Ok(_) => {}
-                // Lagged behind: tell the client to resync from scratch.
-                Err(tokio::sync::broadcast::error::RecvError::Lagged(_)) => {
-                    if sink.send(Message::Text(json!({ "type": "sync" }).to_string().into())).await.is_err() {
-                        break;
-                    }
-                }
-                Err(_) => break,
-            },
-            _ = recheck.tick() => if standing.user(&app.store).is_none() {
-                break;
-            },
-            // Drain client frames (pings/closes); we don't expect data from it.
-            msg = stream.next() => match msg {
-                Some(Ok(_)) => {}
-                _ => break,
-            },
+            }
+        };
+        match socket.next(other).await {
+            // No data is expected from the client.
+            Next::Text(_) => {}
+            Next::Other(Some(text)) => news = Some(text),
+            Next::Other(None) | Next::End => return,
         }
     }
 }

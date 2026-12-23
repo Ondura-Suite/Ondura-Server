@@ -220,6 +220,10 @@ Open the WebSocket to be told when to sync, instead of polling:
 wss://<host>/api/v1/ws        (Authorization + X-Ondura-Client on the upgrade)
 ```
 
+The server sends a ping every minute; WebSocket libraries answer it by
+themselves. `503` to the upgrade means that too many connections are open at
+the moment: try again after the time in `Retry-After`.
+
 Messages are small JSON notifications:
 
 - `{"type":"sync"}` — do a full `/sync` (sent on connect and after the server

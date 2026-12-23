@@ -1,43 +1,81 @@
 //! POP3 server over the shared store, serving the inbox. Reuses the IMAP
 //! connection types for TLS and line handling.
 
+use std::collections::HashSet;
 use std::io;
 use std::net::SocketAddr;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
-use tracing::{debug, info, warn};
+use tracing::{debug, info};
 
-use super::{Conn, Stream};
+use super::{Conn, MAX_CONNECTIONS_PER_ACCOUNT, Stream, TOO_MANY};
 use crate::app::Shared;
 use crate::auth;
+use crate::netlimit::{self, Hold, Pool};
 
 /// Run a POP3 listener. `implicit_tls` is true for port 995 (POP3S).
 pub async fn serve(app: Shared, addr: SocketAddr, implicit_tls: bool) -> anyhow::Result<()> {
     let listener = TcpListener::bind(addr).await.map_err(|e| anyhow::anyhow!("bind POP3 {addr}: {e}"))?;
     info!(%addr, tls = implicit_tls, "POP3 listening");
-    let limiter = crate::netlimit::ConnLimiter::new(256, 16);
+    let pool = Pool::connections(512, 32);
     loop {
-        let (tcp, peer) = match listener.accept().await {
-            Ok(x) => x,
-            Err(e) => {
-                warn!("POP3 accept: {e}");
-                continue;
-            }
+        let (tcp, peer) = netlimit::accept(&listener, "POP3").await;
+        let Some(hold) = pool.admit(peer.ip()) else {
+            debug!(%peer, "POP3 connection refused: limit reached");
+            continue;
         };
-        let Some(guard) = limiter.admit(peer.ip()) else { continue };
         let app = app.clone();
         tokio::spawn(async move {
-            if let Err(e) = session(app, tcp, implicit_tls, peer.ip()).await {
+            if let Err(e) = hold.unless_ended(session(app, tcp, implicit_tls, peer.ip(), &hold)).await {
                 debug!(%peer, "POP3 session ended: {e}");
             }
-            drop(guard);
         });
     }
 }
 
-async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::IpAddr) -> io::Result<()> {
+/// The inbox as it was at the sign-in: the message numbered `n` is
+/// `list[n - 1]`, with its size.
+#[derive(Default)]
+struct Inbox {
+    folder: i64,
+    list: Vec<(i64, i64)>,
+    /// The numbers marked for deletion.
+    deleted: HashSet<usize>,
+}
+
+impl Inbox {
+    fn open(app: &Shared, user_id: i64) -> Inbox {
+        let Some(inbox) = app.store.folder_by_role(user_id, "inbox").ok().flatten() else { return Inbox::default() };
+        let items = app.store.mailbox_items(inbox.id).unwrap_or_default();
+        Inbox { folder: inbox.id, list: items.iter().map(|i| (i.id, i.size.max(0))).collect(), deleted: HashSet::new() }
+    }
+
+    /// The numbers with their messages, but for the deleted ones.
+    fn messages(&self) -> impl Iterator<Item = (usize, i64, i64)> + '_ {
+        self.list.iter().enumerate().map(|(i, (id, size))| (i + 1, *id, *size)).filter(|(n, ..)| !self.deleted.contains(n))
+    }
+
+    /// The message with this number, given as text.
+    fn message(&self, n: &str) -> Option<(usize, i64, i64)> {
+        let n = n.parse::<usize>().ok().filter(|n| !self.deleted.contains(n))?;
+        self.list.get(n.checked_sub(1)?).map(|(id, size)| (n, *id, *size))
+    }
+
+    /// Whether the message is still there (others may have moved it since).
+    fn has(&self, app: &Shared, id: i64) -> bool {
+        app.store.item(id).ok().flatten().is_some_and(|i| i.folder_id == self.folder)
+    }
+
+    fn text(&self, app: &Shared, id: i64) -> Option<Vec<u8>> {
+        self.has(app, id).then(|| app.store.mime(id).ok().flatten())?
+    }
+}
+
+/// One connection; `hold` counts it (see [`Pool`]).
+async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::IpAddr, hold: &Arc<Hold>) -> io::Result<()> {
     let mut conn = Conn::new(Stream::Plain(tcp));
     if implicit_tls {
         let Some(tls) = app.imap_tls() else { return Ok(()) };
@@ -49,14 +87,15 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
     let mut user: Option<crate::store::User> = None;
     // What the sign-in rests on, and when that was last looked at.
     let mut standing: Option<(auth::Standing, std::time::Instant)> = None;
-    // (message number, item id, size) and the numbers marked for deletion.
-    let mut msgs: Vec<(usize, i64, i64)> = Vec::new();
-    let mut deleted: std::collections::HashSet<usize> = std::collections::HashSet::new();
+    let mut inbox = Inbox::default();
 
     loop {
         // Ten minutes of silence end a signed-in session (RFC 1939), one a
         // connection that hasn't signed in.
-        conn.idle = std::time::Duration::from_secs(if user.is_some() { 600 } else { 60 });
+        conn.idle = Duration::from_secs(if user.is_some() { 600 } else { 60 });
+        if user.is_some() {
+            conn.until = None;
+        }
         let Some(line) = conn.read_line().await? else { return Ok(()) };
         let mut it = line.trim_end().splitn(2, ' ');
         let cmd = it.next().unwrap_or("").to_ascii_uppercase();
@@ -114,12 +153,10 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
                     crate::audit::mail_sign_in_failed(&app, "POP3", &login, e, ip);
                 }
                 match res {
+                    Ok(Ok((u, _))) if u.mailbox && !hold.signed_in(u.id, MAX_CONNECTIONS_PER_ACCOUNT) => conn.write(format!("-ERR [SYS/TEMP] {TOO_MANY}\r\n").as_bytes()).await?,
                     // A valid account with no mailbox cannot use POP3.
                     Ok(Ok((u, s))) if u.mailbox => {
-                        if let Some(inbox) = app.store.folder_by_role(u.id, "inbox").ok().flatten() {
-                            let items = app.store.mailbox_items(inbox.id).unwrap_or_default();
-                            msgs = items.iter().enumerate().map(|(i, it)| (i + 1, it.id, it.size.max(0))).collect();
-                        }
+                        inbox = Inbox::open(&app, u.id);
                         user = Some(u);
                         standing = Some((s, std::time::Instant::now()));
                         conn.write(b"+OK mailbox ready\r\n").await?;
@@ -134,72 +171,53 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
             }
             "QUIT" => {
                 // UPDATE state: apply deletions, then close.
-                if user.is_some() {
-                    apply_deletions(&app, &msgs, &deleted, user.as_ref().map(|u| u.id).unwrap_or(0));
+                if let Some(u) = &user {
+                    apply_deletions(&app, &inbox, u.id);
                 }
                 conn.write(b"+OK Ondura POP3 signing off\r\n").await?;
                 return Ok(());
             }
             _ if user.is_none() => conn.write(b"-ERR authenticate first\r\n").await?,
             "STAT" => {
-                let (n, total) = msgs.iter().filter(|(num, _, _)| !deleted.contains(num)).fold((0usize, 0i64), |(n, t), (_, _, s)| (n + 1, t + s));
+                let (n, total) = inbox.messages().fold((0usize, 0i64), |(n, t), (_, _, s)| (n + 1, t + s));
                 conn.write(format!("+OK {n} {total}\r\n").as_bytes()).await?;
             }
             "LIST" | "UIDL" => {
-                let uidl = cmd == "UIDL";
-                if arg.is_empty() {
-                    conn.write(b"+OK\r\n").await?;
-                    for (num, id, size) in &msgs {
-                        if !deleted.contains(num) {
-                            let v = if uidl { *id } else { *size };
-                            conn.write(format!("{num} {v}\r\n").as_bytes()).await?;
-                        }
-                    }
-                    conn.write(b".\r\n").await?;
-                } else if let Ok(n) = arg.parse::<usize>() {
-                    match msgs.iter().find(|(num, _, _)| *num == n) {
-                        Some((_, id, size)) if !deleted.contains(&n) => {
-                            let v = if uidl { *id } else { *size };
-                            conn.write(format!("+OK {n} {v}\r\n").as_bytes()).await?;
-                        }
-                        _ => conn.write(b"-ERR no such message\r\n").await?,
-                    }
+                let line = |(n, id, size): (usize, i64, i64)| format!("{n} {}\r\n", if cmd == "UIDL" { id } else { size });
+                let out = if arg.is_empty() {
+                    format!("+OK\r\n{}.\r\n", inbox.messages().map(line).collect::<String>())
                 } else {
-                    conn.write(b"-ERR bad argument\r\n").await?;
-                }
+                    inbox.message(&arg).map_or_else(|| "-ERR no such message\r\n".into(), |m| format!("+OK {}", line(m)))
+                };
+                conn.write(out.as_bytes()).await?;
             }
-            "RETR" => {
-                let found = arg.parse::<usize>().ok().and_then(|n| msgs.iter().find(|(num, _, _)| *num == n && !deleted.contains(num)).map(|(_, id, _)| *id));
-                if let Some(id) = found {
-                    let raw = app.store.mime(id).ok().flatten().unwrap_or_default();
+            "RETR" => match inbox.message(&arg).and_then(|(_, id, _)| inbox.text(&app, id)) {
+                Some(raw) => {
                     conn.write(format!("+OK {} octets\r\n", raw.len()).as_bytes()).await?;
                     write_message(&mut conn, &raw, None).await?;
-                } else {
-                    conn.write(b"-ERR no such message\r\n").await?;
                 }
-            }
+                None => conn.write(b"-ERR no such message\r\n").await?,
+            },
             "TOP" => {
                 let mut parts = arg.split_whitespace();
-                let n = parts.next().and_then(|v| v.parse::<usize>().ok());
+                let found = inbox.message(parts.next().unwrap_or_default()).and_then(|(_, id, _)| inbox.text(&app, id));
                 let lines = parts.next().and_then(|v| v.parse::<usize>().ok());
-                let found = n.and_then(|n| msgs.iter().find(|(num, _, _)| *num == n && !deleted.contains(num)).map(|(_, id, _)| *id));
-                if let (Some(id), Some(lines)) = (found, lines) {
-                    let raw = app.store.mime(id).ok().flatten().unwrap_or_default();
+                if let (Some(raw), Some(lines)) = (found, lines) {
                     conn.write(b"+OK\r\n").await?;
                     write_message(&mut conn, &raw, Some(lines)).await?;
                 } else {
                     conn.write(b"-ERR no such message\r\n").await?;
                 }
             }
-            "DELE" => match arg.parse::<usize>() {
-                Ok(n) if msgs.iter().any(|(num, _, _)| *num == n) => {
-                    deleted.insert(n);
+            "DELE" => match inbox.message(&arg) {
+                Some((n, ..)) => {
+                    inbox.deleted.insert(n);
                     conn.write(format!("+OK message {n} deleted\r\n").as_bytes()).await?;
                 }
-                _ => conn.write(b"-ERR no such message\r\n").await?,
+                None => conn.write(b"-ERR no such message\r\n").await?,
             },
             "RSET" => {
-                deleted.clear();
+                inbox.deleted.clear();
                 conn.write(b"+OK\r\n").await?;
             }
             "NOOP" => conn.write(b"+OK\r\n").await?,
@@ -211,53 +229,41 @@ async fn session(app: Shared, tcp: TcpStream, implicit_tls: bool, ip: std::net::
 /// Write a message body (optionally only its headers plus `top_lines` body
 /// lines), CRLF-normalized and dot-stuffed, terminated by the `.` line.
 async fn write_message(conn: &mut Conn, raw: &[u8], top_lines: Option<usize>) -> io::Result<()> {
-    let text = String::from_utf8_lossy(raw);
-    let mut out = String::new();
-    let mut in_body = false;
-    let mut body_count = 0usize;
-    for line in text.split('\n') {
-        let line = line.strip_suffix('\r').unwrap_or(line);
-        if !in_body && line.is_empty() {
-            in_body = true;
-            out.push_str("\r\n");
-            continue;
-        }
-        if in_body {
-            if top_lines.is_some_and(|limit| body_count >= limit) {
-                break;
-            }
-            body_count += 1;
-        }
+    // Bytes, not text: a message is whatever its sender sent.
+    let mut out: Vec<u8> = Vec::new();
+    let mut body: Option<usize> = None;
+    // What follows the last line end isn't a line of its own.
+    for line in raw.strip_suffix(b"\n").unwrap_or(raw).split(|b| *b == b'\n') {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        body = match body {
+            Some(n) if top_lines.is_some_and(|most| n >= most) => break,
+            Some(n) => Some(n + 1),
+            None => line.is_empty().then_some(0),
+        };
         // Dot-stuffing: a line starting with '.' gets an extra '.'.
-        if line.starts_with('.') {
-            out.push('.');
+        if line.starts_with(b".") {
+            out.push(b'.');
         }
-        out.push_str(line);
-        out.push_str("\r\n");
+        out.extend_from_slice(line);
+        out.extend_from_slice(b"\r\n");
+        if out.len() > 64 * 1024 {
+            conn.write_part(&out).await?;
+            out.clear();
+        }
     }
-    out.push_str(".\r\n");
-    conn.write(out.as_bytes()).await
+    out.extend_from_slice(b".\r\n");
+    conn.write(&out).await
 }
 
 /// Move deleted messages to Deleted Items (or remove them if already there).
-fn apply_deletions(app: &Shared, msgs: &[(usize, i64, i64)], deleted: &std::collections::HashSet<usize>, user_id: i64) {
-    if deleted.is_empty() {
-        return;
-    }
-    let trash = app.store.folder_by_role(user_id, "deleteditems").ok().flatten();
-    let inbox_is_trash = trash.as_ref().map(|t| Some(t.id) == app.store.folder_by_role(user_id, "inbox").ok().flatten().map(|f| f.id)).unwrap_or(false);
-    for (num, id, _) in msgs {
-        if !deleted.contains(num) {
-            continue;
-        }
-        match &trash {
-            Some(tr) if !inbox_is_trash => {
-                let _ = app.store.move_item(*id, tr.id, "pop3");
-            }
-            _ => {
-                let _ = app.store.delete_item(*id, "pop3");
-            }
-        }
+fn apply_deletions(app: &Shared, inbox: &Inbox, user_id: i64) {
+    let trash = app.store.folder_by_role(user_id, "deleteditems").ok().flatten().filter(|t| t.id != inbox.folder);
+    let gone = inbox.list.iter().enumerate().filter(|(i, _)| inbox.deleted.contains(&(i + 1)));
+    for (_, (id, _)) in gone.filter(|(_, (id, _))| inbox.has(app, *id)) {
+        let _ = match &trash {
+            Some(t) => app.store.move_item(*id, t.id, "pop3").map(|_| ()),
+            None => app.store.delete_item(*id, "pop3").map(|_| ()),
+        };
     }
 }
 
@@ -300,7 +306,7 @@ mod tests {
         let app2 = app.clone();
         tokio::spawn(async move {
             let (tcp, _) = listener.accept().await.unwrap();
-            let _ = super::session(app2, tcp, false, "127.0.0.1".parse().unwrap()).await;
+            let _ = super::session(app2, tcp, false, "127.0.0.1".parse().unwrap(), &netlimit::tests::connection()).await;
         });
         let mut c = TcpStream::connect(addr).await.unwrap();
         assert!(line(&mut c).await.starts_with("+OK"));
@@ -319,6 +325,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_message_arrives_byte_for_byte() {
+        let (app, user) = App::test();
+        let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
+        // Latin-1, not UTF-8; and long enough for several pieces.
+        let mut mail = b"Subject: Gr\xfc\xdfe\r\n\r\n.M\xfcller \x80\xff\r\n".to_vec();
+        (0..5000).for_each(|n| mail.extend_from_slice(format!("..Zeile {n} mit etwas Text darin\r\n").as_bytes()));
+        let add = |mime: &[u8]| app.store.insert_mail(NewMail { user_id: user.id, folder_id: inbox.id, mime, flags: 0, received: now(), writer: "smtp" }).unwrap();
+        add(&mail);
+        let second = add(b"Subject: b\r\n\r\nx");
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut c = TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+        let (tcp, _) = listener.accept().await.unwrap();
+        let app2 = app.clone();
+        tokio::spawn(async move { super::session(app2, tcp, false, "127.0.0.1".parse().unwrap(), &netlimit::tests::connection()).await });
+        assert!(line(&mut c).await.starts_with("+OK"));
+        for l in ["USER niklas@example.com", "PASS secret"] {
+            c.write_all(format!("{l}\r\n").as_bytes()).await.unwrap();
+            assert!(line(&mut c).await.starts_with("+OK"));
+        }
+        c.write_all(b"RETR 1\r\n").await.unwrap();
+        let mut got = Vec::new();
+        while !got.ends_with(b"\r\n.\r\n") {
+            assert!(c.read_buf(&mut got).await.unwrap() > 0);
+        }
+        let start = got.windows(2).position(|w| w == b"\r\n").unwrap() + 2;
+        let text: Vec<u8> = got[start..got.len() - 3].split_inclusive(|b| *b == b'\n').flat_map(|l| l.strip_prefix(b".").unwrap_or(l)).copied().collect();
+        assert!(text == mail, "{} {}", text.len(), mail.len());
+        // Moved away by another program: neither read nor deleted from here.
+        let archive = app.store.folder_by_role(user.id, "archive").unwrap().unwrap();
+        app.store.move_item(second, archive.id, "other").unwrap();
+        for (l, answer) in [("RETR 2", "-ERR"), ("DELE 2", "+OK"), ("DELE 1", "+OK"), ("QUIT", "+OK")] {
+            c.write_all(format!("{l}\r\n").as_bytes()).await.unwrap();
+            let got = line(&mut c).await;
+            assert!(got.starts_with(answer), "{l}: {got}");
+        }
+        while c.read(&mut [0u8; 64]).await.unwrap_or(0) > 0 {}
+        assert!(app.store.item(second).unwrap().is_some_and(|i| i.folder_id == archive.id));
+        assert!(app.store.mailbox_items(inbox.id).unwrap().is_empty());
+    }
+
+    #[tokio::test]
     async fn pop3_retrieve_and_delete() {
         let (app, user) = App::test();
         let inbox = app.store.folder_by_role(user.id, "inbox").unwrap().unwrap();
@@ -334,7 +381,7 @@ mod tests {
                 let (tcp, _) = listener.accept().await.unwrap();
                 let a = app2.clone();
                 tokio::spawn(async move {
-                    let _ = session(a, tcp, false, "127.0.0.1".parse().unwrap()).await;
+                    let _ = session(a, tcp, false, "127.0.0.1".parse().unwrap(), &netlimit::tests::connection()).await;
                 });
             }
         });

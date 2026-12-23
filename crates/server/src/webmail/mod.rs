@@ -171,6 +171,12 @@ pub(crate) fn session_user(app: &Shared, headers: &HeaderMap) -> Option<User> {
 
 /// Who is signed in to the web app, and the token of that session.
 pub(crate) fn session(app: &Shared, headers: &HeaderMap) -> Option<(User, String)> {
+    let found = find_session(app, headers)?;
+    crate::http::signed_in(found.0.id);
+    Some(found)
+}
+
+fn find_session(app: &Shared, headers: &HeaderMap) -> Option<(User, String)> {
     // Any enabled mailbox may use webmail; room and shared mailboxes are not
     // meant for interactive sign-in.
     session_tokens(headers).find_map(|token| app.store.web_session_user(&token).ok().flatten().map(|u| (u, token))).filter(|(u, _)| u.enabled && u.kind == "user")
@@ -187,24 +193,18 @@ fn own_session(app: &Shared, user: &User, headers: &HeaderMap) -> Option<String>
 /// SPA reads its path to decide which app to open. The JSON API and assets stay
 /// under `/mail`.
 /// The web app's page with the shared icon set put in.
-static PAGE: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| crate::i18n::with_icons(INDEX));
+static PAGE: std::sync::LazyLock<crate::i18n::Page> = std::sync::LazyLock::new(|| crate::i18n::Page::new(INDEX));
 
 pub fn shell(app: &Shared, path: &str, headers: &HeaderMap) -> Response {
-    let page = crate::pwa::page_for(app, &crate::branding::page(app, &PAGE), path, headers);
+    let mut head = crate::pwa::page_for(app, &crate::branding::page(app, &PAGE.head), path, headers);
+    // With apps under host names of their own the page learns them.
+    if let Some(meta) = crate::apphosts::meta(&app.cfg) {
+        head = head.replacen("<head>\n", &format!("<head>\n{meta}\n"), 1);
+    }
     // The message pane renders sanitized HTML mail; images are allowed from
     // https and data: so remote and inline pictures display. WebAssembly
     // runs the noise suppression of calls.
-    let (page, csp) = crate::i18n::for_sending(&page, "style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'");
-    let mut r = match crate::apphosts::meta(&app.cfg) {
-        // With apps under host names of their own the page learns them.
-        Some(meta) => (StatusCode::OK, page.replacen("<head>\n", &format!("<head>\n{meta}\n"), 1)).into_response(),
-        None => (StatusCode::OK, page).into_response(),
-    };
-    r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("text/html; charset=utf-8"));
-    if let Ok(v) = HeaderValue::from_str(&csp) {
-        r.headers_mut().insert("Content-Security-Policy", v);
-    }
-    security_headers(r)
+    security_headers(PAGE.answer(head, "style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'"))
 }
 
 pub async fn handle(app: Shared, method: Method, path: &str, query: &str, headers: &HeaderMap, body: Bytes, ip: IpAddr) -> Response {
@@ -236,7 +236,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
             "/sounds/message.wav" => Some(MESSAGE),
             _ => None,
         } {
-            let mut r = (StatusCode::OK, sound).into_response();
+            let mut r = crate::filebody::shared(vec![Bytes::from_static(sound)]);
             r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("audio/wav"));
             r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=86400"));
             return keep_cache(r);
@@ -244,7 +244,7 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
         if let Some(name) = rest.strip_prefix("/denoise/")
             && let Some((_, data, kind, gzipped)) = DENOISE.iter().find(|(n, ..)| *n == name)
         {
-            let mut r = (StatusCode::OK, *data).into_response();
+            let mut r = crate::filebody::shared(vec![Bytes::from_static(data)]);
             let h = r.headers_mut();
             h.insert(header::CONTENT_TYPE, HeaderValue::from_static(kind));
             if *gzipped {

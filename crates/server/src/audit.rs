@@ -3,9 +3,9 @@
 //! work in mailboxes opened with full access. Entries are kept for the
 //! retention set in the Admin Center (a year by default).
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 use std::net::IpAddr;
-use std::sync::{Mutex, OnceLock};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -14,6 +14,7 @@ use serde::Serialize;
 use crate::app::Shared;
 use crate::auth::LoginError;
 use crate::db::{like_literal, params};
+use crate::netlimit::Tally;
 use crate::store::{now, Store, User};
 use crate::totp::CodeCheck;
 
@@ -173,25 +174,21 @@ pub fn mail_sign_in_failed(app: &Shared, what: &str, login: &str, e: &LoginError
 /// minutes at most, and an address causes a hundred entries in that time.
 fn worth_an_entry(once: Option<String>, ip: IpAddr) -> bool {
     const FOR: Duration = Duration::from_secs(600);
-    type Seen = HashMap<(IpAddr, Option<String>), (u32, Instant)>;
-    static SEEN: OnceLock<Mutex<Seen>> = OnceLock::new();
-    let ip = crate::auth::limit_address(ip);
-    // Behind a proxy or a tunnel everyone may have the same address.
-    let most = if crate::auth::shared_address(ip) { 5000 } else { 100 };
-    let mut seen = SEEN.get_or_init(Default::default).lock().unwrap_or_else(|p| p.into_inner());
-    seen.retain(|_, (_, first)| first.elapsed() < FOR);
-    if once.is_some() && seen.contains_key(&(ip, once.clone())) {
+    static WRITTEN: Tally = Tally::new(FOR, 100, 20_000);
+    /// What was written since then.
+    type Seen = (Instant, HashSet<(IpAddr, String)>);
+    static SEEN: Mutex<Option<Seen>> = Mutex::new(None);
+    let Some(once) = once else { return WRITTEN.one_more(ip) };
+    let mut seen = SEEN.lock().unwrap_or_else(|p| p.into_inner());
+    if seen.as_ref().is_none_or(|(since, _)| since.elapsed() >= FOR) {
+        *seen = Some((Instant::now(), HashSet::new()));
+    }
+    let Some((_, seen)) = seen.as_mut() else { return false };
+    let once = (crate::auth::limit_address(ip), once);
+    if seen.contains(&once) || !WRITTEN.one_more(ip) {
         return false;
     }
-    let written = seen.entry((ip, None)).or_insert((0, Instant::now()));
-    if written.0 >= most {
-        return false;
-    }
-    written.0 += 1;
-    if once.is_some() {
-        seen.insert((ip, once), (1, Instant::now()));
-    }
-    true
+    seen.insert(once)
 }
 
 /// The entries as CSV (time in UTC, RFC 3339).

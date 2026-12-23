@@ -1,14 +1,18 @@
 //! HTTPS front end: ActiveSync, EWS, Autodiscover and the Admin Center.
 
 use std::net::{IpAddr, SocketAddr};
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll};
+use std::time::Duration;
 
 use anyhow::Result;
 use axum::Router;
-use axum::body::Body;
+use axum::body::{Body, Bytes, HttpBody};
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
+use hyper::body::{Frame, SizeHint};
 use hyper_util::rt::{TokioExecutor, TokioIo};
 use hyper_util::server::conn::auto::Builder;
 use hyper_util::service::TowerToHyperService;
@@ -19,6 +23,7 @@ use tracing::{debug, info, warn};
 
 use crate::app::Shared;
 use crate::auth::{self, LoginError};
+use crate::netlimit::{self, Hold, Pace, Pool};
 use crate::store::User;
 use crate::{admin, autodiscover, eas, ews, webmail};
 
@@ -26,29 +31,29 @@ use crate::{admin, autodiscover, eas, ews, webmail};
 #[derive(Debug, Clone, Copy)]
 pub struct Peer(pub IpAddr);
 
-/// Identifies the product and version. The Ondura Mail app uses this header to
-/// recognise that it is talking to an Ondura Server rather than Exchange.
-/// A page, picture or the search index of the documentation.
+/// The connection a request came over (see [`Pool`]). A WebSocket keeps it.
+#[derive(Clone)]
+pub struct Line(pub Arc<Hold>);
+
+/// A page, picture or the search index of the documentation. Anyone can ask
+/// for them: each is made once.
 fn docs_response(rest: &str) -> Response {
-    use axum::http::{HeaderValue, header};
-    let version = env!("CARGO_PKG_VERSION");
-    let (body, ctype): (Vec<u8>, &'static str) = if rest.is_empty() || rest == "index" {
-        (crate::docs::html_page(&crate::docs::PAGES[0], crate::docs::Links::Server, version).into_bytes(), "text/html; charset=utf-8")
-    } else if rest == "search.json" {
-        static INDEX: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-        (INDEX.get_or_init(|| crate::docs::search_index(crate::docs::Links::Server)).clone().into_bytes(), "application/json")
+    type Pages = std::collections::HashMap<&'static str, Bytes>;
+    static PAGES: std::sync::LazyLock<Pages> = std::sync::LazyLock::new(|| {
+        let page = |p: &crate::docs::Page| crate::docs::html_page(p, crate::docs::Links::Server, env!("CARGO_PKG_VERSION"));
+        crate::docs::PAGES.iter().map(|p| (p.slug, Bytes::from(page(p)))).collect()
+    });
+    static INDEX: std::sync::LazyLock<Bytes> = std::sync::LazyLock::new(|| crate::docs::search_index(crate::docs::Links::Server).into());
+    let (body, ctype) = if rest == "search.json" {
+        (Some(INDEX.clone()), "application/json")
     } else if let Some(name) = rest.strip_prefix("screenshots/") {
-        match crate::docs::picture(name) {
-            Some(b) => (b.to_vec(), "image/png"),
-            None => return StatusCode::NOT_FOUND.into_response(),
-        }
+        (crate::docs::picture(name).map(Bytes::from_static), "image/png")
     } else {
-        match crate::docs::page(rest.trim_end_matches(".html").trim_end_matches('/')) {
-            Some(p) => (crate::docs::html_page(p, crate::docs::Links::Server, version).into_bytes(), "text/html; charset=utf-8"),
-            None => return StatusCode::NOT_FOUND.into_response(),
-        }
+        let slug = if rest.is_empty() { "index" } else { rest.trim_end_matches(".html").trim_end_matches('/') };
+        (PAGES.get(slug).cloned(), "text/html; charset=utf-8")
     };
-    let mut r = (StatusCode::OK, body).into_response();
+    let Some(body) = body else { return StatusCode::NOT_FOUND.into_response() };
+    let mut r = crate::filebody::shared(vec![body]);
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static(ctype));
     h.insert(header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=300"));
@@ -60,6 +65,8 @@ fn docs_response(rest: &str) -> Response {
     r
 }
 
+/// Identifies the product and version. The Ondura Mail app uses this header to
+/// recognise that it is talking to an Ondura Server rather than Exchange.
 pub const SERVER_ID: &str = concat!("Ondura-Server/", env!("CARGO_PKG_VERSION"));
 
 pub fn router(app: Shared) -> Router {
@@ -247,7 +254,10 @@ pub async fn client_auth(app: &Shared, headers: &HeaderMap, ip: IpAddr) -> std::
     match res {
         Ok(Err(LoginError::AppPasswordNeeded)) => Err(Box::new((StatusCode::FORBIDDEN, axum::Json(serde_json::json!({ "error": "This account signs in to apps with app passwords only.", "appPassword": true }))).into_response())),
         Ok(Err(LoginError::Network)) => Err(Box::new((StatusCode::FORBIDDEN, axum::Json(serde_json::json!({ "error": "Sign-in from this network is not allowed for this account.", "network": true }))).into_response())),
-        Ok(Ok(u)) if u.mailbox => Ok(u),
+        Ok(Ok(u)) if u.mailbox => {
+            signed_in(u.id);
+            Ok(u)
+        }
         Ok(Err(LoginError::Locked)) => Err(Box::new(locked_response())),
         Ok(Err(LoginError::Internal(e))) => {
             Err(Box::new(not_checked(&e)))
@@ -272,7 +282,10 @@ pub async fn basic_login(app: &Shared, headers: &HeaderMap, ip: IpAddr, mailbox:
         // EWS, ActiveSync and Autodiscover are mail/PIM protocols, so an account
         // without a mailbox cannot use them even though its credentials are valid.
         Ok(Ok(u)) if mailbox && !u.mailbox => Err(Box::new(unauthorized())),
-        Ok(Ok(u)) => Ok(u),
+        Ok(Ok(u)) => {
+            signed_in(u.id);
+            Ok(u)
+        }
         Ok(Err(LoginError::Locked)) => Err(Box::new(locked_response())),
         Ok(Err(LoginError::Internal(e))) => {
             Err(Box::new(not_checked(&e)))
@@ -281,72 +294,139 @@ pub async fn basic_login(app: &Shared, headers: &HeaderMap, ip: IpAddr, mailbox:
     }
 }
 
-/// Request bodies are read whole before a request is handled (also before
-/// its sign-in is checked), so the bytes being received are bounded: for
+/// The request being handled.
+struct Handled {
+    /// Its connection; none when that is a proxy's, with the requests of many.
+    line: Option<Arc<Hold>>,
+    /// What it keeps in memory.
+    room: Arc<Hold>,
+}
+
+tokio::task_local! {
+    static HANDLED: Handled;
+}
+
+/// The request being handled is from someone signed in: its connection and
+/// memory count for the account and stay when others need room.
+pub fn signed_in(account: i64) {
+    let _ = HANDLED.try_with(|h| {
+        if let Some(line) = &h.line {
+            line.signed_in(account, MAX_CONNECTIONS_PER_ACCOUNT);
+        }
+        h.room.belongs_to(account);
+    });
+}
+
+/// How long a client may take for the next piece of an upload.
+const UPLOAD_STALL: Duration = Duration::from_secs(60);
+
+/// The body of a request. It is read whole before the request is handled
+/// (also before its sign-in is checked), so `room` counts its memory: for
 /// each client address and in all. Without that a stranger could fill the
 /// server's memory with a few dozen large uploads that are never finished.
-struct BodyHold {
-    address: Option<IpAddr>,
-    /// The largest body taken.
-    limit: usize,
-    /// Bytes received, and those of them counted.
-    seen: usize,
-    counted: usize,
-}
-
-/// Bodies being received: bytes in all, and per client address.
-static BODIES: std::sync::Mutex<(usize, Option<std::collections::HashMap<IpAddr, usize>>)> = std::sync::Mutex::new((0, None));
-
-/// The start of every body is free, so ordinary requests are never held up.
-const BODY_FREE: usize = 256 * 1024;
-
-impl BodyHold {
-    /// For a body from `address` (`None`: the address is a proxy's that
-    /// many people share, only the total counts).
-    fn new(address: Option<IpAddr>, limit: usize) -> BodyHold {
-        BodyHold { address: address.map(auth::limit_address), limit, seen: 0, counted: 0 }
+async fn receive(req: Request, limit: usize, room: &Hold) -> std::result::Result<Bytes, Response> {
+    let too_large = || (StatusCode::PAYLOAD_TOO_LARGE, "Request too large").into_response();
+    let too_slow = || (StatusCode::REQUEST_TIMEOUT, "The upload takes too long").into_response();
+    let length = req.headers().get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<usize>().ok());
+    if length.is_some_and(|n| n > limit) {
+        return Err(too_large());
     }
-
-    /// `n` more bytes arrived; `false` when there is no room for them now.
-    fn grow(&mut self, n: usize) -> bool {
-        self.seen += n;
-        let more = self.seen.saturating_sub(BODY_FREE) - self.counted;
-        if more == 0 {
-            return true;
+    let mut received: Vec<u8> = Vec::new();
+    let mut stream = req.into_body().into_data_stream();
+    let mut pace = Pace::start();
+    loop {
+        let next = tokio::select! {
+            next = tokio::time::timeout(UPLOAD_STALL, futures::StreamExt::next(&mut stream)) => next,
+            _ = room.ended() => return Err(no_room()),
+        };
+        let chunk = match next {
+            Ok(Some(Ok(chunk))) => chunk,
+            Ok(Some(Err(_))) => return Err((StatusCode::BAD_REQUEST, "Request cut short").into_response()),
+            Ok(None) => return Ok(Bytes::from(received)),
+            Err(_) => return Err(too_slow()),
+        };
+        let len = received.len() + chunk.len();
+        if len > limit {
+            return Err(too_large());
         }
-        let (all, each) = ((8 * self.limit).max(1 << 30), (2 * self.limit + self.limit / 2).max(256 << 20));
-        let mut g = BODIES.lock().unwrap_or_else(|e| e.into_inner());
-        if g.0 + more > all {
-            return false;
-        }
-        if let Some(a) = self.address {
-            let used = g.1.get_or_insert_with(Default::default).entry(a).or_insert(0);
-            if *used + more > each {
-                return false;
+        if len > received.capacity() {
+            // As much as has come, not as much as was announced.
+            let size = length.filter(|n| (len..=2 * len).contains(n)).unwrap_or((2 * len).min(limit));
+            if !room.set(size) {
+                return Err(no_room());
             }
-            *used += more;
+            received.reserve_exact(size - received.len());
         }
-        g.0 += more;
-        self.counted += more;
-        true
+        if pace.keeps_up(chunk.len()).is_err() {
+            return Err(too_slow());
+        }
+        received.extend_from_slice(&chunk);
     }
 }
 
-impl Drop for BodyHold {
-    fn drop(&mut self) {
-        if self.counted == 0 {
-            return;
-        }
-        let mut g = BODIES.lock().unwrap_or_else(|e| e.into_inner());
-        g.0 = g.0.saturating_sub(self.counted);
-        if let (Some(a), Some(map)) = (self.address, g.1.as_mut())
-            && let Some(used) = map.get_mut(&a)
-        {
-            *used = used.saturating_sub(self.counted);
-            if *used == 0 {
-                map.remove(&a);
-            }
-        }
+/// Too much is being received or waits to be fetched, by this client or in all.
+fn no_room() -> Response {
+    (StatusCode::SERVICE_UNAVAILABLE, [(header::RETRY_AFTER, "5")], "Too many large transfers at once, try again shortly").into_response()
+}
+
+/// What an answer keeps in memory that is made while it is sent, such as a
+/// file read from the disk.
+const PIECE: usize = 128 * 1024;
+
+/// The answer with its memory counted until the client has fetched it.
+/// Nothing makes a client do that: with a few connections that ask and read
+/// nothing, all the memory would soon be full of answers.
+async fn on_its_way(res: Response, room: Arc<Hold>) -> Response {
+    let (parts, body) = res.into_parts();
+    let size = body.size_hint().exact();
+    if size == Some(0) {
+        return Response::from_parts(parts, body);
+    }
+    if !room.set(size.map_or(PIECE, |n| usize::try_from(n).unwrap_or(usize::MAX))) {
+        return no_room();
+    }
+    if size.is_none() {
+        return Response::from_parts(parts, Body::new(Sending { body, _room: room }));
+    }
+    match axum::body::to_bytes(body, usize::MAX).await {
+        Ok(data) => Response::from_parts(parts, Body::from(Bytes::from_owner(Kept { data, _room: room }))),
+        Err(_) => StatusCode::INTERNAL_SERVER_ERROR.into_response(),
+    }
+}
+
+/// An answer in memory. The web server lets go of it when the last of it has
+/// been sent.
+struct Kept {
+    data: Bytes,
+    _room: Arc<Hold>,
+}
+
+impl AsRef<[u8]> for Kept {
+    fn as_ref(&self) -> &[u8] {
+        &self.data
+    }
+}
+
+/// An answer that is made while it is sent.
+struct Sending {
+    body: Body,
+    _room: Arc<Hold>,
+}
+
+impl HttpBody for Sending {
+    type Data = Bytes;
+    type Error = axum::Error;
+
+    fn poll_frame(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<std::result::Result<Frame<Bytes>, axum::Error>>> {
+        Pin::new(&mut self.body).poll_frame(cx)
+    }
+
+    fn is_end_stream(&self) -> bool {
+        self.body.is_end_stream()
+    }
+
+    fn size_hint(&self) -> SizeHint {
+        self.body.size_hint()
     }
 }
 
@@ -356,9 +436,26 @@ fn own_script(path: &str) -> bool {
     path == "/mail/sw.js" || path == "/admin/sw.js" || (path.starts_with("/mail/denoise/") && path.ends_with(".js")) || path.starts_with("/docs/")
 }
 
+/// Whether `ip` is one client's. Behind a proxy that doesn't pass the
+/// client's address on, everyone shares the proxy's: only the total counts
+/// then.
+pub fn one_client(app: &Shared, ip: IpAddr, peer: IpAddr) -> bool {
+    !(app.cfg.http.behind_proxy && ip == peer)
+}
+
 async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
     let peer = req.extensions().get::<Peer>().map(|p| p.0).unwrap_or(IpAddr::from([127, 0, 0, 1]));
     let ip = client_ip(&app, peer, req.headers());
+    let line = req.extensions().get::<Line>().map(|l| l.0.clone()).filter(|_| ip == peer);
+    let room = app.web_room().begin(ip, one_client(&app, ip, peer), line.as_deref());
+    if let Some(account) = line.as_ref().and_then(|l| l.account()) {
+        room.belongs_to(account);
+    }
+    let res = HANDLED.scope(Handled { line: line.clone(), room: room.clone() }, answer(app, req, ip, line, &room)).await;
+    on_its_way(res, room).await
+}
+
+async fn answer(app: Shared, req: Request, ip: IpAddr, line: Option<Arc<Hold>>, room: &Arc<Hold>) -> Response {
     let raw_path = req.uri().path().to_string();
     let path = req.uri().path().to_ascii_lowercase();
     let query = req.uri().query().unwrap_or_default().to_string();
@@ -374,28 +471,13 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
     {
         return (StatusCode::FORBIDDEN, "Not a script").into_response();
     }
-    let limit = app.cfg.smtp.max_message_size * 2 + 1024 * 1024;
-    if req.headers().get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<usize>().ok()).is_some_and(|n| n > limit) {
-        return (StatusCode::PAYLOAD_TOO_LARGE, "Request too large").into_response();
-    }
-    // Behind a proxy that doesn't pass the client's address on, everyone
-    // shares the proxy's: only the total counts then.
-    let mut hold = BodyHold::new((!(app.cfg.http.behind_proxy && ip == peer)).then_some(ip), limit);
-    let mut received: Vec<u8> = Vec::new();
-    let mut stream = req.into_body().into_data_stream();
-    while let Some(chunk) = futures::StreamExt::next(&mut stream).await {
-        let Ok(chunk) = chunk else { return (StatusCode::BAD_REQUEST, "Request cut short").into_response() };
-        if received.len() + chunk.len() > limit {
-            return (StatusCode::PAYLOAD_TOO_LARGE, "Request too large").into_response();
-        }
-        if !hold.grow(chunk.len()) {
-            debug!(%ip, "request refused: too many large uploads at once");
-            return (StatusCode::SERVICE_UNAVAILABLE, [(header::RETRY_AFTER, "5")], "Too many large uploads at once, try again shortly").into_response();
-        }
-        received.extend_from_slice(&chunk);
-    }
-    let body = axum::body::Bytes::from(received);
-    
+    let body = match receive(req, app.largest_request(), room).await {
+        Ok(b) => b,
+        Err(refused) => return refused,
+    };
+    // From here on the request is seen through.
+    let (_line, Some(_room)) = (line.as_ref().map(|l| l.busy()), room.busy()) else { return no_room() };
+
     // Parts of the web server an administrator stopped (see `services`).
     if let Some(part) = crate::services::web_part(&path)
         && !app.services.is_on(part)
@@ -501,13 +583,15 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
     }
 }
 
-async fn serve_conn<S>(router: Router, io: S, peer: SocketAddr)
+pub(crate) async fn serve_conn<S>(router: Router, io: S, peer: SocketAddr, hold: Arc<Hold>)
 where
     S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
+    let line = Line(hold.clone());
     let svc = tower::service_fn(move |mut req: Request<hyper::body::Incoming>| {
         let router = router.clone();
         req.extensions_mut().insert(Peer(peer.ip()));
+        req.extensions_mut().insert(line.clone());
         async move { router.oneshot(req.map(Body::new)).await }
     });
     // A connection that sends no request for a minute is closed (also one
@@ -515,17 +599,23 @@ where
     // HTTP/2 connection that no longer answers pings: otherwise a few
     // addresses could hold every connection of the listener open for nothing.
     let mut builder = Builder::new(TokioExecutor::new());
-    builder.http1().timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(std::time::Duration::from_secs(60));
-    builder.http2().timer(hyper_util::rt::TokioTimer::new()).keep_alive_interval(Some(std::time::Duration::from_secs(60))).keep_alive_timeout(std::time::Duration::from_secs(20));
-    if let Err(e) = builder.serve_connection_with_upgrades(TokioIo::new(io), TowerToHyperService::new(svc)).await {
-        debug!(%peer, "HTTP connection: {e}");
+    builder.http1().timer(hyper_util::rt::TokioTimer::new()).header_read_timeout(Duration::from_secs(60)).max_buf_size(64 * 1024);
+    builder.http2().timer(hyper_util::rt::TokioTimer::new()).keep_alive_interval(Some(Duration::from_secs(60))).keep_alive_timeout(Duration::from_secs(20)).max_concurrent_streams(100);
+    let served = builder.serve_connection_with_upgrades(TokioIo::new(io), TowerToHyperService::new(svc));
+    tokio::select! {
+        r = served => if let Err(e) = r {
+            debug!(%peer, "HTTP connection: {e}");
+        },
+        _ = hold.ended() => debug!(%peer, "HTTP connection ended to make room for others"),
     }
 }
 
 /// Maximum simultaneous HTTP(S) connections across all clients.
-const MAX_CONNECTIONS: usize = 1024;
-/// Maximum simultaneous HTTP(S) connections from a single remote IP.
-const MAX_CONNECTIONS_PER_IP: usize = 64;
+const MAX_CONNECTIONS: usize = 4096;
+/// Maximum simultaneous HTTP(S) connections from a single remote IP, and of
+/// an account once it has signed in.
+const MAX_CONNECTIONS_PER_IP: usize = 256;
+pub const MAX_CONNECTIONS_PER_ACCOUNT: usize = 300;
 
 pub async fn serve_https(app: Shared, addr: SocketAddr) -> Result<()> {
     let Some(tls) = app.https_tls.clone() else {
@@ -536,28 +626,22 @@ pub async fn serve_https(app: Shared, addr: SocketAddr) -> Result<()> {
     info!(%addr, "HTTPS listening");
     let acceptor = TlsAcceptor::from(tls);
     let router = if app.cfg.http.hsts { router(app).layer(axum::middleware::map_response(hsts)) } else { router(app) };
-    let limiter = crate::netlimit::ConnLimiter::new(MAX_CONNECTIONS, MAX_CONNECTIONS_PER_IP);
+    let pool = Pool::connections(MAX_CONNECTIONS, MAX_CONNECTIONS_PER_IP);
     loop {
-        let (tcp, peer) = match listener.accept().await {
-            Ok(x) => x,
-            Err(e) => {
-                warn!("HTTPS accept: {e}");
-                continue;
-            }
-        };
-        let Some(guard) = limiter.admit(peer.ip()) else {
+        let (tcp, peer) = netlimit::accept(&listener, "HTTPS").await;
+        let Some(hold) = pool.admit(peer.ip()) else {
             debug!(%peer, "HTTPS connection refused: limit reached");
             continue;
         };
         let acceptor = acceptor.clone();
         let router = router.clone();
         tokio::spawn(async move {
-            match tokio::time::timeout(std::time::Duration::from_secs(20), acceptor.accept(tcp)).await {
-                Ok(Ok(stream)) => serve_conn(router, stream, peer).await,
+            let handshake = tokio::time::timeout(Duration::from_secs(20), acceptor.accept(tcp));
+            match tokio::select! { r = handshake => r, _ = hold.ended() => return } {
+                Ok(Ok(stream)) => serve_conn(router, stream, peer, hold).await,
                 Ok(Err(e)) => debug!(%peer, "TLS handshake failed: {e}"),
                 Err(_) => debug!(%peer, "TLS handshake timeout"),
             }
-            drop(guard);
         });
     }
 }
@@ -602,24 +686,15 @@ pub async fn serve_http(app: Shared, addr: SocketAddr) -> Result<()> {
     // Behind a reverse proxy every connection shares the proxy's IP, so a
     // per-IP cap would throttle all users together; fall back to the global cap.
     let per_ip = if app.cfg.http.behind_proxy { MAX_CONNECTIONS } else { MAX_CONNECTIONS_PER_IP };
-    let limiter = crate::netlimit::ConnLimiter::new(MAX_CONNECTIONS, per_ip);
+    let pool = Pool::connections(MAX_CONNECTIONS, per_ip);
     loop {
-        let (tcp, peer) = match listener.accept().await {
-            Ok(x) => x,
-            Err(e) => {
-                warn!("HTTP accept: {e}");
-                continue;
-            }
-        };
-        let Some(guard) = limiter.admit(peer.ip()) else {
+        let (tcp, peer) = netlimit::accept(&listener, "HTTP").await;
+        let Some(hold) = pool.admit(peer.ip()) else {
             debug!(%peer, "HTTP connection refused: limit reached");
             continue;
         };
         let router = router.clone();
-        tokio::spawn(async move {
-            serve_conn(router, tcp, peer).await;
-            drop(guard);
-        });
+        tokio::spawn(serve_conn(router, tcp, peer, hold));
     }
 }
 
@@ -628,6 +703,132 @@ mod tests {
     use super::*;
     use axum::body::Body;
     use tower::ServiceExt;
+
+    /// Asks over a connection that keeps nothing on its way.
+    async fn ask(app: &Shared, pool: &Arc<Pool>, request: &str) -> tokio::io::DuplexStream {
+        use tokio::io::AsyncWriteExt;
+        let (mut c, s) = tokio::io::duplex(4096);
+        let peer: SocketAddr = "203.0.113.5:4000".parse().unwrap();
+        tokio::spawn(serve_conn(router(app.clone()), s, peer, pool.admit(peer.ip()).unwrap()));
+        c.write_all(request.as_bytes()).await.unwrap();
+        c
+    }
+
+    /// The head of the answer.
+    async fn head(c: &mut tokio::io::DuplexStream) -> String {
+        use tokio::io::AsyncReadExt;
+        let mut head = Vec::new();
+        while !head.ends_with(b"\r\n\r\n") {
+            head.push(c.read_u8().await.unwrap());
+        }
+        String::from_utf8(head).unwrap()
+    }
+
+    #[tokio::test]
+    async fn an_answer_counts_until_it_is_fetched() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (app, user) = crate::app::App::test();
+        let pool = Pool::connections(10, 10);
+        let used = || app.web_room().used();
+        let picture = [&b"\x89PNG\r\n\x1a\n"[..], &vec![7; 3 << 20]].concat();
+        let token = app.store.add_image(user.id, &picture).unwrap();
+        let session = app.store.create_session(user.id, 3600).unwrap();
+        let mut c = ask(&app, &pool, &format!("GET /mail/api/image/{token} HTTP/1.1\r\nHost: x\r\nCookie: ondura_webmail={session}\r\n\r\n")).await;
+        assert!(head(&mut c).await.starts_with("HTTP/1.1 200"));
+        assert_eq!(used(), picture.len());
+        let mut got = vec![0; picture.len()];
+        c.read_exact(&mut got[..1000]).await.unwrap();
+        assert_eq!(used(), picture.len());
+        c.read_exact(&mut got[1000..]).await.unwrap();
+        assert!(got == picture);
+        // The connection is the account's from now on; the answer is gone.
+        c.write_all(b"GET /nope HTTP/1.1\r\nHost: x\r\n\r\n").await.unwrap();
+        assert!(head(&mut c).await.starts_with("HTTP/1.1 404"));
+        assert_eq!(used(), 0);
+
+        // The pages that are the same for everyone are there once, whoever
+        // asks for them; only the piece being sent counts.
+        for page in ["/", "/admin/", "/docs/", "/mail/i18n/fr.json"] {
+            let mut c = ask(&app, &pool, &format!("GET {page} HTTP/1.1\r\nHost: x\r\n\r\n")).await;
+            let head = head(&mut c).await;
+            assert!(head.starts_with("HTTP/1.1 200") && head.to_ascii_lowercase().contains("content-length: "), "{page}: {head}");
+            assert!(used() <= PIECE, "{page}");
+            drop(c);
+            while used() > 0 {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn an_upload_counts_from_its_first_byte() {
+        use tokio::io::AsyncWriteExt;
+        let (app, _) = crate::app::App::test();
+        let pool = Pool::connections(10, 10);
+        let used = || app.web_room().used();
+        let post = |length: usize| format!("POST /mail/api/login HTTP/1.1\r\nHost: x\r\nContent-Length: {length}\r\n\r\n");
+        let mut c = ask(&app, &pool, &post(1_000_000)).await;
+        c.write_all(&[b'x'; 300_000]).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(20)).await;
+        assert!((290_000..700_000).contains(&used()), "{}", used());
+        drop(c);
+        while used() > 0 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        // More than there can be isn't even read.
+        let mut c = ask(&app, &pool, &post(app.largest_request() + 1)).await;
+        assert!(head(&mut c).await.starts_with("HTTP/1.1 413"));
+    }
+
+    #[tokio::test]
+    async fn a_body_has_its_limits() {
+        let pool = netlimit::tests::memory(1 << 20, 10_000);
+        let room = || pool.begin("203.0.113.5".parse().unwrap(), true, None);
+        let request = |pieces: Vec<Vec<u8>>, length: Option<usize>| {
+            let body = Body::from_stream(futures::stream::iter(pieces.into_iter().map(std::io::Result::Ok)));
+            let r = Request::builder();
+            length.map_or(r, |n| Request::builder().header("Content-Length", n)).body(body).unwrap()
+        };
+        let code = |r: std::result::Result<Bytes, Response>| r.map_or_else(|r| r.status().as_u16(), |_| 200);
+        for (pieces, length, limit, answer) in [
+            (vec![vec![1; 500], vec![2; 500]], None, 1000, 200),
+            (vec![vec![1; 500], vec![2; 501]], None, 1000, 413),
+            (vec![], Some(1001), 1000, 413),
+            (vec![], Some(0), 1000, 200),
+            // What was announced is taken only when it comes.
+            (vec![vec![1; 10]], Some(900_000), 1 << 20, 200),
+            // One address gets 10,000.
+            (vec![vec![1; 5000], vec![2; 5000]], None, 1 << 20, 200),
+            (vec![vec![1; 5000], vec![2; 5001]], None, 1 << 20, 503),
+        ] {
+            let sent: usize = pieces.iter().map(Vec::len).sum();
+            let hold = room();
+            let got = receive(request(pieces, length), limit, &hold).await;
+            assert!(got.as_ref().map_or(true, |b| b.len() == sent && pool.used() >= sent), "{sent}");
+            assert_eq!(code(got), answer, "{sent} {length:?} {limit}");
+        }
+        assert_eq!(pool.used(), 0);
+        let broken = Body::from_stream(futures::stream::iter([Ok(vec![1u8; 10]), Err(std::io::Error::other("gone"))]));
+        assert_eq!(code(receive(Request::new(broken), 1000, &room()).await), 400);
+    }
+
+    #[tokio::test]
+    async fn every_page_runs_its_own_scripts_only() {
+        let (app, _) = crate::app::App::test();
+        let mut nonces = std::collections::HashSet::new();
+        for page in ["/", "/admin/", "/meet", "/"] {
+            let res = router(app.clone()).oneshot(Request::builder().uri(page).body(Body::empty()).unwrap()).await.unwrap();
+            let h = res.headers().clone();
+            let csp = h["content-security-policy"].to_str().unwrap().to_string();
+            assert_eq!(h.get_all("content-security-policy").iter().count(), 1);
+            let nonce = csp.split("'nonce-").nth(1).and_then(|n| n.split('\'').next()).unwrap().to_string();
+            assert!(!csp.contains("script-src 'self' 'unsafe-inline'") && csp.contains("frame-ancestors 'none'"), "{page}: {csp}");
+            let body = String::from_utf8(axum::body::to_bytes(res.into_body(), usize::MAX).await.unwrap().to_vec()).unwrap();
+            assert_eq!(h["content-length"], body.len().to_string());
+            assert!(body.contains(&format!("<script nonce=\"{nonce}\">")) && !body.contains("<script>") && body.trim_end().ends_with("</html>"), "{page}");
+            assert!(nonce.len() >= 20 && nonces.insert(nonce), "a new one each time");
+        }
+    }
 
     #[tokio::test]
     async fn a_guide_runs_only_its_own_script() {
@@ -655,28 +856,6 @@ mod tests {
             assert_eq!(percent_decode(given, false), plain, "{given}");
             assert_eq!(percent_decode(given, true), form, "{given}");
         }
-    }
-
-    #[test]
-    fn large_bodies_in_flight_are_bounded() {
-        let limit = 100 << 20;
-        let a: IpAddr = "203.0.113.50".parse().unwrap();
-        let b: IpAddr = "203.0.113.51".parse().unwrap();
-        let full = |ip: IpAddr| {
-            let mut h = BodyHold::new(Some(ip), limit);
-            h.grow(limit).then_some(h)
-        };
-        // Small bodies always pass and count for nothing.
-        let mut small = BodyHold::new(Some(a), limit);
-        assert!(small.grow(1000) && small.counted == 0);
-        // One address gets two and a half of the largest body at once …
-        let (h1, h2) = (full(a).unwrap(), full(a).unwrap());
-        assert!(full(a).is_none());
-        // … another address isn't held up by it, and room comes back.
-        assert!(full(b).is_some());
-        drop(h1);
-        assert!(full(a).is_some());
-        drop(h2);
     }
 
     #[test]

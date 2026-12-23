@@ -10,6 +10,8 @@ pub mod spam;
 pub mod submit;
 
 use std::net::{IpAddr, SocketAddr};
+use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::Result;
 use base64::Engine;
@@ -24,6 +26,7 @@ use crate::auth;
 use crate::mime;
 use crate::store::User;
 use crate::maillog::{self, Direction, Event, Outcome};
+use crate::netlimit::{self, Hold, Pool, Tally};
 use conn::{Conn, DataError, Stream};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,32 +41,32 @@ pub enum Mode {
 
 /// Maximum simultaneous SMTP connections across all clients.
 const MAX_CONNECTIONS: usize = 512;
-/// Maximum simultaneous SMTP connections from a single remote IP.
+/// Maximum simultaneous SMTP connections from a single remote IP, and of an
+/// account once it has signed in.
 const MAX_CONNECTIONS_PER_IP: usize = 20;
+const MAX_CONNECTIONS_PER_ACCOUNT: usize = 100;
+/// How long a mail program may take to sign in.
+const SIGN_IN_WITHIN: Duration = Duration::from_secs(180);
+/// Commands without a message, and refused recipients, that end a
+/// connection: a stranger's, and that of someone signed in.
+const MOST_FOR_NOTHING: [u32; 2] = [100, 1000];
 
 pub async fn serve(app: Shared, addr: SocketAddr, mode: Mode) -> Result<()> {
     let listener = TcpListener::bind(addr).await.map_err(|e| anyhow::anyhow!("bind SMTP {addr}: {e}"))?;
     info!(%addr, ?mode, "SMTP listening");
-    let limiter = crate::netlimit::ConnLimiter::new(MAX_CONNECTIONS, MAX_CONNECTIONS_PER_IP);
+    let pool = Pool::connections(MAX_CONNECTIONS, MAX_CONNECTIONS_PER_IP);
     loop {
-        let (tcp, peer) = match listener.accept().await {
-            Ok(x) => x,
-            Err(e) => {
-                warn!("SMTP accept: {e}");
-                continue;
-            }
-        };
-        let Some(guard) = limiter.admit(peer.ip()) else {
+        let (tcp, peer) = netlimit::accept(&listener, "SMTP").await;
+        let Some(hold) = pool.admit(peer.ip()) else {
             debug!(%peer, "SMTP connection refused: limit reached");
             // Drop without a banner; a well-behaved peer retries later.
             continue;
         };
         let app = app.clone();
         tokio::spawn(async move {
-            if let Err(e) = session(app, tcp, peer, mode).await {
+            if let Err(e) = hold.unless_ended(session(app, tcp, peer, mode, &hold)).await {
                 debug!(%peer, "SMTP session ended: {e}");
             }
-            drop(guard);
         });
     }
 }
@@ -85,6 +88,9 @@ struct Session {
     mail_from: Option<String>,
     rcpts: Vec<Rcpt>,
     bad_commands: u32,
+    /// Commands since the last message, and recipients refused so far.
+    commands: u32,
+    refused: u32,
     auth_failures: u32,
     /// Why the last AUTH was refused for now (not a wrong password).
     later: Option<&'static str>,
@@ -100,7 +106,9 @@ struct Session {
 
 const MAX_RCPTS: usize = 500;
 
-pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, mode: Mode) -> std::io::Result<()> {
+/// One connection; `hold` counts it (see [`Pool`]).
+pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, mode: Mode, hold: &Arc<Hold>) -> std::io::Result<()> {
+    let sign_in_by = tokio::time::Instant::now() + SIGN_IN_WITHIN;
     let _ = tcp.set_nodelay(true);
     // A dual-stack listener reports IPv4 clients as ::ffff:a.b.c.d. Reverse
     // DNS, SPF and the blocklists have to see the IPv4 address: as an IPv6
@@ -112,14 +120,26 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
         let Some(tls) = app.smtp_tls.clone() else { return Ok(()) };
         conn.accept_tls(TlsAcceptor::from(tls)).await?;
     }
-    let mut s = Session { app, peer, mode, helo: None, user: None, standing: None, mail_from: None, rcpts: Vec::new(), bad_commands: 0, auth_failures: 0, later: None, client: None, refusal: None, spf: None };
+    // The message being received.
+    let room = app.mail_room().begin(peer.ip(), true, Some(hold));
+    let mut s = Session { app, peer, mode, helo: None, user: None, standing: None, mail_from: None, rcpts: Vec::new(), bad_commands: 0, commands: 0, refused: 0, auth_failures: 0, later: None, client: None, refusal: None, spf: None };
     conn.reply(&format!("220 {} ESMTP Ondura Server ready", s.app.mail_hostname())).await?;
     loop {
-        let Some(line) = conn.read_line(4096).await? else { return Ok(()) };
+        let mut by = tokio::time::Instant::now() + conn.timeout;
+        if s.mode != Mode::Inbound && s.user.is_none() {
+            by = by.min(sign_in_by);
+        }
+        let Some(line) = conn.read_line_by(4096, by).await? else { return Ok(()) };
         let (verb, arg) = match line.split_once(' ') {
             Some((v, a)) => (v.to_ascii_uppercase(), a.trim().to_string()),
             None => (line.trim().to_ascii_uppercase(), String::new()),
         };
+        let most = MOST_FOR_NOTHING[usize::from(s.user.is_some())];
+        s.commands += u32::from(verb != "RCPT");
+        if s.commands > most || s.refused > most {
+            conn.reply("421 4.7.0 Too much for nothing, closing the connection").await?;
+            return Ok(());
+        }
         match verb.as_str() {
             "EHLO" | "HELO" | "LHLO" => {
                 // The name goes into the Received line and to the spam
@@ -181,7 +201,13 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                     continue;
                 }
                 match s.auth(&mut conn, &arg).await? {
+                    Some(u) if !hold.signed_in(u.id, MAX_CONNECTIONS_PER_ACCOUNT) => {
+                        info!(user = %u.email, peer = %s.peer, "SMTP login refused: too many connections");
+                        conn.reply("421 4.7.0 Too many connections for this account").await?;
+                        return Ok(());
+                    }
                     Some(u) => {
+                        room.belongs_to(u.id);
                         info!(user = %u.email, peer = %s.peer, "SMTP login");
                         s.user = Some(u);
                         conn.reply("235 2.7.0 Authentication successful").await?;
@@ -333,21 +359,29 @@ pub async fn session(app: Shared, tcp: tokio::net::TcpStream, peer: SocketAddr, 
                     continue;
                 }
                 conn.reply("354 Start mail input; end with <CRLF>.<CRLF>").await?;
-                match conn.read_data(s.app.cfg.smtp.max_message_size, s.user.is_none()).await {
+                let data = conn.read_data(s.app.cfg.smtp.max_message_size, s.user.is_none(), &room).await;
+                // From here on the message is seen through, up to the reply.
+                let (Some(_line), Some(_message)) = (hold.busy(), room.busy()) else { return Ok(()) };
+                let refused = match data {
                     Ok(raw) => {
                         let tls = conn.is_tls();
                         let reply = s.accept_message(raw, tls).await;
+                        room.set(0);
                         conn.reply(&reply).await?;
+                        None
                     }
-                    Err(DataError::TooLarge) => {
-                        for r in &s.rcpts {
-                            s.log(Outcome::Rejected, &r.address, "552 5.3.4 Message too big", "");
-                        }
-                        conn.reply("552 5.3.4 Message too big").await?
-                    }
+                    Err(DataError::TooLarge) => Some((Outcome::Rejected, "552 5.3.4 Message too big")),
+                    Err(DataError::NoRoom) => Some((Outcome::Deferred, "452 4.3.1 Too many large messages at once, try again later")),
                     Err(DataError::Io(e)) => return Err(e),
+                };
+                if let Some((outcome, reply)) = refused {
+                    for r in &s.rcpts {
+                        s.log(outcome, &r.address, reply, "");
+                    }
+                    conn.reply(reply).await?;
                 }
                 s.reset();
+                s.commands = 0;
             }
             "BDAT" => conn.reply("502 5.5.1 CHUNKING not supported").await?,
             "RSET" => {
@@ -398,7 +432,14 @@ impl Session {
     }
 
     fn log_as(&self, sender: &str, outcome: Outcome, rcpt: &str, reason: &str, subject: &str) {
+        // Anyone can have mail refused, as often as they like: that alone
+        // would fill the disk.
+        static REFUSED: Tally = Tally::new(Duration::from_secs(600), 100, 5000);
         let direction = if self.mode == Mode::Inbound { Direction::In } else { Direction::Out };
+        if self.mode == Mode::Inbound && matches!(outcome, Outcome::Rejected | Outcome::Deferred) && !REFUSED.one_more(self.ip()) {
+            debug!(peer = %self.peer, %rcpt, reason, "refused, not logged: too many");
+            return;
+        }
         let peer = self.ip().to_string();
         maillog::record(&self.app.store, Event { direction, outcome, sender, recipient: rcpt, subject, reason, peer: &peer });
     }
@@ -429,7 +470,8 @@ impl Session {
     }
 
     /// Refuse a recipient: log it, then answer with `reply`.
-    async fn refuse(&self, conn: &mut Conn, rcpt: &str, reply: &str) -> std::io::Result<()> {
+    async fn refuse(&mut self, conn: &mut Conn, rcpt: &str, reply: &str) -> std::io::Result<()> {
+        self.refused += 1;
         let outcome = if reply.starts_with('4') { Outcome::Deferred } else { Outcome::Rejected };
         self.log(outcome, rcpt, reply, "");
         conn.reply(reply).await
@@ -997,7 +1039,7 @@ mod tests {
         let app2 = app.clone();
         tokio::spawn(async move {
             let (tcp, peer) = listener.accept().await.unwrap();
-            let _ = session(app2, tcp, peer, Mode::Submission).await;
+            let _ = session(app2, tcp, peer, Mode::Submission, &netlimit::tests::connection()).await;
         });
         let mut c = tokio::net::TcpStream::connect(addr).await.unwrap();
         async fn say(c: &mut tokio::net::TcpStream, line: &str) -> String {
@@ -1017,6 +1059,60 @@ mod tests {
         app.store.update_user(user.id, None, None, None, Some(false)).unwrap();
         assert!(say(&mut c, "MAIL FROM:<niklas@example.com>").await.starts_with("421"));
         assert_eq!(c.read(&mut [0u8; 16]).await.unwrap(), 0);
+    }
+
+    /// Sends lines to a new session and gives its answers.
+    async fn talk(app: &Shared, mode: Mode, lines: Vec<String>) -> Vec<String> {
+        use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut c = tokio::net::TcpStream::connect(listener.local_addr().unwrap()).await.unwrap();
+        let (tcp, peer) = listener.accept().await.unwrap();
+        let app = app.clone();
+        tokio::spawn(async move { session(app, tcp, peer, mode, &netlimit::tests::connection()).await });
+        let (r, mut w) = c.split();
+        let mut r = tokio::io::BufReader::new(r);
+        let mut answers = Vec::new();
+        for line in std::iter::once(None).chain(lines.iter().map(Some)) {
+            if let Some(l) = line {
+                let _ = w.write_all(format!("{l}\r\n").as_bytes()).await;
+            }
+            let mut answer = String::new();
+            loop {
+                let mut part = String::new();
+                if !matches!(r.read_line(&mut part).await, Ok(n) if n > 0) {
+                    return answers;
+                }
+                let more = part.as_bytes().get(3) == Some(&b'-');
+                answer.push_str(&part);
+                if !more {
+                    break;
+                }
+            }
+            answers.push(answer);
+        }
+        answers
+    }
+
+    #[tokio::test]
+    async fn a_connection_has_to_be_for_something() {
+        let (app, _) = crate::app::App::test();
+        let last = |a: &Vec<String>| a.last().unwrap()[..3].to_string();
+        // Nothing but commands.
+        let noop = |n: usize| std::iter::once("EHLO x".to_string()).chain((0..n).map(|_| "NOOP".to_string())).collect::<Vec<_>>();
+        let a = talk(&app, Mode::Inbound, noop(300)).await;
+        assert!(a.len() < 110 && last(&a) == "421", "{} {:?}", a.len(), a.last());
+        // Trying out addresses.
+        let ask: Vec<String> = ["EHLO x", "MAIL FROM:<a@other.org>"].map(String::from).into_iter().chain((0..300).map(|n| format!("RCPT TO:<nobody{n}@example.com>"))).collect();
+        let a = talk(&app, Mode::Inbound, ask).await;
+        assert!(a.len() < 110 && last(&a) == "421", "{} {:?}", a.len(), a.last());
+        // Mail after mail may go on.
+        let mut mail = vec!["EHLO x".to_string()];
+        for _ in 0..40 {
+            mail.extend(["MAIL FROM:<a@other.org>", "RCPT TO:<niklas@example.com>", "DATA", "Subject: x\r\n\r\nHallo\r\n."].map(String::from));
+        }
+        mail.push("QUIT".into());
+        let a = talk(&app, Mode::Inbound, mail).await;
+        assert_eq!((a.len(), last(&a).as_str()), (1 + 1 + 160 + 1, "221"), "{a:?}");
     }
 
     #[test]
