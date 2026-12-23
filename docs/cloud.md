@@ -251,7 +251,7 @@ The rest of the desktop apps' commands followed:
 
 ### Spreadsheets in the browser
 
-![Excel](screenshots/excel.png)
+![Ondura Sheets](screenshots/excel.png)
 
 xlsx and csv files open in the web app's spreadsheet editor (click the
 file, or *Open in the browser*; *New spreadsheet* creates an empty xlsx).
@@ -511,7 +511,7 @@ everything out from the cells it holds, so they follow every edit:
 
 ### Word documents in the browser
 
-![Word](screenshots/word.png)
+![Ondura Text](screenshots/word.png)
 
 docx files open in the web app's text editor (click the file, or *Open in
 the browser*; *New document* creates an empty docx). As with spreadsheets,
@@ -728,7 +728,7 @@ formats, named ranges, database ranges, pivot tables or forms (`GET
 offers no charts, pictures, conditional formats, dropdown lists or pivot
 tables, which ods files edited here can't keep.
 
-**odt files the Word editor can hold completely** open in it as themselves
+**odt files the text editor can hold completely** open in it as themselves
 and are saved as odt (`odtwrite.rs`, from the editor's text form):
 headings, title and quotes, alignment, spacing before and after, line
 spacing, bulleted and numbered lists with levels, bold, italic, underline,
@@ -853,8 +853,8 @@ undo step.
 
 ### Format painter
 
-🖌 in the Word and spreadsheet editors copies the look where the cursor is
-(Word: the run's formatting; spreadsheets: the active cell's format) and
+🖌 in the text and spreadsheet editors copies the look where the cursor is
+(text: the run's formatting; spreadsheets: the active cell's format) and
 puts it on the next selection made with the mouse.
 
 ### Find and replace
@@ -887,7 +887,7 @@ pending changes and opens the file itself for printing.
 
 ### Presentations in the browser
 
-![PowerPoint](screenshots/powerpoint.png)
+![Ondura Slides](screenshots/powerpoint.png)
 
 pptx files open in the web app's slide editor (click the file, or *Open in
 the browser*; *New presentation* creates a 16:9 pptx with title, content,
@@ -1055,7 +1055,7 @@ Downloading is in the right-click menu (the same as the ⋯ menu) and for a sele
 
 ### PDF files in the browser
 
-![PDF](screenshots/pdf.png)
+![Ondura PDF](screenshots/pdf.png)
 
 PDF files open in the web app's PDF editor (click the file; *Preview* in the
 item menu shows the plain preview). It needs `pdftoppm` and `pdftotext`

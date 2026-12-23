@@ -72,13 +72,13 @@ Everything runs as one program with one database: no separate mail transfer agen
 - **PDF files**: annotate, fill in forms, organise pages, save chosen pages as a new PDF and sign in the browser; changes are appended, so existing signatures stay valid
 - **Collaborative documents** in Markdown with live presence, comments anchored to text with replies and @mentions, revision history and download as Markdown, text, HTML or Word — see [Collaborative documents](docs/collab.md)
 
-| Word | Excel |
+| Ondura Text | Ondura Sheets |
 | --- | --- |
-| ![Word](docs/screenshots/word.png) | ![Excel](docs/screenshots/excel.png) |
+| ![Ondura Text](docs/screenshots/word.png) | ![Ondura Sheets](docs/screenshots/excel.png) |
 
-| PowerPoint | PDF |
+| Ondura Slides | Ondura PDF |
 | --- | --- |
-| ![PowerPoint](docs/screenshots/powerpoint.png) | ![PDF](docs/screenshots/pdf.png) |
+| ![Ondura Slides](docs/screenshots/powerpoint.png) | ![Ondura PDF](docs/screenshots/pdf.png) |
 
 | Files | A site |
 | --- | --- |
