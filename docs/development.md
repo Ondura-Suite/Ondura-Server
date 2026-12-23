@@ -37,6 +37,7 @@ Everything lives in one SQLite database (WAL mode). Each mailbox has a **modseq*
 - ActiveSync Ping, Sync with `Wait` and EWS streaming notifications wait on an in-process broadcast channel that the store fires on every change. They subscribe before they look the first time, or what happens in between is never told, and see from time to time whether the sign-in is still good.
 - Old tombstones are forgotten (`Store::prune`): `forgotten_modseq` of the account says up to where. A client that is not that far starts over (`reset`, `ErrorInvalidSyncStateData`, `Status` 3).
 - A database error is an error for the client as well. An empty answer would tell it that everything is gone.
+- Shared notebooks, site calendars and assigned plan tasks appear in mailboxes as folders with copies (`copies.rs`; what each kind shows and what a change in an app does in `notebook_mirror.rs`, `calendar_mirror.rs`, `plan_mirror.rs`). A copy an app deleted is deleted for everybody, so nothing may look deleted because a query failed or a list was cut: errors end the run. Whatever changes a site event raises its `version`, or the copies don't follow.
 
 Files are kept in the file store (`cloud.rs`, `library.rs`; what users see of it is in `docs/cloud.md`). Three things in it are easy to get wrong, because sync clients repeat on every device what they are told:
 

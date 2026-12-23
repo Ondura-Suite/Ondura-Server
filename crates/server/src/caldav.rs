@@ -402,7 +402,7 @@ async fn respond(app: &Shared, user: &User, method: &Method, raw_path: &str, hea
         (_, Loc::Tasks(folder, name)) => {
             // The plan tasks assigned to the person are brought up to date first.
             if app.store.plan_mirror_folder(user.id)? == Some(folder) {
-                crate::calendar_mirror::mirror_soon(app, user).await;
+                crate::copies::soon(app, user).await;
             }
             let Some(f) = own_folder(app, user, folder, Kind::Tasks)? else { return not_found() };
             collection(app, method, &Coll::own(f, Kind::Tasks), name.as_deref(), headers, body).await?
@@ -826,8 +826,8 @@ async fn put(app: &Shared, user: &User, site: i64, name: &str, headers: &HeaderM
         }
     };
     // Single changes of a series.
-    if ev.recurrence.is_some() && sync_exceptions(app, id, &ev.exceptions) {
-        let _ = crate::webmail::site_api::resend_site_invites(app, user, id).await;
+    if ev.recurrence.is_some() && sync_exceptions(app, id, &ev.exceptions)? {
+        crate::copies::answered(crate::webmail::site_api::resend_site_invites(app, user, id).await)?;
     }
     // Keep the client's address and UID unless they are the default ones.
     let host = app.hostname().to_string();
@@ -845,8 +845,8 @@ async fn put(app: &Shared, user: &User, site: i64, name: &str, headers: &HeaderM
 
 /// Bring a series' single changes in line with what the client sent;
 /// true when something changed.
-pub(crate) fn sync_exceptions(app: &Shared, id: i64, wanted: &[crate::model::Exception]) -> bool {
-    let Some(e) = app.store.site_event(id).ok().flatten() else { return false };
+pub(crate) fn sync_exceptions(app: &Shared, id: i64, wanted: &[crate::model::Exception]) -> anyhow::Result<bool> {
+    let Some(e) = app.store.site_event(id)? else { return Ok(false) };
     let key = |x: &crate::model::Exception| (x.deleted, x.subject.clone(), x.location.clone(), x.body.clone(), x.start, x.end);
     let have: HashMap<i64, _> = e.exceptions.iter().map(|x| (x.original_start, key(x))).collect();
     let sent: HashSet<i64> = wanted.iter().map(|x| x.original_start).collect();
@@ -865,7 +865,7 @@ pub(crate) fn sync_exceptions(app: &Shared, id: i64, wanted: &[crate::model::Exc
         (x.original_start, Some(change))
     });
     let changes: Vec<_> = gone.chain(changes).collect();
-    !changes.is_empty() && app.store.set_site_occurrences(id, changes).is_ok()
+    Ok(!changes.is_empty() && crate::copies::allowed(app.store.set_site_occurrences(id, changes))?.is_some())
 }
 
 #[cfg(test)]

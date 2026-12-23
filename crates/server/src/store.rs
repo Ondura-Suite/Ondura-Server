@@ -6,7 +6,7 @@
 //! ActiveSync and EWS sync states are just modseq values, so any number of
 //! clients can sync incrementally with the same data.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard, TryLockError};
 
@@ -596,7 +596,8 @@ CREATE TABLE IF NOT EXISTS site_events (
     all_day INTEGER NOT NULL DEFAULT 0,
     created_by TEXT NOT NULL,
     updated INTEGER NOT NULL,
-    updated_by TEXT NOT NULL
+    updated_by TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS site_events_range ON site_events(site_id, start_at);
 CREATE TABLE IF NOT EXISTS smime_keys (
@@ -1198,7 +1199,8 @@ CREATE TABLE IF NOT EXISTS notebook_mirror_items (
     folder_id INTEGER NOT NULL,
     page_id INTEGER NOT NULL,
     doc_rev INTEGER NOT NULL,
-    item_modseq INTEGER NOT NULL
+    item_modseq INTEGER NOT NULL,
+    sig TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS notebook_mirror_items_folder ON notebook_mirror_items (folder_id);
 CREATE TABLE IF NOT EXISTS site_channels (
@@ -2639,7 +2641,7 @@ impl Store {
         self.notify.receiver_count()
     }
 
-    fn notify(&self, user_id: i64, folder_id: i64) {
+    pub(crate) fn notify(&self, user_id: i64, folder_id: i64) {
         let _ = self.notify.send(Notice { user_id, folder_id });
     }
 
@@ -3807,17 +3809,11 @@ impl Store {
 
     /// Insert a calendar/contact/task/note item.
     pub fn insert_pim(&self, user_id: i64, folder_id: i64, kind: ItemKind, data: &str, uid: Option<&str>, writer: &str) -> Result<i64> {
-        let (subject, range) = pim_index(kind, data);
+        let new = Pim::of(kind, data, uid, writer);
         let id = {
             let mut db = self.db();
             let tx = db.transaction()?;
-            let modseq = Self::next_modseq(&tx, user_id)?;
-            let id: i64 = tx.query_row(
-                "INSERT INTO items (user_id, folder_id, kind, uid, modseq, created_modseq, writer, received, size, subject, data, range_start, range_end, flags)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1) RETURNING id",
-                params![user_id, folder_id, kind.as_str(), uid, modseq, writer, now(), data.len() as i64, subject, data, range.0, range.1],
-                |r| r.get(0),
-            )?;
+            let (id, _) = new.add(&tx, user_id, folder_id)?;
             tx.commit()?;
             id
         };
@@ -3827,19 +3823,22 @@ impl Store {
 
     pub fn update_pim(&self, id: i64, data: &str, writer: &str) -> Result<()> {
         let item = self.item(id)?.ok_or_else(|| anyhow!("item not found"))?;
-        let (subject, range) = pim_index(item.kind, data);
+        let new = Pim::of(item.kind, data, None, writer);
         {
             let mut db = self.db();
             let tx = db.transaction()?;
-            let modseq = Self::next_modseq(&tx, item.user_id)?;
-            tx.execute(
-                "UPDATE items SET data = ?1, subject = ?2, range_start = ?3, range_end = ?4, modseq = ?5, writer = ?6, size = ?7 WHERE id = ?8",
-                params![data, subject, range.0, range.1, modseq, writer, data.len() as i64, id],
-            )?;
+            new.write_over(&tx, item.user_id, id)?;
             tx.commit()?;
         }
         self.notify(item.user_id, item.folder_id);
         Ok(())
+    }
+
+    /// The items of a folder as far as the copies for mail apps compare them:
+    /// the numbers of the last change and of when each came.
+    pub(crate) fn item_marks(&self, folder_id: i64, kind: ItemKind) -> Result<BTreeMap<i64, (i64, i64)>> {
+        let rows = self.db_read().query_all("SELECT id, modseq, created_modseq FROM items WHERE folder_id = ?1 AND kind = ?2", params![folder_id, kind.as_str()], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?;
+        Ok(rows.into_iter().collect())
     }
 
     /// Set flags and/or categories of an item.
@@ -4801,6 +4800,45 @@ fn queue_from_row(r: &Row) -> Result<QueuedMessage> {
     })
 }
 
+/// A calendar, contact, task or note item about to be written.
+pub(crate) struct Pim<'a> {
+    kind: ItemKind,
+    data: &'a str,
+    uid: Option<&'a str>,
+    writer: &'a str,
+    subject: String,
+    range: (Option<i64>, Option<i64>),
+}
+
+impl<'a> Pim<'a> {
+    pub(crate) fn of(kind: ItemKind, data: &'a str, uid: Option<&'a str>, writer: &'a str) -> Pim<'a> {
+        let (subject, range) = pim_index(kind, data);
+        Pim { kind, data, uid, writer, subject, range }
+    }
+
+    /// Adds it to a folder, as part of `tx`: its id and the change's number.
+    pub(crate) fn add(&self, tx: &crate::db::Tx, user_id: i64, folder_id: i64) -> Result<(i64, i64)> {
+        let modseq = Store::next_modseq(tx, user_id)?;
+        let id = tx.query_row(
+            "INSERT INTO items (user_id, folder_id, kind, uid, modseq, created_modseq, writer, received, size, subject, data, range_start, range_end, flags)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1) RETURNING id",
+            params![user_id, folder_id, self.kind.as_str(), self.uid, modseq, self.writer, now(), self.data.len() as i64, &self.subject, self.data, self.range.0, self.range.1],
+            |r| r.get(0),
+        )?;
+        Ok((id, modseq))
+    }
+
+    /// Writes it over an item there is, as part of `tx`: the change's number.
+    pub(crate) fn write_over(&self, tx: &crate::db::Tx, user_id: i64, id: i64) -> Result<i64> {
+        let modseq = Store::next_modseq(tx, user_id)?;
+        tx.execute(
+            "UPDATE items SET data = ?1, subject = ?2, range_start = ?3, range_end = ?4, modseq = ?5, writer = ?6, size = ?7 WHERE id = ?8",
+            params![self.data, &self.subject, self.range.0, self.range.1, modseq, self.writer, self.data.len() as i64, id],
+        )?;
+        Ok(modseq)
+    }
+}
+
 /// Subject and time range of a PIM item for the index columns.
 fn pim_index(kind: ItemKind, data: &str) -> (String, (Option<i64>, Option<i64>)) {
     match kind {
@@ -5294,17 +5332,13 @@ fn postgres_backend_smoke() {
     s.delete_site(ch_site).unwrap();
     let mirror_nb = s.create_notebook(u.id, "PG Mirror", 0).unwrap();
     s.add_notebook_page(mirror_nb, "A", "Seite", "Text", u.id).unwrap();
-    s.mirror_notebooks(u.id).unwrap();
+    futures::executor::block_on(s.mirror_notebooks(&u)).unwrap();
     let mf = s.notebook_mirror_folders(u.id).unwrap().into_iter().find(|x| x.0 == mirror_nb).unwrap().1;
-    assert!(s.is_notebook_mirror(mf).unwrap());
     assert_eq!(s.items(mf, 0, 10).unwrap().len(), 1);
-    assert!(s.notebook_mirror_users().unwrap().contains(&u.id));
-    assert!(s.site_calendar_mirror_users().unwrap().is_empty());
     assert!(s.is_mirror_folder(mf).unwrap());
     assert!(s.site_calendar_mirror_folders(u.id).unwrap().is_empty());
     let _ = s.cards_assigned_to(u.id, Some(0)).unwrap();
     assert!(s.plan_mirror_folder(u.id).unwrap().is_none());
-    assert!(s.plan_mirror_users().unwrap().is_empty());
     s.set_digest_sent(u.id, 100).unwrap();
     s.set_digest_sent(u.id, 200).unwrap();
     assert_eq!(s.digest_sent(u.id).unwrap(), Some(200));

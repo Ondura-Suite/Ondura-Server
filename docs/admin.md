@@ -1721,10 +1721,13 @@ addresses are dropped again when a note comes back from the app.
 The server keeps both in step: page changes in Ondura reach the notes, and
 notes changed, added or deleted in a mail app change, add or delete pages for
 people who may edit the notebook (a changed text arrives in open editors like
-any other edit); for viewers the notes are put back. Removing someone from
+any other edit); for viewers the notes are put back. What someone writes in
+such a folder is never lost: a new note of a viewer, and one the notebook has
+no room for, moves to the person's own notes. Removing someone from
 the notebook (or the site) removes the folder; a folder deleted in a mail app
 comes back. The copies are made when a mail app connects and refreshed every
-30 seconds; the web app keeps them out of its personal notes. Comments,
+30 seconds while the person's apps are in use (every ten minutes otherwise);
+the web app keeps them out of its personal notes. Comments,
 history and pictures stay with the page in the web app.
 
 **Site calendars over EWS and ActiveSync.** Every site someone belongs to
@@ -1736,8 +1739,10 @@ copies; events changed, added or deleted in a mail app change the site
 calendar for editors of the site, through the same steps as the web app
 (invitations of site events go out as usual), while a reminder or other
 personal change set on the phone stays on the phone; for viewers the copies
-are put back. Leaving the site removes the folder. The web app, CalDAV and
-free/busy leave these copies out (they show the site calendars themselves).
+are put back, and an event they add (or one the site calendar can't take)
+moves to their own calendar. Leaving the site removes the folder. The web app,
+CalDAV and free/busy leave these copies out (they show the site calendars
+themselves).
 
 **Plan tasks over EWS and ActiveSync.** The plan tasks assigned to someone
 appear in their mailbox in the tasks folder *Assigned to me* under *Tasks*

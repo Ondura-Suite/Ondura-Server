@@ -1,36 +1,35 @@
 //! Plan tasks in mail apps (ActiveSync, EWS): the tasks of plans assigned to
 //! someone appear in their mailbox in a tasks folder *Assigned to me* under
 //! *Tasks* (open ones, and completed ones for a week). Like the other copies
-//! (see [`crate::calendar_mirror`]) they are kept in step both ways: changes
+//! (see [`crate::copies`]) they are kept in step both ways: changes
 //! in the plans reach the copies, and a task completed or changed in a mail
 //! app changes the plan task for people who may edit the plan (through the
 //! same call as the web app); otherwise the copy is put back. A copy deleted
 //! in the app comes back (unassigning happens in the plan); a task added to
 //! the folder in an app moves to the person's own *Tasks*.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use anyhow::Result;
 use axum::body::Bytes;
 use serde_json::json;
 
 use crate::app::Shared;
+use crate::copies::{Copy, Kind, Shown, answered, folder_for};
 use crate::db::params;
 use crate::model::{FolderClass, Importance, ItemKind, Task};
 use crate::plans::Card;
-use crate::store::{Store, User, now};
+use crate::store::{Item, Store, User, now};
 
-const WRITER: &str = "plancopy";
 /// Name of the folder (under *Tasks*).
 pub const FOLDER_NAME: &str = "Assigned to me";
 /// How long completed tasks stay in the folder.
 const KEEP_DONE: i64 = 7 * 86_400;
 
-struct Row {
-    item_id: i64,
-    task_id: i64,
-    sig: String,
-    item_modseq: i64,
+/// The tasks assigned to someone.
+struct Cards<'a> {
+    app: &'a Shared,
+    user: &'a User,
 }
 
 fn signature(c: &Card, plan: &str) -> String {
@@ -92,123 +91,70 @@ fn from_app(t: &Task, before: &Card) -> Card {
     }
 }
 
-impl Store {
-    pub fn plan_mirror_folder(&self, user_id: i64) -> Result<Option<i64>> {
-        use crate::db::OptionalExtension;
-        self.db_read().query_row("SELECT folder_id FROM plan_mirror_folders WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()
+impl Shown for Cards<'_> {
+    const KIND: Kind = Kind { items: "plan_mirror_items", of: "task_id", unused: "", item: ItemKind::Task, class: FolderClass::Tasks, writer: "plancopy" };
+
+    fn there(&self) -> Result<BTreeMap<i64, String>> {
+        let cards = self.app.store.cards_assigned_to(self.user.id, Some(now() - KEEP_DONE))?;
+        Ok(cards.iter().map(|(c, plan)| (c.id, signature(c, plan))).collect())
     }
 
-    /// Everyone with plan task copies.
-    pub fn plan_mirror_users(&self) -> Result<Vec<i64>> {
-        let db = self.db_read();
-        let st = db.prepare("SELECT user_id FROM plan_mirror_folders")?;
-        st.query_map(params![], |r| r.get(0))
+    fn copy(&self, id: i64) -> Result<Option<Copy>> {
+        let store = &self.app.store;
+        let Some(card) = store.card(id)? else { return Ok(None) };
+        let Some(plan) = store.plan(card.plan_id)? else { return Ok(None) };
+        Ok(Some(Copy { data: serde_json::to_string(&as_task(&card, &plan.name))?, uid: None }))
     }
 
-    fn plan_rows(&self, folder: i64) -> Result<Vec<Row>> {
-        let db = self.db_read();
-        let st = db.prepare("SELECT item_id, task_id, sig, item_modseq FROM plan_mirror_items WHERE folder_id = ?1")?;
-        st.query_map([folder], |r| Ok(Row { item_id: r.get(0)?, task_id: r.get(1)?, sig: r.get(2)?, item_modseq: r.get(3)? }))
+    /// (It comes back: unassigning happens in the plan.)
+    async fn deleted(&self, _: i64) -> Result<()> {
+        Ok(())
+    }
+
+    async fn changed(&self, id: i64, item: &Item) -> Result<()> {
+        let (Some(task), Some(before)) = (item.task(), self.app.store.card(id)?) else { return Ok(()) };
+        let wanted = from_app(&task, &before);
+        if signature(&wanted, "") != signature(&before, "") {
+            // (Refused for a viewer of the plan.)
+            answered(crate::webmail::plan_api::save_card(self.app, self.user, &Bytes::from(json!({ "card": wanted }).to_string())))?;
+        }
+        Ok(())
+    }
+
+    async fn added(&self, _: &Item) -> Result<Option<i64>> {
+        Ok(None)
     }
 }
 
-/// Bring someone's copies of their assigned plan tasks in line.
-pub async fn mirror_plan_tasks(app: &Shared, user: &User) -> Result<()> {
-    if !user.mailbox || user.kind != "user" {
-        return Ok(());
+impl Store {
+    pub fn plan_mirror_folder(&self, user_id: i64) -> Result<Option<i64>> {
+        self.db_read().query_opt("SELECT folder_id FROM plan_mirror_folders WHERE user_id = ?1", [user_id], |r| r.get(0))
     }
+}
+
+/// Brings someone's copies of their assigned plan tasks in line.
+pub async fn mirror_plan_tasks(app: &Shared, user: &User) -> Result<()> {
     let store = &app.store;
-    let cards = store.cards_assigned_to(user.id, Some(now() - KEEP_DONE))?;
-    let existing = match store.plan_mirror_folder(user.id)? {
-        Some(f) => store.folder(f)?.filter(|f| !f.deleted && f.user_id == user.id && f.class == FolderClass::Tasks),
-        None => None,
+    let cards = Cards { app, user };
+    let was = store.plan_mirror_folder(user.id)?;
+    let has_one = match was {
+        Some(f) => store.folder(f)?.is_some_and(|f| !f.deleted),
+        None => false,
     };
     // Nothing assigned and no folder yet: nothing to show.
-    if cards.is_empty() && existing.is_none() {
+    if !has_one && cards.there()?.is_empty() {
         return Ok(());
     }
-    let Some(tasks_root) = store.folder_by_role(user.id, "tasks")? else { return Ok(()) };
-    let folder = match existing {
-        Some(f) => f.id,
-        None => {
-            if let Some(old) = store.plan_mirror_folder(user.id)? {
-                store.db().execute("DELETE FROM plan_mirror_items WHERE folder_id = ?1", [old])?;
-            }
-            let mut made = None;
-            for n in 1..20 {
-                let name = if n == 1 { FOLDER_NAME.to_string() } else { format!("{FOLDER_NAME} ({n})") };
-                if let Ok(f) = store.create_folder(user.id, Some(tasks_root.id), &name, FolderClass::Tasks, WRITER) {
-                    made = Some(f.id);
-                    break;
-                }
-            }
-            let Some(id) = made else { return Ok(()) };
-            store.db().execute(
-                "INSERT INTO plan_mirror_folders (user_id, folder_id) VALUES (?1, ?2) ON CONFLICT (user_id) DO UPDATE SET folder_id = excluded.folder_id",
-                params![user.id, id],
-            )?;
-            id
-        }
-    };
-    let rows = store.plan_rows(folder)?;
-    let items: HashMap<i64, crate::store::Item> = store.items(folder, 0, 5000)?.into_iter().filter(|i| i.kind == ItemKind::Task).map(|i| (i.id, i)).collect();
-    // 1. What the mail app changed.
-    let mut valid = Vec::new();
-    for row in &rows {
-        let Some(item) = items.get(&row.item_id).filter(|i| crate::notebook_mirror::same_item(i, row.item_modseq)) else {
-            // Deleted in the app: it comes back below.
-            store.db().execute("DELETE FROM plan_mirror_items WHERE item_id = ?1", [row.item_id])?;
-            continue;
-        };
-        valid.push(row.item_id);
-        if item.modseq <= row.item_modseq {
-            continue;
-        }
-        if let (Some(t), Some(before)) = (item.task(), store.card(row.task_id)?) {
-            let wanted = from_app(&t, &before);
-            let plan = cards.iter().find(|(c, _)| c.id == before.id).map(|(_, p)| p.clone()).unwrap_or_default();
-            if signature(&wanted, &plan) != signature(&before, &plan) {
-                // Refused (a viewer of the plan): the copy is put back below.
-                let _ = crate::webmail::plan_api::save_card(app, user, &Bytes::from(json!({ "card": wanted }).to_string()));
-            }
-        }
-        store.db().execute("UPDATE plan_mirror_items SET sig = '' WHERE item_id = ?1", [row.item_id])?;
+    let Some(tasks) = store.folder_by_role(user.id, "tasks")? else { return Ok(()) };
+    let Some((folder, new)) = folder_for(store, user.id, was, tasks.id, FOLDER_NAME, &Cards::KIND)? else { return Ok(()) };
+    if new {
+        let mut db = store.db();
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM plan_mirror_items WHERE folder_id = ?1", [was.unwrap_or(0)])?;
+        tx.execute("INSERT INTO plan_mirror_folders (user_id, folder_id) VALUES (?1, ?2) ON CONFLICT (user_id) DO UPDATE SET folder_id = excluded.folder_id", params![user.id, folder])?;
+        tx.commit()?;
     }
-    // Tasks added to the folder in the app go to the person's own tasks.
-    for item in items.values().filter(|i| !valid.contains(&i.id)) {
-        store.move_item(item.id, tasks_root.id, WRITER)?;
-    }
-    // 2. What changed in the plans.
-    let rows = store.plan_rows(folder)?;
-    let items: HashMap<i64, crate::store::Item> = store.items(folder, 0, 5000)?.into_iter().filter(|i| i.kind == ItemKind::Task).map(|i| (i.id, i)).collect();
-    let cards = store.cards_assigned_to(user.id, Some(now() - KEEP_DONE))?;
-    for (card, plan) in &cards {
-        let sig = signature(card, plan);
-        let row = rows.iter().find(|r| r.task_id == card.id).and_then(|r| items.get(&r.item_id).map(|i| (r, i)));
-        let data = serde_json::to_string(&as_task(card, plan))?;
-        let item_id = match row {
-            Some((r, i)) if r.sig == sig && i.modseq == r.item_modseq => continue,
-            Some((r, _)) => {
-                store.update_pim(r.item_id, &data, WRITER)?;
-                r.item_id
-            }
-            None => store.insert_pim(user.id, folder, ItemKind::Task, &data, None, WRITER)?,
-        };
-        let modseq = store.item(item_id)?.map(|i| i.modseq).unwrap_or(0);
-        store.db().execute(
-            "INSERT INTO plan_mirror_items (item_id, folder_id, task_id, sig, item_modseq) VALUES (?1, ?2, ?3, ?4, ?5) \
-             ON CONFLICT (item_id) DO UPDATE SET task_id = excluded.task_id, sig = excluded.sig, item_modseq = excluded.item_modseq",
-            params![item_id, folder, card.id, sig, modseq],
-        )?;
-    }
-    // No longer assigned, gone, or completed long ago.
-    for r in rows.iter().filter(|r| !cards.iter().any(|(c, _)| c.id == r.task_id)) {
-        if items.contains_key(&r.item_id) {
-            store.delete_item(r.item_id, WRITER)?;
-        }
-        store.db().execute("DELETE FROM plan_mirror_items WHERE item_id = ?1", [r.item_id])?;
-    }
-    Ok(())
+    crate::copies::keep(store, user.id, folder, tasks.id, &cards).await
 }
 
 #[cfg(test)]

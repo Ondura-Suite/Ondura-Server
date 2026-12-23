@@ -1031,7 +1031,7 @@ impl Store {
         }
         let id = if e.id > 0 {
             tx.execute(
-                "UPDATE site_events SET title = ?3, location = ?4, notes = ?5, start_at = ?6, end_at = ?7, all_day = ?8, updated = ?9, updated_by = ?10 WHERE id = ?1 AND site_id = ?2",
+                "UPDATE site_events SET title = ?3, location = ?4, notes = ?5, start_at = ?6, end_at = ?7, all_day = ?8, updated = ?9, updated_by = ?10, version = version + 1 WHERE id = ?1 AND site_id = ?2",
                 params![e.id, site_id, &title, &location, &notes, e.start, e.end, e.all_day as i64, now(), by],
             )?;
             e.id
@@ -1130,6 +1130,7 @@ impl Store {
         if !list.is_empty() {
             tx.execute("INSERT INTO site_event_exceptions (event_id, data) VALUES (?1, ?2)", params![id, text])?;
         }
+        tx.execute("UPDATE site_events SET version = version + 1 WHERE id = ?1", [id])?;
         tx.commit()
     }
 

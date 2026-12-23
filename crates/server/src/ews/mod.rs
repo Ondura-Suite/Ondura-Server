@@ -285,7 +285,7 @@ pub async fn handle(app: Shared, user: User, headers: &HeaderMap, body: Bytes, i
         .or_else(|| app.store.settings(user.id).ok().and_then(|s| s.time_zone).and_then(|t| t.parse().ok()))
         .unwrap_or_else(default_tz);
     let version = header.and_then(|h| h.find("RequestServerVersion")).and_then(|v| v.attr("Version")).unwrap_or("Exchange2013_SP1").to_string();
-    crate::calendar_mirror::mirror_soon(&app, &user).await;
+    crate::copies::soon(&app, &user).await;
     let password = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(crate::auth::parse_basic).map(|(_, p)| p);
     let standing = match password.filter(|_| op.name == "GetStreamingEvents").map(|p| Standing::of_password(&app.store, &user, &p, Some(ip))).transpose() {
         Ok(standing) => standing,

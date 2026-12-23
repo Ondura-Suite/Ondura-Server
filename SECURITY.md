@@ -333,6 +333,11 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   is done. A transaction with a refused statement in it is given up as a
   whole and says so, and settings that can't be read are not the same as
   none: without those of the Admin Center the server doesn't start.
+- **Copies for mail apps.** Shared notebooks, site calendars and assigned plan
+  tasks appear in phones and Outlook as copies, and deleting one there deletes
+  the page or event for everyone. So a copy counts as deleted only when it is
+  known to be gone, never because a query failed or a list was too long. What
+  someone adds without the right to is moved to their own notes or calendar.
 - **Script in the web app.** The web app and the Admin Center run only their
   own script: each response names it with a fresh nonce in the
   Content-Security-Policy, so markup that reaches a page some other way (a

@@ -254,7 +254,7 @@ pub async fn handle(app: Shared, user: User, method: Method, query: &str, header
         Err(e) => return crate::http::not_checked(&e),
     };
     // Shared notebooks as notes folders (see `notebook_mirror`).
-    crate::calendar_mirror::mirror_soon(&app, &user).await;
+    crate::copies::soon(&app, &user).await;
     let password = headers.get(header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(crate::auth::parse_basic).map(|(_, p)| p);
     let standing = match password.filter(|_| matches!(q.cmd.as_str(), "Sync" | "Ping")).map(|p| Standing::of_password(&app.store, &user, &p, Some(ip))).transpose() {
         Ok(standing) => standing,

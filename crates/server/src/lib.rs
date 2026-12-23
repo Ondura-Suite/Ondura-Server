@@ -33,6 +33,7 @@ pub mod cloud;
 pub mod library;
 pub mod config;
 pub mod contacts;
+pub mod copies;
 pub mod dav_pim;
 pub mod db;
 pub mod directory;
@@ -415,6 +416,15 @@ pub fn blocking<T>(f: impl FnOnce() -> T) -> T {
         Ok(h) if h.runtime_flavor() == tokio::runtime::RuntimeFlavor::MultiThread => tokio::task::block_in_place(f),
         _ => f(),
     }
+}
+
+/// A tick every `seconds`, the first at once. After one that came late the
+/// next is as far away as ever: what a loop didn't get to while the database
+/// was away isn't made up for by running many times in a row.
+pub(crate) fn every(seconds: u64) -> tokio::time::Interval {
+    let mut tick = tokio::time::interval(std::time::Duration::from_secs(seconds));
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    tick
 }
 
 /// `s` on one line: line ends and other control characters written out
@@ -853,14 +863,14 @@ async fn serve(cfg: Config, config_path: std::path::PathBuf) -> Result<()> {
     if dns.is_none() {
         warn!("no DNS resolver available: SPF/DKIM/DMARC checks and MX delivery will fail");
     }
-    let app = Arc::new(App { cfg: crate::app::LiveConfig::new(cfg.clone()), config_path: Some(config_path), store, settings: std::sync::RwLock::new(crate::app::SettingsOverrides::default()), smtp_tls, https_tls, dns, queue_wake: Notify::new(), calls: Default::default(), mirrored: Default::default(), services: Default::default(), rooms: Default::default() });
+    let app = Arc::new(App { cfg: crate::app::LiveConfig::new(cfg.clone()), config_path: Some(config_path), store, settings: std::sync::RwLock::new(crate::app::SettingsOverrides::default()), smtp_tls, https_tls, dns, queue_wake: Notify::new(), calls: Default::default(), copies: Default::default(), services: Default::default(), rooms: Default::default() });
     app.load_settings().context("read the settings of the Admin Center")?;
     if app.store.users()?.is_empty() {
         warn!("no mailboxes yet: run `ondura-server bootstrap` to create your mail domain and an admin mailbox in one step");
     }
 
     // Every listener and worker runs on its own (see `services`).
-    services::start_all(&app);
+    services::start_all(&app)?;
     info!(hostname = %cfg.hostname, mail_hostname = %cfg.mail_host(), version = env!("CARGO_PKG_VERSION"), "Ondura Server started");
 
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
@@ -892,7 +902,7 @@ async fn serve(cfg: Config, config_path: std::path::PathBuf) -> Result<()> {
 pub(crate) async fn jobs_loop(feeds: Arc<App>) -> Result<()> {
     // Subscribed calendars due for a refresh (network fetches, so apart
     // from the jobs above).
-    let mut tick = tokio::time::interval(std::time::Duration::from_secs(300));
+    let mut tick = every(300);
     let mut rounds: u64 = 0;
     loop {
         tick.tick().await;
@@ -1007,7 +1017,7 @@ pub(crate) async fn jobs_loop(feeds: Arc<App>) -> Result<()> {
 /// (service `scheduler`).
 pub(crate) async fn scheduler_loop(later: Arc<App>) -> Result<()> {
     // Messages scheduled with "send later", and snoozed messages coming back.
-    let mut tick = tokio::time::interval(std::time::Duration::from_secs(30));
+    let mut tick = every(30);
     // Web Push: notices and reminders since the previous run.
     let mut pushed_until = store::now();
     loop {
@@ -1018,24 +1028,12 @@ pub(crate) async fn scheduler_loop(later: Arc<App>) -> Result<()> {
         let until = store::now();
         webpush::run(&later, pushed_until, until).await;
         pushed_until = until;
-        // Shared notebooks and site calendars in mail apps, for those who use them there.
-        let mut people = later.store.notebook_mirror_users().unwrap_or_default();
-        people.extend(later.store.site_calendar_mirror_users().unwrap_or_default());
-        people.extend(later.store.plan_mirror_users().unwrap_or_default());
-        people.sort_unstable();
-        people.dedup();
-        for u in people {
-            if let Ok(Some(user)) = later.store.user(u) {
-                let app = later.clone();
-                services::apart("copies for mail apps", async move { calendar_mirror::mirror_now(&app, &user).await }).await;
-            }
-        }
     }
 }
 
 /// Database upkeep (service `maintenance`).
 pub(crate) async fn maintenance_loop(maintenance: Arc<App>) -> Result<()> {
-    let mut tick = tokio::time::interval(std::time::Duration::from_secs(6 * 3600));
+    let mut tick = every(6 * 3600);
     loop {
         tick.tick().await;
         if let Err(e) = maintenance.store.prune(60) {

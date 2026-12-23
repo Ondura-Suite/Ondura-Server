@@ -16,7 +16,7 @@
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Mutex;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
 use tokio::task::{AbortHandle, JoinSet};
 use tracing::{info, warn};
@@ -143,12 +143,17 @@ impl Registry {
     }
 }
 
-fn stopped_set(app: &Shared) -> BTreeSet<String> {
-    app.store.get_meta(STOPPED_KEY).ok().flatten().and_then(|raw| serde_json::from_str(&raw).ok()).unwrap_or_default()
+/// The services an administrator stopped. (Not being able to tell is an
+/// error: what somebody switched off doesn't come back by itself.)
+fn stopped_set(app: &Shared) -> Result<BTreeSet<String>> {
+    match app.store.get_meta(STOPPED_KEY)? {
+        Some(raw) => serde_json::from_str(&raw).context("read which services are stopped"),
+        None => Ok(BTreeSet::new()),
+    }
 }
 
 fn remember_stopped(app: &Shared, id: &str, stopped: bool) -> Result<()> {
-    let mut set = stopped_set(app);
+    let mut set = stopped_set(app)?;
     if stopped {
         set.insert(id.to_string());
     } else {
@@ -158,8 +163,8 @@ fn remember_stopped(app: &Shared, id: &str, stopped: bool) -> Result<()> {
 }
 
 /// Starts every service, except those an administrator stopped.
-pub fn start_all(app: &Shared) {
-    let stopped = stopped_set(app);
+pub fn start_all(app: &Shared) -> Result<()> {
+    let stopped = stopped_set(app)?;
     for d in SERVICES {
         if d.stoppable && stopped.contains(d.id) {
             let mut g = app.services.lock();
@@ -170,6 +175,7 @@ pub fn start_all(app: &Shared) {
         }
         launch(app, d);
     }
+    Ok(())
 }
 
 /// Starts (or restarts) one service.
@@ -297,6 +303,7 @@ async fn run_once(app: &Shared, id: &str) -> Result<()> {
         }
         "scheduler" => {
             set.spawn(crate::scheduler_loop(app.clone()));
+            set.spawn(crate::copies::run(app.clone()));
         }
         "maintenance" => {
             set.spawn(crate::maintenance_loop(app.clone()));
@@ -322,11 +329,15 @@ async fn run_once(app: &Shared, id: &str) -> Result<()> {
 /// Runs one piece of background work in a task of its own. Most of it reads
 /// what others wrote (mail, calendars, answers of other servers): what trips
 /// over that ends here, and the loop goes on with the rest. `None` when the
-/// work didn't get to its end.
+/// work didn't get to its end. (It asks the database and reads files where it
+/// stands, so it works beside the threads that see to all connections.)
 pub async fn apart<R: Send + 'static>(what: &str, work: impl Future<Output = R> + Send + 'static) -> Option<R> {
     // Stopping the service drops the set and with it the work.
     let mut set = JoinSet::new();
-    set.spawn(work);
+    set.spawn(async move {
+        let mut work = std::pin::pin!(work);
+        std::future::poll_fn(|cx| crate::blocking(|| work.as_mut().poll(cx))).await
+    });
     set.join_next().await?.map_err(|e| warn!("{what} broke off: {}", failure(e))).ok()
 }
 
@@ -577,10 +588,10 @@ mod tests {
         assert!(control(&app, "web", Action::Stop).is_err());
         assert!(control(&app, "nope", Action::Start).is_err());
         // Stopped services stay stopped when the server starts again.
-        assert!(stopped_set(&app).contains("files"));
+        assert!(stopped_set(&app).unwrap().contains("files"));
         control(&app, "files", Action::Start).unwrap();
         assert!(app.services.is_on("files"));
-        assert!(stopped_set(&app).is_empty());
+        assert!(stopped_set(&app).unwrap().is_empty());
         let v = status_json(&app);
         assert_eq!(v["services"].as_array().unwrap().len(), SERVICES.len());
     }
@@ -594,7 +605,7 @@ mod tests {
         std::fs::write(&path, format!("{base}[smtp]\nmax_message_size = 1000000\n")).unwrap();
         let (test, _u) = crate::app::App::test();
         let cfg = crate::config::Config::load(&path).unwrap();
-        let app = std::sync::Arc::new(crate::app::App { cfg: crate::app::LiveConfig::new(cfg), config_path: Some(path.clone()), store: test.store.clone(), settings: Default::default(), smtp_tls: None, https_tls: None, dns: None, queue_wake: Default::default(), calls: Default::default(), mirrored: Default::default(), services: Default::default(), rooms: Default::default() });
+        let app = std::sync::Arc::new(crate::app::App { cfg: crate::app::LiveConfig::new(cfg), config_path: Some(path.clone()), store: test.store.clone(), settings: Default::default(), smtp_tls: None, https_tls: None, dns: None, queue_wake: Default::default(), calls: Default::default(), copies: Default::default(), services: Default::default(), rooms: Default::default() });
         let held: &crate::config::Config = &app.cfg;
         // A new limit and a new host name: the limit applies, the name waits for a restart.
         std::fs::write(&path, format!("{}[smtp]\nmax_message_size = 2000000\n", base.replace("mail.example.com", "mx.example.com"))).unwrap();
@@ -618,7 +629,7 @@ mod tests {
         let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let mut cfg = app.cfg.clone();
         cfg.imap.imap = vec![taken.local_addr().unwrap()];
-        let app = std::sync::Arc::new(crate::app::App { cfg: crate::app::LiveConfig::new(cfg), config_path: None, store: app.store.clone(), settings: Default::default(), smtp_tls: None, https_tls: None, dns: None, queue_wake: Default::default(), calls: Default::default(), mirrored: Default::default(), services: Default::default(), rooms: Default::default() });
+        let app = std::sync::Arc::new(crate::app::App { cfg: crate::app::LiveConfig::new(cfg), config_path: None, store: app.store.clone(), settings: Default::default(), smtp_tls: None, https_tls: None, dns: None, queue_wake: Default::default(), calls: Default::default(), copies: Default::default(), services: Default::default(), rooms: Default::default() });
         launch(&app, def("imap").unwrap());
         launch(&app, def("maintenance").unwrap());
         for _ in 0..50 {
