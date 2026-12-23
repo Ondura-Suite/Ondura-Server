@@ -25,17 +25,20 @@ pub enum CertStatus {
     Unknown,
 }
 
+/// Only to name an issuer, never to prove anything.
+fn sha1(data: &[u8]) -> Vec<u8> {
+    ring::digest::digest(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY, data).as_ref().to_vec()
+}
+
 /// The CertID of RFC 6960 with SHA-1 (what responders expect).
-fn cert_id(c: &Cert, issuer: &Cert) -> Option<Vec<u8>> {
-    let name = cert::digest(oids::SHA1, &c.issuer_raw)?;
-    let key = cert::digest(oids::SHA1, &issuer.key_bits)?;
-    Some(asn1::seq(&[asn1::alg(oids::SHA1, Some(asn1::null())), asn1::octets(&name), asn1::octets(&key), asn1::tlv(asn1::INTEGER, &c.serial)]))
+fn cert_id(c: &Cert, issuer: &Cert) -> Vec<u8> {
+    let (name, key) = (sha1(&c.issuer_raw), sha1(&issuer.key_bits));
+    asn1::seq(&[asn1::alg(oids::SHA1, Some(asn1::null())), asn1::octets(&name), asn1::octets(&key), asn1::tlv(asn1::INTEGER, &c.serial)])
 }
 
 /// A short key naming the certificate: issuer key hash and serial number.
 pub fn cert_key(c: &Cert, issuer: &Cert) -> String {
-    let key = cert::digest(oids::SHA1, &issuer.key_bits).unwrap_or_default();
-    format!("{}:{}", hex(&key), hex(&c.serial))
+    format!("{}:{}", hex(&sha1(&issuer.key_bits)), hex(&c.serial))
 }
 
 fn hex(b: &[u8]) -> String {
@@ -43,9 +46,9 @@ fn hex(b: &[u8]) -> String {
 }
 
 /// The DER request asking about `c` (no nonce, so answers can be cached).
-pub fn request(c: &Cert, issuer: &Cert) -> Option<Vec<u8>> {
-    let one = asn1::seq(&[cert_id(c, issuer)?]);
-    Some(asn1::seq(&[asn1::seq(&[asn1::seq(&[one])])]))
+pub fn request(c: &Cert, issuer: &Cert) -> Vec<u8> {
+    let one = asn1::seq(&[cert_id(c, issuer)]);
+    asn1::seq(&[asn1::seq(&[asn1::seq(&[one])])])
 }
 
 /// The GET address for a request: the responder's address, a slash and the
@@ -167,7 +170,7 @@ impl Response {
     /// The answer about `c` issued by `issuer`, if the response has one and
     /// `issuer` stands behind it.
     pub fn answer(&self, c: &Cert, issuer: &Cert, at: i64) -> Option<Answer> {
-        let want = cert_id(c, issuer)?;
+        let want = cert_id(c, issuer);
         let (_, status, this_update, next_update) = self.singles.iter().find(|s| same_id(&s.0, &want))?;
         if !self.signed_for(issuer, at) {
             return None;
@@ -216,7 +219,7 @@ mod tests {
         let (c, int) = (leaf(), Cert::parse(&testdata::intermediate_der()).unwrap());
         assert_eq!(c.ocsp_urls, ["http://ocsp.example.com/"]);
         assert!(c.crl_urls.is_empty());
-        assert_eq!(request(&c, &int).unwrap(), testdata::ocsp_request());
+        assert_eq!(request(&c, &int), testdata::ocsp_request());
         let url = request_url("http://ocsp.example.com/", &testdata::ocsp_request());
         assert!(url.starts_with("http://ocsp.example.com/MEMw") && !url.contains(['+', '=']) && url.matches('/').count() == 3);
         assert_eq!(cert_key(&c, &int), cert_key(&c, &int));

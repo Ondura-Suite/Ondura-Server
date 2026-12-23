@@ -5,7 +5,7 @@
 
 use base64::Engine;
 
-use super::{Cert, asn1, cert, oids, rsa};
+use super::{Cert, asn1, oids, rsa};
 
 fn b64(s: &str) -> Vec<u8> {
     base64::engine::general_purpose::STANDARD.decode(s).unwrap()
@@ -641,14 +641,15 @@ impl Draft {
             let names: Vec<Vec<u8>> = self.emails.iter().map(|e| asn1::implicit(1, false, e.as_bytes())).collect();
             self = self.with(oids::SUBJECT_ALT_NAME, false, asn1::seq(&names));
         }
-        let (alg, hash) = if self.sha1 { (oids::SHA1_RSA, oids::SHA1) } else { (oids::SHA256_RSA, oids::SHA256) };
+        use ring::digest::{SHA1_FOR_LEGACY_USE_ONLY, SHA256, digest};
+        let (alg, hash, algorithm) = if self.sha1 { (oids::SHA1_RSA, oids::SHA1, &SHA1_FOR_LEGACY_USE_ONLY) } else { (oids::SHA256_RSA, oids::SHA256, &SHA256) };
         let from = crate::store::now() - 60 * 86_400;
         let mut tbs = vec![asn1::explicit(0, &asn1::small_uint(2)), asn1::small_uint(7), asn1::alg(alg, Some(asn1::null())), self.issuer, asn1::seq(&[asn1::utc_time(from), asn1::utc_time(self.until)]), self.subject, spki];
         if !self.extensions.is_empty() {
             tbs.push(asn1::explicit(3, &asn1::seq(&self.extensions)));
         }
         let tbs = asn1::seq(&tbs);
-        let signature = rsa::PrivateKey::from_der(&key_der()).unwrap().sign(&rsa::digest_info(hash, &cert::digest(hash, &tbs).unwrap())).unwrap();
+        let signature = rsa::PrivateKey::from_der(&key_der()).unwrap().sign(&rsa::digest_info(hash, digest(algorithm, &tbs).as_ref())).unwrap();
         Cert::parse(&asn1::seq(&[tbs, asn1::alg(alg, Some(asn1::null())), asn1::tlv(asn1::BIT_STRING, &[&[0u8][..], &signature].concat())])).unwrap()
     }
 }

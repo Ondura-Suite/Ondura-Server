@@ -173,6 +173,13 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   are opened, and a structure with more elements than a message of its size
   can need is refused (each takes many times its own size in memory). The
   parts of a key file (PKCS#12) share 20 million rounds of key derivation.
+- **SHA-1 and MD5 prove nothing.** Two texts, certificates or PDF files with
+  the same SHA-1 hash can be made, so a signature over one doesn't count:
+  not for a message or a PDF, not for a certificate, a revocation list or a
+  SAML answer.
+- **Key files.** `smime.key` and `vapid.key` are made once. If one can't be
+  read, the server says so and doesn't write a new one over it, which would
+  lose everything sealed with the old one.
 - **What encrypted mail gives away.** Hidden (Bcc) recipients of a message
   the web app encrypts get a copy of their own, as the certificates a
   message is encrypted for can be read by everybody who gets it. Transport

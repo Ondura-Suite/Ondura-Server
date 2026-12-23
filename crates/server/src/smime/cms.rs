@@ -93,12 +93,17 @@ pub fn verify(p7: &[u8], detached: Option<&[u8]>) -> Result<Verified> {
     };
     let hash_alg = si.child(2)?.child(0)?.oid()?;
     let Some(digest) = cert::digest(&hash_alg, &v.content) else {
-        v.problem = Some("The signature uses a hash that isn't supported.".into());
+        // Two texts with the same SHA-1 or MD5 hash can be made: one gets
+        // signed, the other is shown.
+        let old = matches!(hash_alg.as_str(), oids::SHA1 | oids::MD5);
+        v.problem = Some(if old { "The signature was made with an outdated method that can be forged." } else { "The signature uses a hash that isn't supported." }.into());
         return Ok(v);
     };
-    // Signed attributes, then signature algorithm and value.
-    let attrs = si.find_context(0);
-    let rest: Vec<&Node> = si.children.iter().skip(3).filter(|c| c.context().is_none()).collect();
+    // Signed attributes, then signature algorithm and value. (The signer in
+    // front of them can be a [0] as well: the key identifier.)
+    let rest = si.children.get(3..).unwrap_or_default();
+    let attrs = rest.iter().find(|c| c.context() == Some(0));
+    let rest: Vec<&Node> = rest.iter().filter(|c| c.context().is_none()).collect();
     let (Some(sig_alg), Some(sig)) = (rest.first(), rest.get(1)) else { bail!("malformed signer") };
     let sig_alg = sig_alg.child(0)?.oid()?;
     let sig = sig.bytes();
@@ -405,6 +410,50 @@ mod tests {
         assert_eq!(v.signer.unwrap().emails[0], "niklas@example.com");
         let bad = verify(&p7, Some(b"Content-Type: text/plain\r\n\r\nHo\r\n")).unwrap();
         assert!(!bad.valid && bad.problem.unwrap().contains("changed"));
+    }
+
+    /// A signature with some of the signer's fields replaced: `(index, new)`.
+    fn with_fields(p7: &[u8], change: &[(usize, Vec<u8>)]) -> Vec<u8> {
+        let ci = asn1::parse(p7).unwrap();
+        let sd = ci.child(1).unwrap().child(0).unwrap();
+        let info = sd.child(4).unwrap().child(0).unwrap();
+        let fields: Vec<Vec<u8>> = info.children.iter().enumerate().map(|(i, c)| change.iter().find(|(at, _)| *at == i).map_or_else(|| c.raw.to_vec(), |(_, new)| new.clone())).collect();
+        let mut all: Vec<u8> = sd.children[..4].iter().flat_map(|c| c.raw.to_vec()).collect();
+        all.extend(asn1::set_of(&[asn1::seq(&fields)]));
+        asn1::seq(&[asn1::oid(oids::SIGNED_DATA), asn1::explicit(0, &asn1::tlv(asn1::SEQUENCE, &all))])
+    }
+
+    #[test]
+    fn a_signer_named_by_the_key_identifier() {
+        // Some programs name the certificate by its key (RFC 5652, 5.3).
+        let (c, k) = me();
+        let p7 = sign(b"Hallo", &c, &[], &k, 1_800_000_000).unwrap();
+        let by_key = with_fields(&p7, &[(1, asn1::implicit(0, false, c.key_id.as_deref().unwrap()))]);
+        let v = verify(&by_key, Some(b"Hallo")).unwrap();
+        assert!(v.valid && v.signing_time == Some(1_800_000_000), "{:?}", v.problem);
+        assert!(!verify(&by_key, Some(b"Hallo!")).unwrap().valid);
+        let nobody = with_fields(&p7, &[(1, asn1::implicit(0, false, b"another key"))]);
+        assert!(verify(&nobody, Some(b"Hallo")).unwrap().signer.is_none());
+    }
+
+    #[test]
+    fn hashes_that_can_be_forged_do_not_count() {
+        let (c, k) = me();
+        let key = super::super::rsa::PrivateKey::from_der(&testdata::key_der()).unwrap();
+        let p7 = sign(b"Hallo", &c, &[], &k, 1_800_000_000).unwrap();
+        for (oid, algorithm) in [(oids::SHA1, &ring::digest::SHA1_FOR_LEGACY_USE_ONLY), (oids::SHA256, &ring::digest::SHA256)] {
+            // The same signature as an older program makes it.
+            let hash = |d: &[u8]| ring::digest::digest(algorithm, d).as_ref().to_vec();
+            let attr = |oid: &str, value: Vec<u8>| asn1::seq(&[asn1::oid(oid), asn1::set_of(&[value])]);
+            let attrs = asn1::set_of(&[attr(oids::CONTENT_TYPE, asn1::oid(oids::DATA)), attr(oids::MESSAGE_DIGEST, asn1::octets(&hash(b"Hallo")))]);
+            let value = key.sign(&super::super::rsa::digest_info(oid, &hash(&attrs))).unwrap();
+            let mut signed = attrs;
+            signed[0] = 0xa0;
+            let p7 = with_fields(&p7, &[(2, asn1::alg(oid, None)), (3, signed), (4, asn1::alg(oids::RSA, None)), (5, asn1::octets(&value))]);
+            let v = verify(&p7, Some(b"Hallo")).unwrap();
+            assert_eq!(v.valid, oid == oids::SHA256, "{:?}", v.problem);
+            assert_eq!(v.problem.is_some_and(|p| p.contains("outdated")), oid == oids::SHA1);
+        }
     }
 
     #[test]

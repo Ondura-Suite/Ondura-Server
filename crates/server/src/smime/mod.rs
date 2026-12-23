@@ -51,6 +51,7 @@ pub mod oids {
     pub const P256: &str = "1.2.840.10045.3.1.7";
     pub const P384: &str = "1.3.132.0.34";
     pub const SHA1: &str = "1.3.14.3.2.26";
+    pub const MD5: &str = "1.2.840.113549.2.5";
     pub const SHA256: &str = "2.16.840.1.101.3.4.2.1";
     pub const SHA384: &str = "2.16.840.1.101.3.4.2.2";
     pub const SHA512: &str = "2.16.840.1.101.3.4.2.3";
@@ -924,7 +925,7 @@ fn crl_state(c: &Cert, issuer: &Cert, trust: &Trust, wanted: &mut Vec<String>) -
 
 /// The same by the certificate's OCSP responders.
 fn ocsp_state(c: &Cert, issuer: &Cert, trust: &Trust, wanted: &mut Vec<(String, String)>) -> Result<Revocation, i64> {
-    let Some(req) = ocsp::request(c, issuer) else { return Ok(Revocation::Pending) };
+    let req = ocsp::request(c, issuer);
     for base in &c.ocsp_urls {
         let url = ocsp::request_url(base, &req);
         let Some(data) = (trust.ocsp)(&url) else {

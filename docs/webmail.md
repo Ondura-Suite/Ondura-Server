@@ -359,7 +359,9 @@ included); each can be downloaded as a `.cer` file to hand to others.
   and enveloped data with AES or 3DES) are opened when shown, with a line above
   the message: *Encrypted*, *Signed by …* (green), with a doubt such as a
   certificate for another address or one that wasn't valid when signing
-  (amber), or *Signature not valid* (red). Clicking it shows signer, issuer,
+  (amber), or *Signature not valid* (red). That includes signatures over a
+  SHA-1 or MD5 hash, as very old programs make them: they can be forged.
+  Clicking it shows signer, issuer,
   validity, signing time, fingerprint and trust. When the administrator has
   added trusted root certificates (Admin Center → *S/MIME trust*), a signature
   shows as *verified* if the signer's certificate leads to one of them —

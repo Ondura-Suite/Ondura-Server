@@ -214,14 +214,9 @@ impl Cert {
         asn1::seq(&[self.issuer_raw.clone(), asn1::tlv(asn1::INTEGER, &self.serial)])
     }
 
-    /// Whether `issuer`'s key made this certificate's signature. One over a
-    /// SHA-1 hash doesn't count: a second certificate with the same hash can
-    /// be made.
+    /// Whether `issuer`'s key made this certificate's signature.
     pub fn signed_by(&self, issuer: &Cert) -> bool {
-        if self.issuer_raw != issuer.subject_raw || self.sig_alg == oids::SHA1_RSA {
-            return false;
-        }
-        verify_with(&issuer.key, &self.sig_alg, None, &self.tbs_raw, &self.signature)
+        self.issuer_raw == issuer.subject_raw && verify_with(&issuer.key, &self.sig_alg, None, &self.tbs_raw, &self.signature)
     }
 
     /// Whether the certificate may sign mail (no EKU, or e-mail protection
@@ -418,6 +413,7 @@ fn path_with(leaf: &Cert, pool: &[Cert], roots: &[Cert], at: i64, signed: &dyn F
 
 /// Check a signature over `data` with `key`. `sig_alg` is a signature
 /// algorithm or `rsaEncryption`, in which case `hash_alg` names the hash.
+/// One over a SHA-1 hash doesn't count (see `digest`).
 pub fn verify_with(key: &Key, sig_alg: &str, hash_alg: Option<&str>, data: &[u8], sig: &[u8]) -> bool {
     match key {
         Key::Rsa(k) => {
@@ -425,7 +421,6 @@ pub fn verify_with(key: &Key, sig_alg: &str, hash_alg: Option<&str>, data: &[u8]
                 oids::SHA256_RSA => oids::SHA256,
                 oids::SHA384_RSA => oids::SHA384,
                 oids::SHA512_RSA => oids::SHA512,
-                oids::SHA1_RSA => oids::SHA1,
                 oids::RSA => match hash_alg {
                     Some(h) => h,
                     None => return false,
@@ -450,13 +445,14 @@ pub fn verify_with(key: &Key, sig_alg: &str, hash_alg: Option<&str>, data: &[u8]
     }
 }
 
-/// Hash `data` with the algorithm named by its OID.
+/// Hash `data`, for a signature, with the algorithm named by its OID. Not
+/// with SHA-1: two texts or certificates with the same hash can be made, and
+/// a signature under the one then fits the other.
 pub fn digest(hash_oid: &str, data: &[u8]) -> Option<Vec<u8>> {
     let alg = match hash_oid {
         oids::SHA256 => &ring::digest::SHA256,
         oids::SHA384 => &ring::digest::SHA384,
         oids::SHA512 => &ring::digest::SHA512,
-        oids::SHA1 => &ring::digest::SHA1_FOR_LEGACY_USE_ONLY,
         _ => return None,
     };
     Some(ring::digest::digest(alg, data).as_ref().to_vec())
