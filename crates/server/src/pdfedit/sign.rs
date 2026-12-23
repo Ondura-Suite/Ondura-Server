@@ -10,7 +10,8 @@
 //! says whether the file was changed after signing.
 
 use super::*;
-use crate::smime::cert::Cert;
+use crate::smime::cert::{self, Cert};
+use crate::smime::cms;
 use crate::smime::key::PrivateKey;
 
 /// Room for the signature (bytes; written as hex, twice as long).
@@ -150,6 +151,14 @@ pub struct SignatureInfo {
     pub valid: bool,
     /// Nothing was added to the file after signing.
     pub whole: bool,
+    /// The certificate leads to one the administrator trusts. Without that
+    /// the names are what the signer wrote into a certificate of their own.
+    pub trusted: bool,
+    /// The certificate wasn't valid when it was used.
+    pub expired: bool,
+    /// Why it doesn't hold: `changed` (what was signed), `parts` (some of
+    /// the file isn't covered) or `other`, with `problem` in words.
+    pub cause: Option<&'static str>,
     pub problem: Option<String>,
 }
 
@@ -169,8 +178,9 @@ fn signed_range(data: &[u8], range: &[Obj], contents: &[u8]) -> Option<(std::ops
     (own && data[..gap].trim_ascii_end().ends_with(b"/Contents")).then_some((0..gap, after..end))
 }
 
-/// The signatures of a file, checked.
-pub fn signatures(data: &[u8]) -> Result<Vec<SignatureInfo>> {
+/// The signatures of a file, checked; `roots` are the certificates the
+/// administrator trusts.
+pub fn signatures(data: &[u8], roots: &[Cert]) -> Result<Vec<SignatureInfo>> {
     let pdf = Pdf::load(data)?;
     let root = pdf.rdict(pdf.trailer.get("Root"));
     let form = pdf.rdict(root.get("AcroForm"));
@@ -198,9 +208,10 @@ pub fn signatures(data: &[u8]) -> Result<Vec<SignatureInfo>> {
         let v = pdf.rdict(d.get("V"));
         let Some(Obj::Str(contents)) = v.get("Contents").map(|c| pdf.resolve(c)) else { continue };
         let range: Vec<Obj> = v.get("ByteRange").map(|r| pdf.resolve(r)).and_then(|r| r.array().map(|a| a.iter().map(|x| pdf.resolve(x)).collect())).unwrap_or_default();
-        let mut info = SignatureInfo { field: full, name: text_at(&pdf, &v, "Name"), reason: text_at(&pdf, &v, "Reason"), signer: String::new(), email: String::new(), issuer: String::new(), time: None, valid: false, whole: false, problem: None };
+        let mut info = SignatureInfo { field: full, name: text_at(&pdf, &v, "Name"), reason: text_at(&pdf, &v, "Reason"), signer: String::new(), email: String::new(), issuer: String::new(), time: None, valid: false, whole: false, trusted: false, expired: false, cause: None, problem: None };
         let Some((before, after)) = signed_range(data, &range, &contents) else {
             info.problem = Some("The signature leaves out parts of the file.".into());
+            info.cause = Some("parts");
             out.push(info);
             continue;
         };
@@ -208,7 +219,7 @@ pub fn signatures(data: &[u8]) -> Result<Vec<SignatureInfo>> {
         let signed = [&data[before], &data[after]].concat();
         // The DER inside the zero padding.
         let p7 = der_prefix(&contents).unwrap_or(&contents);
-        match crate::smime::cms::verify(p7, Some(&signed)) {
+        match cms::verify(p7, Some(&signed)) {
             Ok(r) => {
                 if let Some(c) = &r.signer {
                     info.signer = c.subject.clone();
@@ -217,13 +228,20 @@ pub fn signatures(data: &[u8]) -> Result<Vec<SignatureInfo>> {
                 }
                 info.time = r.signing_time;
                 info.valid = r.valid;
-                info.problem = r.problem;
-                let at = r.signing_time.unwrap_or_else(crate::store::now);
-                if r.valid && r.signer.is_some_and(|c| !c.valid_at(at)) {
-                    info.problem = Some("The certificate wasn't valid when it was used.".into());
+                if !r.valid {
+                    let changed = r.problem.as_deref().is_some_and(|p| p == cms::CHANGED || p == cms::MISMATCH);
+                    info.cause = Some(if changed { "changed" } else { "other" });
+                } else if let Some(c) = &r.signer {
+                    let at = r.signing_time.unwrap_or_else(crate::store::now);
+                    info.expired = !c.valid_at(at);
+                    info.trusted = cert::chains_to(c, &r.certs, roots, at);
                 }
+                info.problem = r.problem;
             }
-            Err(e) => info.problem = Some(e.to_string()),
+            Err(e) => {
+                info.problem = Some(e.to_string());
+                info.cause = Some("other");
+            }
         }
         out.push(info);
     }
@@ -257,16 +275,20 @@ mod tests {
         let key = id.key().unwrap();
         let t = crate::store::now();
         let one = sign(&orig, &id.cert, &id.chain, &key, t, "Anna Becker", "Freigabe", Some(Place { page: 0, rect: [300.0, 100.0, 500.0, 150.0] })).unwrap();
-        let sigs = signatures(&one).unwrap();
+        let sigs = signatures(&one, &[]).unwrap();
         assert_eq!(sigs.len(), 1);
-        assert!(sigs[0].valid && sigs[0].whole, "{:?}", sigs[0]);
+        assert!(sigs[0].valid && sigs[0].whole && !sigs[0].expired && sigs[0].cause.is_none(), "{:?}", sigs[0]);
+        // Who signed is only known with a certificate the server trusts.
+        assert!(!sigs[0].trusted);
+        assert!(!signatures(&one, &[Cert::parse(&td::cert2_der()).unwrap()]).unwrap()[0].trusted);
+        assert!(signatures(&one, std::slice::from_ref(&id.cert)).unwrap()[0].trusted);
         assert_eq!((sigs[0].name.as_str(), sigs[0].reason.as_str()), ("Anna Becker", "Freigabe"));
         // The page and its text are still there, the field is read as signed.
         let st = State::parse(&read_pdf(&one).unwrap());
         assert!(st.file.signed && st.pages.len() == 1);
         // A second signature keeps the first valid; a later edit is noticed.
         let two = sign(&one, &id.cert, &id.chain, &key, t, "Anna Becker", "", None).unwrap();
-        let sigs = signatures(&two).unwrap();
+        let sigs = signatures(&two, &[]).unwrap();
         assert_eq!(sigs.len(), 2);
         assert!(sigs.iter().all(|s| s.valid));
         assert_eq!(sigs.iter().filter(|s| s.whole).count(), 1);
@@ -274,7 +296,8 @@ mod tests {
         let mut bad = one.clone();
         let p = find(&bad, b"Oeffentlich", 0).unwrap();
         bad[p] = b'X';
-        assert!(!signatures(&bad).unwrap()[0].valid);
+        let found = signatures(&bad, std::slice::from_ref(&id.cert)).unwrap();
+        assert!(!found[0].valid && !found[0].trusted && found[0].cause == Some("changed"), "{:?}", found[0]);
     }
 
     #[test]
@@ -296,7 +319,7 @@ mod tests {
             assert_eq!(text.len(), close - open);
             f[open..close].copy_from_slice(text.as_bytes());
             change(&mut f);
-            signatures(&f).unwrap().into_iter().map(|s| (s.valid, s.problem.is_some())).collect::<Vec<_>>()
+            signatures(&f, &[]).unwrap().into_iter().map(|s| (s.valid, s.problem.is_some())).collect::<Vec<_>>()
         };
         let none = |_: &mut Vec<u8>| ();
         assert_eq!(with([0, gap, after, rest], &none), [(true, false)]);
@@ -334,7 +357,7 @@ mod tests {
         let from = wrapped(wrapped(after as usize).0).0;
         let (length, forged) = wrapped(from);
         assert_eq!(length, from);
-        let found = signatures(&forged).unwrap();
+        let found = signatures(&forged, &[]).unwrap();
         assert!(found.len() == 1 && !found[0].valid && found[0].problem.is_some(), "{found:?}");
         // Something else than digits in the signature's own string.
         assert!(with([0, gap, after, rest], &|f: &mut Vec<u8>| f[after as usize - 40] = b'(').iter().all(|(valid, _)| !valid));

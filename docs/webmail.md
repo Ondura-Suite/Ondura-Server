@@ -354,14 +354,17 @@ included); each can be downloaded as a `.cer` file to hand to others.
   imported. For others one from correctly signed mail of theirs is used: the
   newest from a trusted issuer, otherwise the first one seen that is still
   valid (to take a newer one, remove the old one in Settings). If a recipient
-  has none, the composer asks whether to send unencrypted.
+  has none, the composer asks whether to send unencrypted. A reply to an
+  encrypted message, and forwarding one, starts with **Encrypt** on, as it
+  quotes what was encrypted.
 - **Reading:** signed and encrypted messages (multipart/signed, opaque signed
   and enveloped data with AES or 3DES) are opened when shown, with a line above
-  the message: *Encrypted*, *Signed by …* (green), with a doubt such as a
-  certificate for another address or one that wasn't valid when signing
-  (amber), or *Signature not valid* (red). That includes signatures over a
-  SHA-1 or MD5 hash, as very old programs make them: they can be forged.
-  Clicking it shows signer, issuer,
+  the message: *Encrypted*, *Signed by …* (green when the issuer is trusted,
+  grey when nothing says who issues certificates here, see below), with a
+  doubt such as a certificate for another address or one that wasn't valid
+  when signing (amber), or *Signature not valid* (red). That includes
+  signatures over a SHA-1 or MD5 hash, as very old programs make them: they
+  can be forged. Clicking it shows signer, issuer,
   validity, signing time, fingerprint and trust. When the administrator has
   added trusted root certificates (Admin Center → *S/MIME trust*), a signature
   shows as *verified* if the signer's certificate leads to one of them —
@@ -374,7 +377,8 @@ included); each can be downloaded as a `.cer` file to hand to others.
   critical rule the server doesn't know doesn't count. Otherwise it shows
   *issuer not trusted* in amber. Without trusted roots nothing is checked: a
   valid signature then proves the message is unchanged and was made with that
-  certificate, not who owns it. Of the signed part only the headers about its
+  certificate, not who owns it, so the line stays grey and says *issuer not
+  checked* or *self-made certificate*. Of the signed part only the headers about its
   content are used; a second From or Subject in it is left out.
 - **Certificates of others** from valid signatures whose address matches the
   sender are remembered per account (Settings, where they can be removed).
@@ -1449,6 +1453,23 @@ the page (with service and person) and can cancel it. The service of a
 booking is kept in `booking_services`; `GET /book/<link>` takes
 `service=` and `staff=` and answers `services` and `staff`, `POST` takes
 `service` and `staff`.
+
+**Colleagues are asked first.** A page shows anyone with the link when its
+people are free and sends invitations in their name, so whoever is named in
+the team of somebody else's page gets a bell notice (`act_booking_ask`) and
+the question at the top of their *Bookings*: *Agree*, *Decline*, and later
+*Leave*. Until they agree nothing of theirs shows on the page and nobody can
+book them. The page's owner sees who hasn't answered and gets a notice with
+the answer (`act_booking_yes`, `act_booking_no`). A no stays when the owner
+takes the person out and in again; the person can still agree later.
+Bookings made before somebody left stay in the calendar. Shared mailboxes
+and rooms, where nobody signs in, can be named by who has full access to
+them and may send as them, and take bookings as long as that is so. Teams of
+pages made up to 1.1.100 count as agreed. Table `booking_staff` (page,
+account, `asked`/`yes`/`no`); `GET /mail/api/bookings` answers `teams` (pages
+of colleagues that name this account: `state`, own `bookings`) and `team` in
+each page (`email`, `name`, `state`, `gone` without a calendar here), `POST
+…/bookings/team` (`{ "id", "join" }`) answers.
 
 Free times are the bookable hours minus everything busy in all of the
 owner's calendars (free and cancelled items left out, with the buffer) and

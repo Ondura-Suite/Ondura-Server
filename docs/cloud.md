@@ -1131,11 +1131,15 @@ sessions, versions, conflict handling, unsaved-edit writes and endpoints;
   signatures stay valid. Checked with poppler's `pdfsig` ("Signature is
   Valid"). `POST /mail/api/cloud/office/sign { item, page, rect?, reason? }`.
   *🛡* lists a file's signatures (`GET …/office/signatures?item=`): signer,
-  address, issuer, time, reason, whether the signature matches and whether
-  the file was changed after signing. A signature has to be over everything
-  but its own value: one that leaves out more of the file is not valid. The
-  certificate chain isn't checked against trusted roots here. Recorded as
-  `pdf.sign`.
+  address, issuer, time, reason, whether the signature matches (`valid`,
+  otherwise `cause`: `changed`, `parts` or `other`), whether it still covers
+  the whole file (`whole`), whether the certificate leads to a trusted root
+  (`trusted`; Admin Center → *S/MIME trust*, the same as for mail) and
+  whether it had run out (`expired`). A green check needs all of them.
+  Anybody can make a certificate with any name in it, so without a trusted
+  root the list says that nobody confirms who signed. A signature has to be
+  over everything but its own value: one that leaves out more of the file is
+  not valid. Recorded as `pdf.sign`.
 - **Not edited:** encrypted files can't be opened; existing annotations of
   other kinds (stamps, links, shapes…) and pushbuttons and signature fields
   stay and are shown as part of the page. Streams packed with Flate, LZW or

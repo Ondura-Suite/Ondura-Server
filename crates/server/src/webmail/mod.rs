@@ -971,6 +971,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/bookings") => bookings_api::save(app, user, body),
         (&Method::POST, "/bookings/delete") => bookings_api::delete(app, user, body),
         (&Method::POST, "/bookings/cancel") => bookings_api::cancel(app, user, body).await,
+        (&Method::POST, "/bookings/team") => bookings_api::answer(app, user, body),
         (&Method::POST, "/forms") => forms_api::save(app, user, body),
         (&Method::POST, "/forms/delete") => forms_api::delete(app, user, body),
         (&Method::POST, "/forms/responses/delete") => forms_api::delete_responses(app, user, body),

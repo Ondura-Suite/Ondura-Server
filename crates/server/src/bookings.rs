@@ -17,7 +17,9 @@
 //! they book; otherwise (or when they choose "anyone") the free person
 //! with the fewest bookings that day takes it. A booking then goes into
 //! that person's calendar, with them as organizer; the service it was for
-//! is kept in `booking_services`.
+//! is kept in `booking_services`. Nobody is put in a team without agreeing
+//! (`booking_staff`): the page shows anyone with the link when they are
+//! free, and sends invitations in their name.
 //!
 //! Free times are the weekly hours minus everything busy in the owner's
 //! calendars (with the buffer). A booking becomes a meeting in the owner's
@@ -62,6 +64,38 @@ pub struct Booking {
     #[serde(skip)]
     pub cancel_token: String,
     pub created: i64,
+}
+
+/// Where a colleague named in the team of somebody's page stands. Only who
+/// agreed takes bookings.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Consent {
+    Asked,
+    Yes,
+    No,
+}
+
+impl Consent {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Consent::Asked => "asked",
+            Consent::Yes => "yes",
+            Consent::No => "no",
+        }
+    }
+
+    fn of(s: &str) -> Consent {
+        match s {
+            "yes" => Consent::Yes,
+            "no" => Consent::No,
+            _ => Consent::Asked,
+        }
+    }
+}
+
+/// The addresses in the team of a page.
+pub fn team(spec: &Value) -> Vec<&str> {
+    spec.get("staff").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).collect()).unwrap_or_default()
 }
 
 fn clip(s: &str, n: usize) -> String {
@@ -292,9 +326,87 @@ impl Store {
         let tx = db.transaction()?;
         tx.execute("DELETE FROM booking_services WHERE booking_id IN (SELECT id FROM bookings WHERE page_id = ?1)", [id])?;
         tx.execute("DELETE FROM bookings WHERE page_id = ?1", [id])?;
+        tx.execute("DELETE FROM booking_staff WHERE page_id = ?1", [id])?;
         tx.execute("DELETE FROM booking_pages WHERE id = ?1", [id])?;
         tx.commit()?;
         Ok(())
+    }
+
+    /// Where the people named in a page's team stand, by account.
+    pub fn booking_consents(&self, page: i64) -> Result<Vec<(i64, Consent)>> {
+        let db = self.db_read();
+        let st = db.prepare("SELECT user_id, state FROM booking_staff WHERE page_id = ?1")?;
+        st.query_map([page], |r| Ok((r.get(0)?, Consent::of(&r.get::<_, String>(1)?))))
+    }
+
+    /// The pages whose team an account was asked to join, with its answer.
+    pub fn booking_teams_of(&self, user: i64) -> Result<Vec<(Page, Consent)>> {
+        let rows: Vec<(i64, Consent)> = {
+            let db = self.db_read();
+            let st = db.prepare("SELECT page_id, state FROM booking_staff WHERE user_id = ?1 ORDER BY page_id DESC")?;
+            st.query_map([user], |r| Ok((r.get(0)?, Consent::of(&r.get::<_, String>(1)?))))?
+        };
+        let mut out = Vec::new();
+        for (page, consent) in rows {
+            if let Some(p) = self.booking_page(page)? {
+                out.push((p, consent));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Names an account in the team of a page: true the first time, when it
+    /// has to be asked.
+    pub fn ask_booking_staff(&self, page: i64, user: i64) -> Result<bool> {
+        let new = self.db().execute(
+            "INSERT INTO booking_staff (page_id, user_id, state, changed) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (page_id, user_id) DO NOTHING",
+            params![page, user, Consent::Asked.as_str(), now()],
+        )?;
+        Ok(new > 0)
+    }
+
+    /// Who agreed and isn't in the team any more is asked again when named
+    /// again. Who was asked or said no isn't: taking somebody out and in
+    /// doesn't knock a second time.
+    pub fn keep_booking_staff(&self, page: i64, team: &[i64]) -> Result<()> {
+        for (user, consent) in self.booking_consents(page)? {
+            if consent == Consent::Yes && !team.contains(&user) {
+                self.db().execute("DELETE FROM booking_staff WHERE page_id = ?1 AND user_id = ?2", [page, user])?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Somebody's answer; none when nobody asked, else whether it is new.
+    pub fn answer_booking_staff(&self, page: i64, user: i64, yes: bool) -> Result<Option<bool>> {
+        let to = if yes { Consent::Yes } else { Consent::No };
+        let Some((_, before)) = self.booking_consents(page)?.into_iter().find(|(u, _)| *u == user) else { return Ok(None) };
+        if before == to {
+            return Ok(Some(false));
+        }
+        self.db().execute("UPDATE booking_staff SET state = ?3, changed = ?4 WHERE page_id = ?1 AND user_id = ?2", params![page, user, to.as_str(), now()])?;
+        Ok(Some(true))
+    }
+
+    /// Up to 1.1.100 nobody was asked: who was in a team then stays in it
+    /// (and can leave it).
+    pub(crate) fn take_over_booking_teams(&self) -> Result<()> {
+        const DONE: &str = "booking_teams_asked";
+        if self.get_meta(DONE)?.is_some() {
+            return Ok(());
+        }
+        let pages: Vec<(i64, i64, String)> = self.db().query_all("SELECT id, owner_id, spec FROM booking_pages", params![], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        for (page, owner, spec) in pages {
+            let spec: Value = serde_json::from_str(&spec).unwrap_or(Value::Null);
+            for address in team(&spec) {
+                if let Some(u) = self.user_by_email(address)?.filter(|u| u.id != owner)
+                    && self.ask_booking_staff(page, u.id)?
+                {
+                    self.answer_booking_staff(page, u.id, true)?;
+                }
+            }
+        }
+        self.set_meta(DONE, "1")
     }
 
     #[allow(clippy::too_many_arguments)]

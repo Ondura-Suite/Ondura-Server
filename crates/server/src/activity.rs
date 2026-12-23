@@ -19,7 +19,8 @@ const KEEP: i64 = 200;
 pub struct Activity {
     pub id: i64,
     /// `mention`, `doc_shared`, `notebook_shared`, `folder_access`, `library_member`,
-    /// `calendar_shared`, `approval_requested`, `approved` or `rejected`.
+    /// `calendar_shared`, `approval_requested`, `approved`, `rejected`, `booking`,
+    /// `booking_ask` and others: the web app has a sentence `act_<kind>` for each.
     pub kind: String,
     /// Display name of the person who caused it.
     pub actor: String,

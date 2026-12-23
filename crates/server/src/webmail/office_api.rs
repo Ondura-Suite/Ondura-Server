@@ -686,7 +686,7 @@ pub fn signatures(app: &Shared, user: &User, query: &str) -> ApiResult {
         return Err(bad("The file is too large to check here."));
     }
     let data = std::fs::read(&path).map_err(|e| internal(e.into()))?;
-    let list = officejob::pdf_signatures(&Who::User(user).key(), &data).map_err(unreadable)?;
+    let list = officejob::pdf_signatures(&Who::User(user).key(), &data, &app.store.smime_root_certs()).map_err(unreadable)?;
     Ok(json!({ "signatures": list }))
 }
 

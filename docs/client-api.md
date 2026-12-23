@@ -126,11 +126,19 @@ Meet (`/api/v1/chats`, `/chat/…`, `/chat/file`, `/chat/wait`, presence
 server and people answer through the form's link). Mutating calls
 need no `X-Ondura-Mail` header here; `X-Ondura-Client` serves the same purpose.
 App passwords work like the account password, so accounts with two-step
-sign-in use an app password. One thing they don't do alone: `POST
-/api/v1/security/app-password` from a client signed in with an app password
-takes the account password as `password` beside `name` (`403` without it or
-with a wrong one, counted like a failed sign-in). Listing and revoking app
-passwords stay as they are.
+sign-in use an app password. Some things a client signed in with one can't
+do, or not alone:
+
+- `POST /api/v1/security/app-password` takes the account password as
+  `password` beside `name` (`403` without it or with a wrong one, counted
+  like a failed sign-in). Listing and revoking app passwords stay as they
+  are.
+- `POST /api/v1/security/2fa/disable` takes `password` and `code`: a code
+  from the authenticator app or a recovery code (`403` without it, with a
+  wrong one or one used before, `429` after too many wrong ones).
+- `POST /api/v1/passkeys/begin`, `/finish` and `/delete` answer `403`:
+  passkeys are added and removed in the web app. Listing and renaming them
+  work.
 
 ## Sign-in through the browser
 

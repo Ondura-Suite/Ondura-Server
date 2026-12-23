@@ -228,9 +228,12 @@ pub fn pdf_sign(who: &str, kept: &[u8], text: &str, uploads: &[(String, Vec<u8>)
     Ok(run(&Job::PdfSign { uploads: names(uploads), seal }, &files)?.files.pop().unwrap_or_default())
 }
 
-/// The signatures of a PDF, checked.
-pub fn pdf_signatures(who: &str, data: &[u8]) -> Result<Value, Refused> {
-    note(who, Job::PdfSignatures, &[data])
+/// The signatures of a PDF, checked; `roots` are the certificates the
+/// administrator trusts.
+pub fn pdf_signatures(who: &str, data: &[u8], roots: &[Cert]) -> Result<Value, Refused> {
+    let mut files = vec![data];
+    files.extend(roots.iter().map(|c| c.der.as_slice()));
+    note(who, Job::PdfSignatures, &files)
 }
 
 fn file(who: &str, job: Job, files: &[&[u8]]) -> Result<Vec<u8>, Refused> {
@@ -297,7 +300,10 @@ fn work(job: &Job, files: &[&[u8]]) -> Result<Answer, Refused> {
             let place = seal.place.map(|(page, rect)| pdfedit::Place { page, rect });
             pdfedit::sign(&current, signer, chain, &key, seal.at, &seal.name, &seal.reason, place).map_err(broken)?.into()
         }
-        Job::PdfSignatures => json!(pdfedit::signatures(data).map_err(broken)?).into(),
+        Job::PdfSignatures => {
+            let roots: Vec<Cert> = files.iter().skip(1).filter_map(|d| Cert::parse(d).ok()).collect();
+            json!(pdfedit::signatures(data, &roots).map_err(broken)?).into()
+        }
     })
 }
 

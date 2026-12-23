@@ -53,6 +53,10 @@ pub fn sign(content: &[u8], signer: &Cert, chain: &[Cert], key: &PrivateKey, now
     Ok(asn1::seq(&[asn1::oid(oids::SIGNED_DATA), asn1::explicit(0, &signed_data)]))
 }
 
+/// `Verified::problem` when it isn't what was signed (any more).
+pub const CHANGED: &str = "The message was changed after it was signed.";
+pub const MISMATCH: &str = "The signature doesn't match.";
+
 /// The outcome of checking a signature.
 #[derive(Debug, Clone)]
 pub struct Verified {
@@ -122,7 +126,7 @@ pub fn verify(p7: &[u8], detached: Option<&[u8]>) -> Result<Verified> {
                 }
             }
             if !digest_ok || !type_ok {
-                v.problem = Some("The message was changed after it was signed.".into());
+                v.problem = Some(CHANGED.into());
                 return Ok(v);
             }
             let mut b = a.raw.to_vec();
@@ -132,14 +136,14 @@ pub fn verify(p7: &[u8], detached: Option<&[u8]>) -> Result<Verified> {
         // Without attributes the signature is over the content itself. The
         // attributes of another signature mustn't pass as such content.
         None if is_attributes(&v.content) => {
-            v.problem = Some("The signature doesn't match.".into());
+            v.problem = Some(MISMATCH.into());
             return Ok(v);
         }
         None => v.content.clone(),
     };
     v.valid = cert::verify_with(&signer.key, &sig_alg, Some(&hash_alg), &signed_bytes, &sig);
     if !v.valid {
-        v.problem = Some("The signature doesn't match.".into());
+        v.problem = Some(MISMATCH.into());
     }
     Ok(v)
 }

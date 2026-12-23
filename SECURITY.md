@@ -396,9 +396,18 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   rule can ask for app passwords without two-step sign-in as well.
 - **App passwords don't multiply.** An app password reaches what its app
   needs (over `/api/v1` nearly all of the web app), but it can't change
-  the password, the second step or passkeys, and it can't make another
-  app password without the account password. A stolen one ends when it
-  is revoked.
+  the password or make another app password without the account password.
+  It does without the second step itself, so it can't take that away
+  either: switching two-step sign-in off takes the account password and a
+  code, and passkeys are added and removed in the web app only. A stolen
+  one ends when it is revoked.
+- **Booking pages of a team.** Such a page shows anyone with its link when
+  the people in the team are free, puts meetings into their calendars and
+  sends the invitations in their name. Who makes the page can name a
+  colleague, but the colleague has to agree first (`booking_staff`) and can
+  leave again; until then nothing of theirs shows. A shared mailbox or a
+  room, where nobody signs in to agree, can be named only by somebody with
+  full access to it who may send as it.
 - **External tools.** `ffmpeg`, `pdftoppm`, `pdftotext`, `tesseract` and
   `heif-convert` read uploaded files in a box of their own (`sandbox.rs`,
   Landlock and seccomp): the file system is read-only, only the system's

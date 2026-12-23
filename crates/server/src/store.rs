@@ -824,6 +824,14 @@ CREATE TABLE IF NOT EXISTS booking_services (
     booking_id INTEGER PRIMARY KEY,
     service TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS booking_staff (
+    page_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    state TEXT NOT NULL,
+    changed INTEGER NOT NULL,
+    PRIMARY KEY (page_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS booking_staff_user ON booking_staff(user_id);
 CREATE TABLE IF NOT EXISTS page_templates (
     id INTEGER PRIMARY KEY,
     owner_id INTEGER NOT NULL,
@@ -2508,6 +2516,7 @@ impl Store {
         // Data from before managers were linked by account: link them now.
         store.link_managers().context("link managers to their accounts")?;
         store.mark_old_push_subscriptions().context("mark older push subscriptions")?;
+        store.take_over_booking_teams().context("take over the teams of booking pages")?;
         Ok(store)
     }
 
@@ -2790,6 +2799,7 @@ impl Store {
         tx.execute("DELETE FROM online_archives WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM online_archive_folders WHERE user_id = ?1", [id])?;
         tx.execute("DELETE FROM held_items WHERE user_id = ?1", [id])?;
+        tx.execute("DELETE FROM booking_staff WHERE user_id = ?1 OR page_id IN (SELECT id FROM booking_pages WHERE owner_id = ?1)", [id])?;
         tx.execute("DELETE FROM booking_pages WHERE owner_id = ?1", [id])?;
         // What they wrote stays with the others in the conversation; what was
         // only for them, or still to be sent for them, goes.

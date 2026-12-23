@@ -116,6 +116,13 @@ async fn route(app: Shared, user: User, method: Method, rest: &str, query: &str,
         // account after the first is revoked. That takes the account
         // password (or the web app, which has it and the second step).
         (&Method::POST, "/security/app-password") if own_app_password(&app, &user, headers).is_some() => webmail::json_response(confirmed_app_password(&app, &user, &body)),
+        // The second step isn't switched off, or replaced by a passkey of
+        // somebody else, with a password that is made to do without it:
+        // together with the account password that would open the account.
+        (&Method::POST, "/security/2fa/disable") if own_app_password(&app, &user, headers).is_some() => webmail::json_response(confirmed_two_step_disable(&app, &user, &body)),
+        (&Method::POST, "/passkeys/begin" | "/passkeys/finish" | "/passkeys/delete") if own_app_password(&app, &user, headers).is_some() => {
+            webmail::json_response(Err((StatusCode::FORBIDDEN, "Passkeys are added and removed in the web app.".into())))
+        }
         // Avatars: set/remove the caller's own, fetch anyone's by id or email.
         (&Method::POST, "/avatar") => set_avatar(&app, user.id, content_type_header(headers), &body),
         (&Method::DELETE, "/avatar") => delete_avatar(&app, user.id),
@@ -186,6 +193,26 @@ fn confirmed_app_password(app: &Shared, user: &User, body: &Bytes) -> Result<Val
     }
     webmail::settings_api::check_password(app, user, &password)?;
     webmail::settings_api::create_app_password(app, user, body)
+}
+
+/// `POST /api/v1/security/2fa/disable { password, code }` from a client signed
+/// in with an app password: see the route.
+fn confirmed_two_step_disable(app: &Shared, user: &User, body: &Bytes) -> Result<Value, (StatusCode, String)> {
+    use crate::totp::CodeCheck;
+    let given: Value = serde_json::from_slice(body).unwrap_or_default();
+    let text = |k: &str| given[k].as_str().map(str::trim).unwrap_or_default().to_string();
+    let refused = |m: &str| Err((StatusCode::FORBIDDEN, m.to_string()));
+    webmail::settings_api::check_password(app, user, &text("password"))?;
+    let code = text("code");
+    if code.is_empty() {
+        return refused("Enter a code from your authenticator app as well. Without a field for it, turn two-step sign-in off in the web app.");
+    }
+    match app.store.totp_check(user.id, &code).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))? {
+        CodeCheck::Ok => webmail::settings_api::two_step_disable(app, user, body),
+        CodeCheck::Wrong => refused("The code is not correct."),
+        CodeCheck::Used => refused("This code was used already. Wait for the next code in your app."),
+        CodeCheck::Locked(_) => Err((StatusCode::TOO_MANY_REQUESTS, "Too many wrong codes. Try again later.".into())),
+    }
 }
 
 /// `POST /api/v1/app-password { name }`: see the route.
@@ -635,6 +662,37 @@ mod tests {
         let (st, _, _) = call(&app, &own, Method::POST, "/api/v1/security/app-password", "", json!({ "name": "Tablet" })).await;
         assert_eq!(st, StatusCode::OK);
         assert_eq!(count(), 3);
+    }
+
+    #[tokio::test]
+    async fn an_app_password_leaves_the_second_step_alone() {
+        let (app, user) = App::test();
+        let secret = app.store.totp_begin(user.id).unwrap();
+        let key = crate::totp::base32_decode(&secret).unwrap();
+        let code = |steps: i64| format!("{:06}", crate::totp::code_at(&key, crate::store::now() / 30 + steps));
+        let recovery = app.store.totp_enable(user.id, &code(0)).unwrap();
+        let pw = app.store.create_mail_app_password(user.id, "Ondura (PC)").unwrap();
+        let mut h = HeaderMap::new();
+        h.insert(CLIENT_HEADER, HeaderValue::from_static("Ondura/test"));
+        h.insert(AUTHORIZATION, HeaderValue::from_str(&basic(&user.email, &pw)).unwrap());
+        let off = "/api/v1/security/2fa/disable";
+        // The account password alone, a wrong or used code, a code alone.
+        for body in [json!({ "password": "secret" }), json!({ "password": "secret", "code": "12345" }), json!({ "password": "secret", "code": code(0) }), json!({ "password": "wrong", "code": code(1) })] {
+            let (st, _, _) = call(&app, &h, Method::POST, off, "", body).await;
+            assert_eq!(st, StatusCode::FORBIDDEN);
+        }
+        assert!(app.store.totp_enabled(user.id).unwrap());
+        // Passkeys are the web app's: added here they would replace the code.
+        for path in ["begin", "finish", "delete"] {
+            let (st, _, _) = call(&app, &h, Method::POST, &format!("/api/v1/passkeys/{path}"), "", json!({ "password": "secret", "id": 1 })).await;
+            assert_eq!(st, StatusCode::FORBIDDEN, "{path}");
+        }
+        let (st, _, _) = call(&app, &h, Method::GET, "/api/v1/passkeys", "", Value::Null).await;
+        assert_eq!(st, StatusCode::OK);
+        // With both it goes through; a recovery code does as well.
+        let (st, _, _) = call(&app, &h, Method::POST, off, "", json!({ "password": "secret", "code": recovery[0] })).await;
+        assert_eq!(st, StatusCode::OK);
+        assert!(!app.store.totp_enabled(user.id).unwrap());
     }
 
     #[tokio::test]
