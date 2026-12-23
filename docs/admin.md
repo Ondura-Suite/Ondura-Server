@@ -36,7 +36,7 @@ Contents:
 - A host name for the server, e.g. `mail.example.com`, with A/AAAA records pointing to it and **reverse DNS (PTR)** of the server's addresses set to the same name. Many receiving servers reject mail from addresses without matching reverse DNS; most hosting providers let you set it in their console.
 - Outgoing connections on port 25. Some providers block it for new accounts until you ask; without it, set a relay (see [Mail flow](#mail-flow)).
 - Outgoing HTTPS (port 443) to the browsers' push services (e.g. `fcm.googleapis.com`, `*.push.services.mozilla.com`, `*.push.apple.com`) if people turn on push notifications. The server's VAPID key is created on first use in `<data_dir>/vapid.key`; keep it with the backups, since a new key invalidates every browser's subscription.
-- Back up `<data_dir>/smime.key` too: it seals the S/MIME private keys people imported, and without it those keys (and the mail encrypted for them) can't be opened on this server any more.
+- Back up `<data_dir>/smime.key` too: it seals the S/MIME private keys people imported, and without it those keys (and the mail encrypted for them) can't be opened on this server any more. The server makes a new one only where there is none; if the file can't be read (wrong owner after a restore), S/MIME reports that and the file stays as it is.
 - Free ports **25** (SMTP), **465** and **587** (submission), **443** (HTTPS) and **80** (redirect, certificate renewal). Stop other mail servers first, e.g. `systemctl disable --now postfix` or `exim4`.
 - For Meet calls between different networks: **UDP 3478** (STUN/TURN) and **UDP 49160–49260** (relayed media) open towards the server, see [Calls](#calls-stun-and-turn). Behind a NAT or a forwarding gateway, forward these ports to the server unchanged and keep the callers' source addresses (no masquerading), and set `[turn] public_ip` to the public address.
 
@@ -368,7 +368,9 @@ The certificate is copied to the `cert` and `key` paths under `[tls]` (readable 
 
 Ondura Server checks the certificate files every five minutes and uses new ones without a restart; `systemctl reload ondura-server` takes them up at once. A certificate obtained otherwise (DNS challenge, a reverse proxy) works too: put its files where `[tls]` points; `packaging/certbot-deploy-hook.sh` (installed as `/usr/share/ondura-server/certbot-deploy-hook.sh`) is a deploy hook for such a certbot setup.
 
-If you remove the `[tls]` section entirely (no `cert`/`key` configured), TLS is disabled: HTTPS, STARTTLS and port 465 stay off and a warning is logged; only plain SMTP on port 25 works. With `cert`/`key` set but the files missing, a self-signed certificate is generated instead (see above).
+If you remove the `[tls]` section entirely (no `cert`/`key` configured), TLS is disabled: HTTPS, STARTTLS and port 465 stay off and a warning is logged; only plain SMTP on port 25 works. With `cert`/`key` set but the files missing, a self-signed certificate is generated instead (see above). If only the key is there, it is used for that certificate and stays the key, so a certificate a CA issues for it later fits; a file that can't be used goes on as `<name>.old`.
+
+Certificate and key have to belong together. While only one of the two files is new, the server goes on with the pair from before, says so in its log and looks again five minutes later. When you copy the files yourself, copy the key first.
 
 ## Domains and DNS
 

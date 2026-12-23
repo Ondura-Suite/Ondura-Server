@@ -145,7 +145,8 @@ pub fn install(cfg: &Config, lineage: Option<PathBuf>) -> Result<()> {
         bail!("no `cert` and `key` under [tls] in the configuration");
     };
     let gid = group_id("ondura");
-    for (from, to, what) in [(lineage.join("fullchain.pem"), cert, "certificate"), (lineage.join("privkey.pem"), key, "key")] {
+    // The key first: a new certificate makes the server read both files.
+    for (from, to, what) in [(lineage.join("privkey.pem"), key, "key"), (lineage.join("fullchain.pem"), cert, "certificate")] {
         let data = std::fs::read(&from).with_context(|| format!("read {}", from.display()))?;
         if let Some(dir) = to.parent()
             && !dir.exists()

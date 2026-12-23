@@ -23,7 +23,7 @@ pub mod testdata;
 use std::path::Path;
 use std::sync::OnceLock;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use serde::Serialize;
@@ -153,28 +153,21 @@ pub fn import(data: &[u8], password: &str) -> Result<Identity> {
 
 /// The server key that seals stored private keys.
 fn seal_key(dir: &Path) -> Result<&'static ring::aead::LessSafeKey> {
-    static K: OnceLock<std::result::Result<ring::aead::LessSafeKey, String>> = OnceLock::new();
-    let r = K.get_or_init(|| {
-        let path = dir.join("smime.key");
-        let bytes = match std::fs::read_to_string(&path) {
-            Ok(s) => STANDARD.decode(s.trim()).map_err(|e| e.to_string())?,
-            Err(_) => {
-                let mut k = vec![0u8; 32];
-                rand::fill(&mut k[..]);
-                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-                std::fs::write(&path, STANDARD.encode(&k)).map_err(|e| e.to_string())?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
-                }
-                k
-            }
-        };
-        let unbound = ring::aead::UnboundKey::new(&ring::aead::AES_256_GCM, &bytes).map_err(|_| "bad smime.key".to_string())?;
+    static K: OnceLock<ring::aead::LessSafeKey> = OnceLock::new();
+    if let Some(k) = K.get() {
+        return Ok(k);
+    }
+    let read = || -> Result<ring::aead::LessSafeKey> {
+        let text = crate::keyfile::load_or_make(&dir.join("smime.key"), || {
+            let mut k = [0u8; 32];
+            rand::fill(&mut k);
+            Ok(STANDARD.encode(k))
+        })?;
+        let unbound = ring::aead::UnboundKey::new(&ring::aead::AES_256_GCM, &STANDARD.decode(text)?).map_err(|_| anyhow!("smime.key is damaged"))?;
         Ok(ring::aead::LessSafeKey::new(unbound))
-    });
-    r.as_ref().map_err(|e| anyhow!("S/MIME key store unavailable: {e}"))
+    };
+    let key = read().context("S/MIME key store unavailable")?;
+    Ok(K.get_or_init(|| key))
 }
 
 fn seal(dir: &Path, plain: &[u8], user_id: i64) -> Result<String> {

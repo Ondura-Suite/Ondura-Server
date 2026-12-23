@@ -47,22 +47,11 @@ impl Vapid {
     /// Load the key from `path`, or make and store a new one.
     pub fn load_or_create(path: &Path) -> Result<Vapid> {
         let rng = SystemRandom::new();
-        let pkcs8 = match std::fs::read_to_string(path) {
-            Ok(s) => STANDARD.decode(s.trim()).context("broken VAPID key file")?,
-            Err(_) => {
-                let doc = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).map_err(|_| anyhow!("key generation failed"))?;
-                if let Some(dir) = path.parent() {
-                    std::fs::create_dir_all(dir)?;
-                }
-                std::fs::write(path, STANDARD.encode(doc.as_ref()))?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600));
-                }
-                doc.as_ref().to_vec()
-            }
-        };
+        let text = crate::keyfile::load_or_make(path, || {
+            let doc = EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &rng).map_err(|_| anyhow!("key generation failed"))?;
+            Ok(STANDARD.encode(doc.as_ref()))
+        })?;
+        let pkcs8 = STANDARD.decode(text).context("broken VAPID key file")?;
         let pair = EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_FIXED_SIGNING, &pkcs8, &rng).map_err(|_| anyhow!("invalid VAPID key"))?;
         Ok(Vapid { pair })
     }
@@ -239,15 +228,17 @@ impl Store {
 }
 
 fn vapid(app: &Shared) -> Option<&'static Vapid> {
-    static V: OnceLock<Option<Vapid>> = OnceLock::new();
-    V.get_or_init(|| match Vapid::load_or_create(&app.cfg.data_dir.join("vapid.key")) {
-        Ok(v) => Some(v),
+    static V: OnceLock<Vapid> = OnceLock::new();
+    if let Some(v) = V.get() {
+        return Some(v);
+    }
+    match Vapid::load_or_create(&app.cfg.data_dir.join("vapid.key")) {
+        Ok(v) => Some(V.get_or_init(|| v)),
         Err(e) => {
-            tracing::warn!("web push disabled: {e:#}");
+            tracing::warn!("no web push right now: {e:#}");
             None
         }
-    })
-    .as_ref()
+    }
 }
 
 /// The public key browsers subscribe with, if push works on this server.

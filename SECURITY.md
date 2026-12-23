@@ -30,11 +30,15 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
 
 ## Hardening in place
 
-- **Memory safety.** Written in Rust without any `unsafe` code. Whole classes of
-  buffer-overflow bugs typical of C mail servers do not apply.
+- **Memory safety.** Written in Rust. Whole classes of buffer-overflow bugs
+  typical of C mail servers do not apply. The only `unsafe` code are the calls
+  to the system for the user id, free disk space, the machine's own network
+  addresses and the box for outside tools; none of them is given anything
+  from outside.
 - **Transport.** TLS via rustls with safe default protocol versions (TLS 1.2
   and 1.3) on every listener. The certificate is reloaded automatically when it
-  changes on disk (certbot-friendly).
+  changes on disk (certbot-friendly), and only together with its own key: a
+  half-finished renewal doesn't end up in front of every connection.
 - **Passwords.** Hashed with Argon2id, verified with constant work for unknown
   users so accounts can't be probed by timing. A short-lived in-memory login
   cache is keyed by a salted hash of the password and dropped on a password
