@@ -218,6 +218,13 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   everyone are kept once, however many people load them at the same time.
   Unfinished chunked uploads count against the account's storage and are
   removed after two days.
+- **Long lists.** Calendars, address books, tasks and notes are read from
+  the database a few megabytes at a time, also where a request needs all of
+  them. A calendar app that asks what is there gets the list without the
+  contents being read, everything once however often its request names it,
+  and at most 64 MB in one answer. When the database can't answer, the app
+  hears "later" and never "nothing there", which would make it delete its
+  copies.
 - **What strangers leave behind.** Booking a time, answering a form and
   registering for a webinar without signing in are limited per address and
   hour. So are the lines that refused mail, failed sign-ins and greylisting
@@ -427,8 +434,8 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   for up to half a minute, until their connection is looked at again.
 - **Document history.** The versions of a collaborative document go back only
   as far as its latest 32 to 64 MB of changes. Someone with write access can
-  push out old versions by changing much; the documents and files in Files
-  have a version history of their own.
+  push out old versions by changing much. What is saved as a file has versions
+  of its own.
 
 ### Dependency advisories (`cargo audit`)
 

@@ -250,12 +250,11 @@ pub fn from_notes(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     let folder = app.store.folder_by_role(user.id, "notes").map_err(internal)?.ok_or_else(not_found)?;
     let notes: Vec<_> = app
         .store
-        .items(folder.id, 0, 5000)
+        .items_of_kind(folder.id, ItemKind::Note, 5000)
         .map_err(internal)?
-        .into_iter()
-        .filter(|i| i.kind == ItemKind::Note)
-        .filter_map(|i| i.note().filter(|n| n.notebook == b.notebook.trim() && !b.notebook.trim().is_empty()).map(|n| (i.id, n)))
-        .collect();
+        .filter_map(|i| i.map(|i| i.note().filter(|n| n.notebook == b.notebook.trim() && !b.notebook.trim().is_empty()).map(|n| (i.id, n))).transpose())
+        .collect::<anyhow::Result<_>>()
+        .map_err(internal)?;
     if notes.is_empty() {
         return Err(bad("This notebook has no notes."));
     }

@@ -1,5 +1,7 @@
 //! Contact endpoints: list, create/update, delete.
 
+use std::collections::HashSet;
+
 use axum::body::Bytes;
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -35,7 +37,8 @@ pub fn list(app: &Shared, user: &User) -> ApiResult {
     let folders = app.store.folders(user.id).map_err(internal)?;
     let mut out = Vec::new();
     for f in folders.iter().filter(|f| matches!(f.class, crate::model::FolderClass::Contacts)) {
-        for item in app.store.items(f.id, 0, 5000).map_err(internal)? {
+        for item in app.store.items_of_kind(f.id, ItemKind::Contact, 5000).map_err(internal)? {
+            let item = item.map_err(internal)?;
             if let Some(c) = item.contact() {
                 out.push(contact_json(item.id, f.id, &c));
             }
@@ -92,7 +95,9 @@ pub fn export(app: &Shared, user: &User) -> axum::response::Response {
     let Ok(folders) = app.store.folders(user.id) else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
     let mut out = String::new();
     for f in folders.iter().filter(|f| matches!(f.class, crate::model::FolderClass::Contacts)) {
-        for item in app.store.items(f.id, 0, 5000).unwrap_or_default() {
+        let Ok(items) = app.store.items_of_kind(f.id, ItemKind::Contact, 5000) else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
+        for item in items {
+            let Ok(item) = item else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
             if let Some(c) = item.contact() {
                 out.push_str(&crate::contacts::to_vcard(&c, item.uid.as_deref()));
             }
@@ -119,13 +124,16 @@ pub fn import(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if cards.is_empty() {
         return Err(bad("No contacts found in the file."));
     }
+    if cards.len() > 10_000 {
+        return Err(bad("The file has more than 10,000 contacts."));
+    }
     let folder = app.store.folder_by_role(user.id, "contacts").map_err(internal)?.ok_or_else(not_found)?;
-    let mut emails: Vec<String> = Vec::new();
-    let mut names: Vec<String> = Vec::new();
-    for item in app.store.items(folder.id, 0, 5000).map_err(internal)? {
-        if let Some(c) = item.contact() {
+    let mut emails: HashSet<String> = HashSet::new();
+    let mut names: HashSet<String> = HashSet::new();
+    for item in app.store.items_of_kind(folder.id, ItemKind::Contact, 5000).map_err(internal)? {
+        if let Some(c) = item.map_err(internal)?.contact() {
             emails.extend(c.emails.iter().map(|e| e.to_ascii_lowercase()));
-            names.push(c.effective_name().to_lowercase());
+            names.insert(c.effective_name().to_lowercase());
         }
     }
     let (mut added, mut skipped) = (0, 0);
@@ -136,7 +144,7 @@ pub fn import(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
             continue;
         }
         emails.extend(c.emails.iter().map(|e| e.to_ascii_lowercase()));
-        names.push(c.effective_name().to_lowercase());
+        names.insert(c.effective_name().to_lowercase());
         let data = serde_json::to_string(&c).map_err(|e| internal(e.into()))?;
         let uid = uuid::Uuid::new_v4().simple().to_string();
         app.store.insert_pim(user.id, folder.id, ItemKind::Contact, &data, Some(&uid), WRITER).map_err(internal)?;

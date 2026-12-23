@@ -774,24 +774,22 @@ pub fn feed_ics(app: &Shared, token: &str) -> axum::response::Response {
     let Ok(Some(site)) = app.store.site(site_id) else { return StatusCode::NOT_FOUND.into_response() };
     let now = crate::store::now();
     // Series go out as one event with its rule, so apps expand them.
-    let events = app.store.site_event_series(site_id, now - 366 * 86_400, now + 3 * 366 * 86_400).unwrap_or_default();
     let host = app.hostname().to_string();
-    let list: Vec<crate::model::Event> = events
-        .iter()
-        .map(|e| crate::model::Event {
-            uid: crate::sites::site_event_uid(site_id, e.id, &host),
-            subject: e.title.clone(),
-            location: e.location.clone(),
-            body: e.notes.clone(),
-            start: e.start,
-            end: e.end,
-            all_day: e.all_day,
-            tz: app.cfg.time_zone.clone(),
-            recurrence: e.recurrence.clone(),
-            exceptions: e.exceptions.clone(),
-            ..Default::default()
-        })
-        .collect();
+    let event = |e: crate::sites::SiteEvent| crate::model::Event {
+        uid: crate::sites::site_event_uid(site_id, e.id, &host),
+        subject: e.title,
+        location: e.location,
+        body: e.notes,
+        start: e.start,
+        end: e.end,
+        all_day: e.all_day,
+        tz: app.cfg.time_zone.clone(),
+        recurrence: e.recurrence,
+        exceptions: e.exceptions,
+        ..Default::default()
+    };
+    let events = app.store.site_event_series(site_id, now - 366 * 86_400, now + 3 * 366 * 86_400);
+    let Ok(list) = events.and_then(|l| l.map(|e| e.map(event)).collect::<anyhow::Result<Vec<_>>>()) else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
     let mut r = crate::ical::write_many(&list, &site.name).into_response();
     let h = r.headers_mut();
     h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/calendar; charset=utf-8"));

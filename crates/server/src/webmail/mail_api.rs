@@ -1580,8 +1580,8 @@ pub fn merge(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         .map_err(internal)?
         .iter()
         .filter(|f| matches!(f.class, crate::model::FolderClass::Contacts))
-        .flat_map(|f| app.store.items(f.id, 0, 5000).unwrap_or_default())
-        .filter_map(|i| i.contact())
+        .filter_map(|f| app.store.items_of_kind(f.id, crate::model::ItemKind::Contact, 5000).ok())
+        .flat_map(|items| items.flatten().filter_map(|i| i.contact()))
         .collect();
     let render = |p: &Person| -> serde_json::Value {
         let f = merge_fields(app, user, p, &contacts);

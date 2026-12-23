@@ -136,6 +136,8 @@ fn calendar_objects_from_apps() {
             let _ = crate::eas::convert::contact(&c, &Default::default(), 16.1);
         }
     });
+    let long = format!("BEGIN:VCARD\nFN:M\nNOTE;ENCODING=QUOTED-PRINTABLE:{}b\nEND:VCARD\n", "a=\n".repeat(500_000));
+    quick("a contact with a line in many pieces", || assert_eq!(crate::contacts::parse_vcards(&long)[0].notes.len(), 500_001));
 }
 
 #[test]

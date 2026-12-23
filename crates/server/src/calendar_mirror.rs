@@ -72,7 +72,7 @@ impl Store {
     pub fn is_mirror_folder(&self, folder_id: i64) -> Result<bool> {
         use crate::db::OptionalExtension;
         let found: Option<i64> = self
-            .db()
+            .db_read()
             .query_row("SELECT 1 FROM site_calendar_mirror_folders WHERE folder_id = ?1 UNION SELECT 1 FROM notebook_mirror_folders WHERE folder_id = ?1 UNION SELECT 1 FROM plan_mirror_folders WHERE folder_id = ?1", [folder_id], |r| r.get(0))
             .optional()?;
         Ok(found.is_some())
@@ -232,8 +232,7 @@ async fn mirror_site(app: &Shared, user: &User, site: i64, folder: i64, can_writ
         }
     }
     // 2. What changed in the site calendar.
-    let mut events = store.site_event_series(site, i64::MIN / 2, i64::MAX / 2)?;
-    events.truncate(MAX_EVENTS);
+    let events = store.site_event_series(site, i64::MIN / 2, i64::MAX / 2)?.collect::<Result<Vec<_>>>()?;
     let host = app.hostname().to_string();
     for e in &events {
         let sig = signature(e);
@@ -349,11 +348,11 @@ mod tests {
         let new = Event { subject: "Abbau".into(), start: t0 + 86_400, end: t0 + 90_000, ..Default::default() };
         let nid = s.insert_pim(anna.id, folder, ItemKind::Event, &serde_json::to_string(&new).unwrap(), None, "eas").unwrap();
         mirror_site_calendars(&app, &anna).await.unwrap();
-        let all = s.site_event_series(site, 0, i64::MAX / 2).unwrap();
+        let all: Vec<_> = s.site_event_series(site, 0, i64::MAX / 2).unwrap().map(Result::unwrap).collect();
         assert!(all.iter().any(|x| x.title == "Abbau"));
         s.delete_item(nid, "eas").unwrap();
         mirror_site_calendars(&app, &anna).await.unwrap();
-        assert_eq!(s.site_event_series(site, 0, i64::MAX / 2).unwrap().len(), 1);
+        assert_eq!(s.site_event_series(site, 0, i64::MAX / 2).unwrap().count(), 1);
         // A change on the site reaches the copy of someone else.
         mirror_site_calendars(&app, &user).await.unwrap();
         let own = s.site_calendar_mirror_folders(user.id).unwrap()[0].1;

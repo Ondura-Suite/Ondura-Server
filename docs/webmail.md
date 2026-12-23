@@ -1225,6 +1225,11 @@ shows the addresses. Supported: `PROPFIND` (depth 0 and 1, `getctag`,
 `getetag`), `REPORT` (`calendar-multiget`, `calendar-query` with time
 ranges, `addressbook-multiget`, `addressbook-query`), `GET`, `PUT`,
 `DELETE`; vCard 3.0. Accounts without a mailbox only see site calendars.
+A collection lists up to 10,000 objects (a site calendar 5,000), a `PUT`
+takes 2 MB (site calendars 512 KB) and any other request 4 MB. An answer has
+at most 64 MB: when that isn't enough, it ends with a `507` for the
+collection (RFC 6352, 8.6.2) and the app has to ask for less at a time. What
+can't be looked up right now is answered `503`.
 
 **Page templates** — ＋ in Notes (for a note or a shared notebook page)
 first offers templates: a blank page, *Meeting notes* (attendees, agenda,

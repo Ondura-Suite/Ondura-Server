@@ -21,7 +21,8 @@ pub fn tasks(app: &Shared, user: &User) -> ApiResult {
     let mut out = Vec::new();
     // The copies of assigned plan tasks for mail apps stay out (My Day shows plan tasks itself).
     for f in folders.iter().filter(|f| matches!(f.class, FolderClass::Tasks) && !app.store.is_mirror_folder(f.id).unwrap_or(false)) {
-        for item in app.store.items(f.id, 0, 5000).map_err(internal)? {
+        for item in app.store.items_of_kind(f.id, ItemKind::Task, 5000).map_err(internal)? {
+            let item = item.map_err(internal)?;
             if let Some(tk) = item.task() {
                 out.push(task_json(item.id, f.id, &tk));
             }
@@ -238,7 +239,8 @@ pub fn notes(app: &Shared, user: &User) -> ApiResult {
     let mut out = Vec::new();
     // Copies of shared notebooks for mail apps stay out; the notebooks show themselves.
     for f in folders.iter().filter(|f| matches!(f.class, FolderClass::Notes) && !app.store.is_mirror_folder(f.id).unwrap_or(false)) {
-        for item in app.store.items(f.id, 0, 5000).map_err(internal)? {
+        for item in app.store.items_of_kind(f.id, ItemKind::Note, 5000).map_err(internal)? {
+            let item = item.map_err(internal)?;
             if let Some(n) = item.note() {
                 out.push(json!({ "id": item.id, "folder": f.id, "subject": n.subject, "body": n.body, "notebook": n.notebook, "section": n.section, "pinned": n.pinned, "date": item.received, "note": n }));
             }

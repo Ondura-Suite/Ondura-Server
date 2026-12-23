@@ -390,6 +390,7 @@ fn calendar_view(ctx: &Ctx, folder: &Folder, view: &Node, shape: &Shape) -> EwsR
     let max: usize = view.attr("MaxEntriesReturned").and_then(|m| m.parse().ok()).unwrap_or(1000);
     let mut found = Vec::new();
     for item in ctx.app.store.events_in_range(folder.id, from, to)? {
+        let item = item?;
         let Some(e) = item.event() else { continue };
         found.push((item, e));
     }

@@ -164,9 +164,10 @@ takes only so much of the server:
 - The server sends a ping every minute (browsers answer it by themselves) and
   closes the connection when a message isn't fetched within a minute, large
   ones within a little more.
-- The log of changes keeps at least the last 32 MB of a document. Whatever is
-  older is cut off when twice that has come together, with the versions only
-  it could show; the history then begins later.
+- The log of changes keeps at least the last 32 MB of a document, each change
+  counted with 100 bytes more. Whatever is older is cut off when twice that
+  has come together, with the versions only it could show; the history then
+  begins later.
 
 ### Client algorithm
 

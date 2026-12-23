@@ -10,7 +10,7 @@
 //! `/.well-known/caldav` and sign in with HTTP Basic (account or app
 //! password).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use anyhow::Result;
 use axum::body::Bytes;
@@ -25,15 +25,14 @@ use crate::sites::SiteEvent;
 use crate::store::{Store, User};
 use crate::xml::{Node, escape};
 
-const DAV: &str = "DAV:";
 pub(crate) const CALDAV: &str = "urn:ietf:params:xml:ns:caldav";
-const CS: &str = "http://calendarserver.org/ns/";
-const APPLE: &str = "http://apple.com/ns/ical/";
 
-/// Most events a calendar lists.
-const MAX_EVENTS: usize = 5000;
 /// Largest calendar object accepted.
 const MAX_BODY: usize = 512 * 1024;
+/// Largest request for something else (which properties, which objects).
+const MAX_ASKED: usize = 4 << 20;
+/// Largest answer.
+const MAX_ANSWER: usize = if cfg!(test) { 100_000 } else { 64 << 20 };
 
 // ------------------------------------------------------------ client names
 
@@ -50,6 +49,12 @@ impl Store {
         self.db_read()
             .query_row("SELECT name, uid FROM caldav_site_events WHERE event_id = ?1", [event_id], |r| Ok(ClientName { name: r.get(0)?, uid: r.get(1)? }))
             .optional()
+    }
+
+    /// The names clients gave the events of a site.
+    fn caldav_names(&self, site_id: i64) -> Result<HashMap<i64, ClientName>> {
+        let rows = self.db_read().query_all("SELECT event_id, name, uid FROM caldav_site_events WHERE site_id = ?1", [site_id], |r| Ok((r.get(0)?, ClientName { name: r.get(1)?, uid: r.get(2)? })))?;
+        Ok(rows.into_iter().collect())
     }
 
     /// The event a client name stands for in a site's calendar.
@@ -95,17 +100,70 @@ pub(crate) fn status(code: StatusCode) -> Response {
     code.into_response()
 }
 
-pub(crate) fn multistatus(responses: &str) -> Response {
-    let body = format!(
-        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:multistatus xmlns:d=\"{DAV}\" xmlns:c=\"{CALDAV}\" xmlns:card=\"urn:ietf:params:xml:ns:carddav\" xmlns:cs=\"{CS}\" xmlns:a=\"{APPLE}\">{responses}</d:multistatus>"
-    );
-    let mut r = (StatusCode::MULTI_STATUS, body).into_response();
-    r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/xml; charset=utf-8"));
-    r
+/// What can't be looked up right now comes later: an answer without it would
+/// tell the client that it is gone.
+pub(crate) fn answered(r: Result<Response>) -> Response {
+    r.unwrap_or_else(|e| {
+        tracing::warn!("CalDAV/CardDAV: {e:#}");
+        status(StatusCode::SERVICE_UNAVAILABLE)
+    })
 }
 
-/// The properties a PROPFIND or REPORT asks for (local names); `None` for
-/// all of them.
+/// A request that is only a question may not be longer than one.
+pub(crate) fn too_long(method: &Method, body: &Bytes) -> bool {
+    matches!(method.as_str(), "PROPFIND" | "REPORT" | "POST") && body.len() > MAX_ASKED
+}
+
+/// An answer with a part for each thing asked for.
+pub(crate) struct Answer {
+    out: String,
+    /// What was asked, for saying that not all of it fits.
+    href: String,
+    full: bool,
+}
+
+impl Answer {
+    const HEAD: &str = "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:multistatus xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\" xmlns:card=\"urn:ietf:params:xml:ns:carddav\" xmlns:cs=\"http://calendarserver.org/ns/\" xmlns:a=\"http://apple.com/ns/ical/\">";
+
+    pub fn new(href: &str) -> Answer {
+        Answer { out: Self::HEAD.into(), href: href.into(), full: false }
+    }
+
+    /// `false` when there is no more room. The client hears of that as RFC
+    /// 6352 (8.6.2) says.
+    pub fn add(&mut self, part: &str) -> bool {
+        if !self.full && self.out.len() + part.len() > MAX_ANSWER {
+            self.full = true;
+            let href = escape(&self.href);
+            self.out.push_str(&format!("<d:response><d:href>{href}</d:href><d:status>HTTP/1.1 507 Insufficient Storage</d:status><d:error><d:number-of-matches-within-limits /></d:error></d:response>"));
+        }
+        if !self.full {
+            self.out.push_str(part);
+        }
+        !self.full
+    }
+
+    /// Puts what was asked for itself before its members.
+    fn first(&mut self, part: &str) {
+        self.out.insert_str(Self::HEAD.len(), part);
+    }
+
+    pub fn send(mut self) -> Response {
+        self.out.push_str("</d:multistatus>");
+        let mut r = (StatusCode::MULTI_STATUS, self.out).into_response();
+        r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/xml; charset=utf-8"));
+        r
+    }
+}
+
+pub(crate) fn multistatus(responses: &str) -> Response {
+    let mut a = Answer::new("");
+    a.first(responses);
+    a.send()
+}
+
+/// The properties a PROPFIND or REPORT asks for (local names, each once);
+/// `None` for all of them.
 pub(crate) fn requested(body: &Bytes) -> Option<Vec<String>> {
     let text = std::str::from_utf8(body).ok()?.trim();
     if text.is_empty() {
@@ -113,7 +171,38 @@ pub(crate) fn requested(body: &Bytes) -> Option<Vec<String>> {
     }
     let doc = Node::parse(text).ok()?;
     let prop = doc.find("prop")?;
-    Some(prop.children.iter().map(|c| c.name.clone()).collect())
+    let mut seen = HashSet::new();
+    Some(prop.children.iter().map(|c| c.name.clone()).filter(|n| n.len() <= 100 && seen.insert(n.clone())).take(100).collect())
+}
+
+/// Whether `name` is among them.
+pub(crate) fn wants(wanted: &Option<Vec<String>>, name: &str) -> bool {
+    wanted.as_ref().is_none_or(|w| w.iter().any(|n| n == name))
+}
+
+/// The tag of a collection, which changes with everything in it.
+pub(crate) struct Tag(ring::digest::Context);
+
+impl Tag {
+    pub fn new(label: &str) -> Tag {
+        let mut c = ring::digest::Context::new(&ring::digest::SHA256);
+        c.update(label.as_bytes());
+        c.update(b"\n");
+        Tag(c)
+    }
+
+    pub fn add(&mut self, name: &str, etag: &str) {
+        self.0.update(name.as_bytes());
+        self.0.update(etag.as_bytes());
+    }
+
+    pub fn done(self) -> String {
+        format!("\"{}\"", hex_12(self.0.finish().as_ref()))
+    }
+}
+
+fn hex_12(digest: &[u8]) -> String {
+    digest[..12].iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// One `<d:response>` with the properties found; the rest are reported as
@@ -164,7 +253,7 @@ pub(crate) fn privileges(write: bool) -> String {
 }
 
 pub(crate) fn digest_hex(data: &[u8]) -> String {
-    ring::digest::digest(&ring::digest::SHA256, data).as_ref()[..12].iter().map(|b| format!("{b:02x}")).collect()
+    hex_12(ring::digest::digest(&ring::digest::SHA256, data).as_ref())
 }
 
 /// A site event as the calendar object a client sees.
@@ -203,45 +292,34 @@ impl Object {
     }
 }
 
-fn objects(app: &Shared, site: i64) -> Vec<Object> {
-    let host = app.hostname().to_string();
-    let mut events = app.store.site_event_series(site, i64::MIN / 2, i64::MAX / 2).unwrap_or_default();
-    events.truncate(MAX_EVENTS);
-    events
-        .into_iter()
-        .map(|event| {
-            let (name, uid) = match app.store.caldav_name(event.id).ok().flatten() {
-                Some(n) => (n.name, n.uid),
-                None => (format!("{}.ics", event.id), crate::sites::site_event_uid(site, event.id, &host)),
-            };
-            Object { name, uid, event }
-        })
-        .collect()
+/// A site's events by start, loaded while they are gone through.
+fn objects(app: &Shared, site: i64) -> Result<impl Iterator<Item = Result<Object>>> {
+    let mut names = app.store.caldav_names(site)?;
+    let events = app.store.site_event_series(site, i64::MIN / 2, i64::MAX / 2)?;
+    Ok(events.map(move |event| {
+        let event = event?;
+        let n = names.remove(&event.id).unwrap_or_else(|| own_name(app, site, event.id));
+        Ok(Object { name: n.name, uid: n.uid, event })
+    }))
 }
 
-fn object(app: &Shared, site: i64, name: &str) -> Option<Object> {
-    let id = match app.store.caldav_event_by_name(site, name).ok().flatten() {
+/// What an event is called that no client gave a name.
+fn own_name(app: &Shared, site: i64, id: i64) -> ClientName {
+    ClientName { name: format!("{id}.ics"), uid: crate::sites::site_event_uid(site, id, app.hostname()) }
+}
+
+fn object(app: &Shared, site: i64, name: &str) -> Result<Option<Object>> {
+    let id = match app.store.caldav_event_by_name(site, name)? {
         Some(id) => id,
-        None => {
-            let id: i64 = name.strip_suffix(".ics")?.parse().ok()?;
+        None => match name.strip_suffix(".ics").and_then(|n| n.parse().ok()) {
             // A renamed event is only found under its client name.
-            if app.store.caldav_name(id).ok().flatten().is_some() {
-                return None;
-            }
-            id
-        }
+            Some(id) if app.store.caldav_name(id)?.is_none() => id,
+            _ => return Ok(None),
+        },
     };
-    let event = app.store.site_event(id).ok().flatten().filter(|e| e.site_id == site)?;
-    let (name, uid) = match app.store.caldav_name(id).ok().flatten() {
-        Some(n) => (n.name, n.uid),
-        None => (format!("{id}.ics"), crate::sites::site_event_uid(site, id, app.hostname())),
-    };
-    Some(Object { name, uid, event })
-}
-
-fn ctag(objs: &[Object], site_name: &str) -> String {
-    let all: String = objs.iter().map(|o| format!("{}{}", o.name, o.etag())).collect();
-    format!("\"{}\"", digest_hex(format!("{site_name}\n{all}").as_bytes()))
+    let Some(event) = app.store.site_event(id)?.filter(|e| e.site_id == site) else { return Ok(None) };
+    let n = app.store.caldav_name(id)?.unwrap_or_else(|| own_name(app, site, id));
+    Ok(Some(Object { name: n.name, uid: n.uid, event }))
 }
 
 // ------------------------------------------------------------------ routing
@@ -297,35 +375,44 @@ fn locate(path: &str) -> Option<Loc> {
 }
 
 pub async fn handle(app: Shared, user: User, method: Method, raw_path: &str, headers: &HeaderMap, body: Bytes) -> Response {
+    answered(respond(&app, &user, &method, raw_path, headers, &body).await)
+}
+
+async fn respond(app: &Shared, user: &User, method: &Method, raw_path: &str, headers: &HeaderMap, body: &Bytes) -> Result<Response> {
+    use crate::dav_pim::{Coll, Kind, collection, own_folder, shared_folder};
     if user.kind != "user" {
-        return status(StatusCode::FORBIDDEN);
+        return Ok(status(StatusCode::FORBIDDEN));
     }
-    let Some(loc) = locate(raw_path) else { return status(StatusCode::NOT_FOUND) };
+    if too_long(method, body) {
+        return Ok(status(StatusCode::PAYLOAD_TOO_LARGE));
+    }
+    let not_found = || Ok(status(StatusCode::NOT_FOUND));
+    let Some(loc) = locate(raw_path) else { return not_found() };
     // The site and the caller's role in it.
-    let site = |id: i64| -> Option<(crate::sites::Site, crate::cloud::Role)> {
-        let role = app.store.site_role(id, user.id).ok().flatten()?;
-        Some((app.store.site(id).ok().flatten()?, role))
+    let site = |id: i64| -> Result<Option<(crate::sites::Site, crate::cloud::Role)>> {
+        let Some(role) = app.store.site_role(id, user.id)? else { return Ok(None) };
+        Ok(app.store.site(id)?.map(|s| (s, role)))
     };
-    match (method.as_str(), loc) {
+    Ok(match (method.as_str(), loc) {
         ("OPTIONS", _) => options(),
         (_, Loc::Mine(folder, name)) => {
-            let Some(f) = user.mailbox.then(|| crate::dav_pim::own_folder(&app, &user, folder, crate::dav_pim::Kind::Calendar)).flatten() else { return status(StatusCode::NOT_FOUND) };
-            crate::dav_pim::collection(&app, &method, &crate::dav_pim::Coll::own(f, crate::dav_pim::Kind::Calendar), name.as_deref(), headers, &body).await
+            let Some(f) = own_folder(app, user, folder, Kind::Calendar)?.filter(|_| user.mailbox) else { return not_found() };
+            collection(app, method, &Coll::own(f, Kind::Calendar), name.as_deref(), headers, body).await?
         }
         (_, Loc::Tasks(folder, name)) => {
             // The plan tasks assigned to the person are brought up to date first.
-            if app.store.plan_mirror_folder(user.id).ok().flatten() == Some(folder) {
-                crate::calendar_mirror::mirror_soon(&app, &user).await;
+            if app.store.plan_mirror_folder(user.id)? == Some(folder) {
+                crate::calendar_mirror::mirror_soon(app, user).await;
             }
-            let Some(f) = crate::dav_pim::own_folder(&app, &user, folder, crate::dav_pim::Kind::Tasks) else { return status(StatusCode::NOT_FOUND) };
-            crate::dav_pim::collection(&app, &method, &crate::dav_pim::Coll::own(f, crate::dav_pim::Kind::Tasks), name.as_deref(), headers, &body).await
+            let Some(f) = own_folder(app, user, folder, Kind::Tasks)? else { return not_found() };
+            collection(app, method, &Coll::own(f, Kind::Tasks), name.as_deref(), headers, body).await?
         }
         (_, Loc::Theirs(folder, name)) => {
-            let Some(c) = user.mailbox.then(|| crate::dav_pim::shared_folder(&app, &user, folder)).flatten() else { return status(StatusCode::NOT_FOUND) };
-            crate::dav_pim::collection(&app, &method, &c, name.as_deref(), headers, &body).await
+            let Some(c) = shared_folder(app, user, folder)?.filter(|_| user.mailbox) else { return not_found() };
+            collection(app, method, &c, name.as_deref(), headers, body).await?
         }
-        ("PROPFIND", Loc::Root) => propfind_root(&app, &user, &body, "/caldav/"),
-        ("PROPFIND", Loc::Principal) => propfind_root(&app, &user, &body, "/caldav/principal/"),
+        ("PROPFIND", Loc::Root) => propfind_root(app, user, body, "/caldav/"),
+        ("PROPFIND", Loc::Principal) => propfind_root(app, user, body, "/caldav/principal/"),
         ("PROPFIND", place @ (Loc::Inbox | Loc::Outbox)) => {
             let inbox = matches!(place, Loc::Inbox);
             let (href, kind) = if inbox { ("/caldav/inbox/", "schedule-inbox") } else { ("/caldav/outbox/", "schedule-outbox") };
@@ -335,29 +422,26 @@ pub async fn handle(app: Shared, user: User, method: Method, raw_path: &str, hea
                 ("current-user-privilege-set", privileges(false)),
                 ("owner", "<d:owner><d:href>/caldav/principal/</d:href></d:owner>".to_string()),
             ];
-            multistatus(&response(href, &found, &requested(&body)))
+            multistatus(&response(href, &found, &requested(body)))
         }
         ("REPORT", Loc::Inbox) => multistatus(""),
-        ("POST", Loc::Outbox) if user.mailbox => free_busy(&app, &body),
-        ("PROPFIND", Loc::Home) => propfind_home(&app, &user, headers, &body),
-        ("PROPFIND", Loc::Calendar(id)) => match site(id) {
-            Some((s, role)) => propfind_calendar(&app, &s, role.can_write(), headers, &body),
+        ("POST", Loc::Outbox) if user.mailbox => free_busy(app, body)?,
+        ("PROPFIND", Loc::Home) => propfind_home(app, user, headers, body)?,
+        ("PROPFIND", Loc::Calendar(id)) => match site(id)? {
+            Some((s, role)) => propfind_calendar(app, &s, role.can_write(), headers, body)?,
             None => status(StatusCode::NOT_FOUND),
         },
-        ("PROPFIND", Loc::Object(id, name)) => match (site(id), object(&app, id, &name)) {
-            (Some(_), Some(o)) => {
-                let wanted = requested(&body);
-                multistatus(&object_response(&app, id, &o, &wanted))
-            }
+        ("PROPFIND", Loc::Object(id, name)) => match (site(id)?, object(app, id, &name)?) {
+            (Some(_), Some(o)) => multistatus(&object_response(app, id, &o, &o.etag(), &requested(body))),
             _ => status(StatusCode::NOT_FOUND),
         },
-        ("REPORT", Loc::Calendar(id)) => match site(id) {
-            Some(_) => report(&app, id, &body),
+        ("REPORT", Loc::Calendar(id)) => match site(id)? {
+            Some(_) => report(app, id, body)?,
             None => status(StatusCode::NOT_FOUND),
         },
-        ("GET" | "HEAD", Loc::Object(id, name)) => match (site(id), object(&app, id, &name)) {
+        ("GET" | "HEAD", Loc::Object(id, name)) => match (site(id)?, object(app, id, &name)?) {
             (Some(_), Some(o)) => {
-                let text = if method == Method::HEAD { String::new() } else { o.ics(&app) };
+                let text = if method == Method::HEAD { String::new() } else { o.ics(app) };
                 let mut r = text.into_response();
                 let h = r.headers_mut();
                 h.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/calendar; charset=utf-8"));
@@ -368,22 +452,22 @@ pub async fn handle(app: Shared, user: User, method: Method, raw_path: &str, hea
             }
             _ => status(StatusCode::NOT_FOUND),
         },
-        ("PUT", Loc::Object(id, name)) => match site(id) {
-            Some((_, role)) if role.can_write() => put(&app, &user, id, &name, headers, &body).await,
+        ("PUT", Loc::Object(id, name)) => match site(id)? {
+            Some((_, role)) if role.can_write() => put(app, user, id, &name, headers, body).await?,
             Some(_) => status(StatusCode::FORBIDDEN),
             None => status(StatusCode::NOT_FOUND),
         },
-        ("DELETE", Loc::Object(id, name)) => match (site(id), object(&app, id, &name)) {
+        ("DELETE", Loc::Object(id, name)) => match (site(id)?, object(app, id, &name)?) {
             (Some((_, role)), Some(_)) if !role.can_write() => status(StatusCode::FORBIDDEN),
             (Some(_), Some(o)) => {
                 if let Some(m) = headers.get(header::IF_MATCH).and_then(|v| v.to_str().ok())
                     && m.trim() != "*"
                     && m.trim() != o.etag()
                 {
-                    return status(StatusCode::PRECONDITION_FAILED);
+                    return Ok(status(StatusCode::PRECONDITION_FAILED));
                 }
                 let b = Bytes::from(json!({ "id": o.event.id }).to_string());
-                match crate::webmail::site_api::delete_event(&app, &user, &b).await {
+                match crate::webmail::site_api::delete_event(app, user, &b).await {
                     Ok(_) => {
                         let _ = app.store.delete_caldav_name(o.event.id);
                         status(StatusCode::NO_CONTENT)
@@ -401,13 +485,14 @@ pub async fn handle(app: Shared, user: User, method: Method, raw_path: &str, hea
         }
         ("PROPPATCH", _) | ("MKCALENDAR", _) | ("MKCOL", _) | ("MOVE", _) | ("COPY", _) => status(StatusCode::FORBIDDEN),
         _ => status(StatusCode::METHOD_NOT_ALLOWED),
-    }
+    })
 }
 
 /// A free/busy request posted to the outbox (RFC 6638): when each asked-for
 /// person of this server is busy (times only, which everyone here may see).
-fn free_busy(app: &Shared, body: &Bytes) -> Response {
-    let Ok(text) = std::str::from_utf8(body) else { return status(StatusCode::BAD_REQUEST) };
+fn free_busy(app: &Shared, body: &Bytes) -> Result<Response> {
+    let bad = || Ok(status(StatusCode::BAD_REQUEST));
+    let Some(text) = std::str::from_utf8(body).ok().filter(|t| t.len() <= 256 << 10) else { return bad() };
     // Unfolded lines of the VFREEBUSY.
     let unfolded = text.replace("\r\n ", "").replace("\r\n\t", "").replace("\n ", "").replace("\n\t", "");
     let mut from = None;
@@ -427,18 +512,19 @@ fn free_busy(app: &Shared, body: &Bytes) -> Response {
             _ => {}
         }
     }
-    let (Some(from), Some(to)) = (from, to) else { return status(StatusCode::BAD_REQUEST) };
-    if to <= from || to.saturating_sub(from) > 62 * 86_400 || people.len() > 50 {
-        return status(StatusCode::BAD_REQUEST);
+    let (Some(from), Some(to)) = (from, to) else { return bad() };
+    // (The UID and the organizer come back with each answer.)
+    if to <= from || to.saturating_sub(from) > 62 * 86_400 || people.len() > 50 || uid.len().max(organizer.len()) > 1_000 {
+        return bad();
     }
     let stamp = |t: i64| chrono_like(t);
     let mut out = String::new();
     for email in people {
-        let owner = app.store.user_of_address(&email).ok().flatten().filter(|u| u.enabled && u.mailbox);
+        let owner = app.store.user_of_address(&email)?.filter(|u| u.enabled && u.mailbox);
         let (code, data) = match owner {
             None => ("3.7;Invalid calendar user", String::new()),
             Some(o) => {
-                let busy = crate::calendar::busy_times(app, o.id, from, to).unwrap_or_default();
+                let busy = crate::calendar::busy_times(app, o.id, from, to)?;
                 let mut ics = format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Ondura//CalDAV//EN\r\nMETHOD:REPLY\r\nBEGIN:VFREEBUSY\r\nUID:{uid}\r\nDTSTAMP:{}\r\nDTSTART:{}\r\nDTEND:{}\r\nORGANIZER:{organizer}\r\nATTENDEE:mailto:{email}\r\n", stamp(crate::store::now()), stamp(from), stamp(to));
                 for b in busy.iter().filter(|b| b.end > from && b.start < to) {
                     let kind = match b.status {
@@ -459,10 +545,10 @@ fn free_busy(app: &Shared, body: &Bytes) -> Response {
             if data.is_empty() { String::new() } else { format!("<c:calendar-data>{}</c:calendar-data>", escape(&data)) }
         ));
     }
-    let body = format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<c:schedule-response xmlns:d=\"{DAV}\" xmlns:c=\"{CALDAV}\">{out}</c:schedule-response>");
+    let body = format!("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<c:schedule-response xmlns:d=\"DAV:\" xmlns:c=\"{CALDAV}\">{out}</c:schedule-response>");
     let mut r = (StatusCode::OK, body).into_response();
     r.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("application/xml; charset=utf-8"));
-    r
+    Ok(r)
 }
 
 /// A UTC time as iCalendar writes it (20261130T090000Z).
@@ -523,14 +609,13 @@ fn propfind_root(app: &Shared, user: &User, body: &Bytes, href: &str) -> Respons
     multistatus(&response(href, &found, &wanted))
 }
 
-fn calendar_props(app: &Shared, s: &crate::sites::Site, write: bool, objs: &[Object]) -> Vec<(&'static str, String)> {
+fn calendar_props(s: &crate::sites::Site, write: bool, ctag: &str) -> Vec<(&'static str, String)> {
     let color = ["#4A62D2FF", "#2E9E6BFF", "#D2694AFF", "#9B4AD2FF", "#D2A84AFF", "#4AA8D2FF"][(s.id as usize) % 6];
-    let _ = app;
     vec![
         ("resourcetype", "<d:resourcetype><d:collection /><c:calendar /></d:resourcetype>".to_string()),
         ("displayname", format!("<d:displayname>{}</d:displayname>", escape(&s.name))),
         ("calendar-description", format!("<c:calendar-description>{}</c:calendar-description>", escape(&s.description))),
-        ("getctag", format!("<cs:getctag>{}</cs:getctag>", escape(&ctag(objs, &s.name)))),
+        ("getctag", format!("<cs:getctag>{}</cs:getctag>", escape(ctag))),
         ("supported-calendar-component-set", "<c:supported-calendar-component-set><c:comp name=\"VEVENT\" /></c:supported-calendar-component-set>".to_string()),
         (
             "supported-report-set",
@@ -544,7 +629,7 @@ fn calendar_props(app: &Shared, s: &crate::sites::Site, write: bool, objs: &[Obj
 }
 
 /// The calendar home: one calendar per site.
-fn propfind_home(app: &Shared, user: &User, headers: &HeaderMap, body: &Bytes) -> Response {
+fn propfind_home(app: &Shared, user: &User, headers: &HeaderMap, body: &Bytes) -> Result<Response> {
     let wanted = requested(body);
     let home = vec![
         ("resourcetype", "<d:resourcetype><d:collection /></d:resourcetype>".to_string()),
@@ -553,99 +638,132 @@ fn propfind_home(app: &Shared, user: &User, headers: &HeaderMap, body: &Bytes) -
         ("owner", "<d:owner><d:href>/caldav/principal/</d:href></d:owner>".to_string()),
         ("current-user-privilege-set", privileges(false)),
     ];
-    let mut out = response("/caldav/sites/", &home, &wanted);
-    if depth(headers) > 0 && user.mailbox {
-        let own = crate::dav_pim::own_folders(app, user, crate::dav_pim::Kind::Calendar).into_iter().map(|f| crate::dav_pim::Coll::own(f, crate::dav_pim::Kind::Calendar));
-        for c in own.chain(crate::dav_pim::shared_folders(app, user)) {
-            out.push_str(&response(&c.base, &crate::dav_pim::collection_props(app, &c), &wanted));
+    let mut out = Answer::new("/caldav/sites/");
+    out.add(&response("/caldav/sites/", &home, &wanted));
+    if depth(headers) == 0 {
+        return Ok(out.send());
+    }
+    use crate::dav_pim::{Coll, Kind, collection_response, own_folders, shared_folders};
+    if user.mailbox {
+        let own = own_folders(app, user, Kind::Calendar)?.into_iter().map(|f| Coll::own(f, Kind::Calendar));
+        for c in own.chain(shared_folders(app, user)?) {
+            out.add(&collection_response(app, &c, &wanted)?);
         }
     }
     // Task folders (accounts without a mailbox have tasks too).
-    if depth(headers) > 0 {
-        for f in crate::dav_pim::own_folders(app, user, crate::dav_pim::Kind::Tasks) {
-            let c = crate::dav_pim::Coll::own(f, crate::dav_pim::Kind::Tasks);
-            out.push_str(&response(&c.base, &crate::dav_pim::collection_props(app, &c), &wanted));
-        }
+    for f in own_folders(app, user, Kind::Tasks)? {
+        out.add(&collection_response(app, &Coll::own(f, Kind::Tasks), &wanted)?);
     }
-    if depth(headers) > 0 {
-        for (s, role) in app.store.sites_for(user.id).unwrap_or_default() {
-            let objs = objects(app, s.id);
-            out.push_str(&response(&format!("/caldav/sites/{}/", s.id), &calendar_props(app, &s, role.can_write(), &objs), &wanted));
+    for (s, role) in app.store.sites_for(user.id)? {
+        let mut tag = Tag::new(&s.name);
+        if wants(&wanted, "getctag") {
+            for o in objects(app, s.id)? {
+                let o = o?;
+                tag.add(&o.name, &o.etag());
+            }
         }
+        out.add(&response(&format!("/caldav/sites/{}/", s.id), &calendar_props(&s, role.can_write(), &tag.done()), &wanted));
     }
-    multistatus(&out)
+    Ok(out.send())
 }
 
-fn object_props(app: &Shared, o: &Object, with_data: bool) -> Vec<(&'static str, String)> {
-    let mut v = vec![
+fn object_response(app: &Shared, site: i64, o: &Object, etag: &str, wanted: &Option<Vec<String>>) -> String {
+    let mut props = vec![
         ("resourcetype", "<d:resourcetype />".to_string()),
-        ("getetag", format!("<d:getetag>{}</d:getetag>", escape(&o.etag()))),
+        ("getetag", format!("<d:getetag>{}</d:getetag>", escape(etag))),
         ("getcontenttype", "<d:getcontenttype>text/calendar; charset=utf-8; component=vevent</d:getcontenttype>".to_string()),
     ];
-    if with_data {
-        v.push(("calendar-data", format!("<c:calendar-data>{}</c:calendar-data>", escape(&o.ics(app)))));
+    // Only when it is named (RFC 4791, 9.6).
+    if wanted.is_some() && wants(wanted, "calendar-data") {
+        props.push(("calendar-data", format!("<c:calendar-data>{}</c:calendar-data>", escape(&o.ics(app)))));
     }
-    v
+    response(&format!("/caldav/sites/{site}/{}", pct_encode(&o.name)), &props, wanted)
 }
 
-fn object_response(app: &Shared, site: i64, o: &Object, wanted: &Option<Vec<String>>) -> String {
-    let data = wanted.as_ref().is_some_and(|w| w.iter().any(|n| n == "calendar-data"));
-    response(&format!("/caldav/sites/{site}/{}", pct_encode(&o.name)), &object_props(app, o, data), wanted)
-}
-
-fn propfind_calendar(app: &Shared, s: &crate::sites::Site, write: bool, headers: &HeaderMap, body: &Bytes) -> Response {
+fn propfind_calendar(app: &Shared, s: &crate::sites::Site, write: bool, headers: &HeaderMap, body: &Bytes) -> Result<Response> {
     let wanted = requested(body);
-    let objs = objects(app, s.id);
-    let mut out = response(&format!("/caldav/sites/{}/", s.id), &calendar_props(app, s, write, &objs), &wanted);
-    if depth(headers) > 0 {
-        for o in &objs {
-            out.push_str(&object_response(app, s.id, o, &wanted));
+    let members = depth(headers) > 0;
+    let href = format!("/caldav/sites/{}/", s.id);
+    let mut out = Answer::new(&href);
+    let mut tag = Tag::new(&s.name);
+    if members || wants(&wanted, "getctag") {
+        for o in objects(app, s.id)? {
+            let o = o?;
+            let etag = o.etag();
+            tag.add(&o.name, &etag);
+            if members {
+                out.add(&object_response(app, s.id, &o, &etag, &wanted));
+            }
         }
     }
-    multistatus(&out)
+    out.first(&response(&href, &calendar_props(s, write, &tag.done()), &wanted));
+    Ok(out.send())
 }
 
 /// calendar-multiget (the events named) and calendar-query (events in a
 /// time range, or all).
-fn report(app: &Shared, site: i64, body: &Bytes) -> Response {
-    let Ok(text) = std::str::from_utf8(body) else { return status(StatusCode::BAD_REQUEST) };
-    let Ok(doc) = Node::parse(text) else { return status(StatusCode::BAD_REQUEST) };
-    let Some(root) = doc.children.first() else { return status(StatusCode::BAD_REQUEST) };
+fn report(app: &Shared, site: i64, body: &Bytes) -> Result<Response> {
+    let bad = || Ok(status(StatusCode::BAD_REQUEST));
+    let Ok(text) = std::str::from_utf8(body) else { return bad() };
+    let Ok(doc) = Node::parse(text) else { return bad() };
+    let Some(root) = doc.children.first() else { return bad() };
     let wanted = requested(body).or_else(|| Some(vec!["getetag".into(), "calendar-data".into()]));
-    let mut out = String::new();
+    let base = format!("/caldav/sites/{site}/");
+    let mut out = Answer::new(&base);
     match root.name.as_str() {
         "calendar-multiget" => {
-            let prefix = format!("/caldav/sites/{site}/");
-            for href in root.children_named("href") {
-                let h = href.text.trim();
-                let path = h.find("/caldav/").map_or(h, |i| &h[i..]);
-                let name = path.strip_prefix(&prefix).map(pct_decode);
-                match name.as_deref().and_then(|n| object(app, site, n)) {
-                    Some(o) => out.push_str(&object_response(app, site, &o, &wanted)),
-                    None => out.push_str(&format!("<d:response><d:href>{}</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>", escape(h))),
+            for (href, name) in named(root, &base) {
+                let found = match &name {
+                    Some(n) => object(app, site, n)?,
+                    None => None,
+                };
+                if !out.add(&found.map_or_else(|| gone(href), |o| object_response(app, site, &o, &o.etag(), &wanted))) {
+                    break;
                 }
             }
         }
         "calendar-query" => {
-            let range = root.find("time-range").map(|t| {
-                let at = |k: &str| t.attr(k).and_then(parse_utc);
-                (at("start"), at("end"))
-            });
-            for o in objects(app, site) {
-                if let Some((from, to)) = range {
-                    let e = &o.event;
-                    // Series are always listed; their occurrences may fall in range.
-                    let inside = e.recurrence.is_some() || (from.is_none_or(|f| e.end > f) && to.is_none_or(|t| e.start < t));
-                    if !inside {
-                        continue;
-                    }
+            let range = time_range(root);
+            for o in objects(app, site)? {
+                let o = o?;
+                let e = &o.event;
+                if in_range(range, e.start, e.end, e.recurrence.is_some()) && !out.add(&object_response(app, site, &o, &o.etag(), &wanted)) {
+                    break;
                 }
-                out.push_str(&object_response(app, site, &o, &wanted));
             }
         }
-        _ => return status(StatusCode::FORBIDDEN),
+        _ => return Ok(status(StatusCode::FORBIDDEN)),
     }
-    multistatus(&out)
+    Ok(out.send())
+}
+
+/// The objects a multiget names, each once and no more than a collection has:
+/// the address as it was given, and the name in the collection at `base`.
+pub(crate) fn named<'a>(root: &'a Node, base: &str) -> Vec<(&'a str, Option<String>)> {
+    let mut seen = HashSet::new();
+    let href = |n: &'a Node| {
+        let h = n.text.trim();
+        let path = h.find(base).map_or(h, |i| &h[i..]);
+        (h, path.strip_prefix(base).map(pct_decode))
+    };
+    root.children_named("href").map(href).filter(|(h, name)| seen.insert(name.clone().unwrap_or_else(|| h.to_string()))).take(crate::dav_pim::MAX_OBJECTS as usize).collect()
+}
+
+/// The answer for an object that isn't there.
+pub(crate) fn gone(href: &str) -> String {
+    format!("<d:response><d:href>{}</d:href><d:status>HTTP/1.1 404 Not Found</d:status></d:response>", escape(href))
+}
+
+/// The time a query asks for: from and to, both can be open.
+pub(crate) type Range = Option<(Option<i64>, Option<i64>)>;
+
+pub(crate) fn time_range(root: &Node) -> Range {
+    root.find("time-range").map(|t| (t.attr("start").and_then(parse_utc), t.attr("end").and_then(parse_utc)))
+}
+
+/// Series are always in range; their occurrences may fall into it.
+pub(crate) fn in_range(range: Range, start: i64, end: i64, series: bool) -> bool {
+    range.is_none_or(|(from, to)| series || (from.is_none_or(|f| end > f) && to.is_none_or(|t| start < t)))
 }
 
 /// `20261129T120000Z` as Unix seconds.
@@ -654,25 +772,25 @@ pub(crate) fn parse_utc(s: &str) -> Option<i64> {
 }
 
 /// PUT: a new event at the client's address, or a change to one.
-async fn put(app: &Shared, user: &User, site: i64, name: &str, headers: &HeaderMap, body: &Bytes) -> Response {
+async fn put(app: &Shared, user: &User, site: i64, name: &str, headers: &HeaderMap, body: &Bytes) -> Result<Response> {
     if body.len() > MAX_BODY {
-        return status(StatusCode::PAYLOAD_TOO_LARGE);
+        return Ok(status(StatusCode::PAYLOAD_TOO_LARGE));
     }
-    let Ok(text) = std::str::from_utf8(body) else { return status(StatusCode::BAD_REQUEST) };
-    let cal = crate::ical::parse(text);
-    let Some(ev) = cal.events.into_iter().next() else { return status(StatusCode::BAD_REQUEST) };
-    let existing = object(app, site, name).or_else(|| {
+    let Some(ev) = std::str::from_utf8(body).ok().and_then(|t| crate::ical::parse(t).events.into_iter().next()) else { return Ok(status(StatusCode::BAD_REQUEST)) };
+    let mut existing = object(app, site, name)?;
+    if existing.is_none() {
         // Some clients put a known event at another address: match its UID.
-        let id = app.store.caldav_event_by_uid(site, &ev.uid).ok().flatten().or_else(|| crate::sites::parse_site_event_uid(&ev.uid).filter(|(s, _)| *s == site).map(|(_, id)| id))?;
-        let event = app.store.site_event(id).ok().flatten().filter(|e| e.site_id == site)?;
-        Some(Object { name: name.to_string(), uid: ev.uid.clone(), event })
-    });
+        let id = app.store.caldav_event_by_uid(site, &ev.uid)?.or_else(|| crate::sites::parse_site_event_uid(&ev.uid).filter(|(s, _)| *s == site).map(|(_, id)| id));
+        if let Some(event) = id.map(|id| app.store.site_event(id)).transpose()?.flatten().filter(|e| e.site_id == site) {
+            existing = Some(Object { name: name.to_string(), uid: ev.uid.clone(), event });
+        }
+    }
     let if_none = headers.get(header::IF_NONE_MATCH).and_then(|v| v.to_str().ok()).map(str::trim);
     let if_match = headers.get(header::IF_MATCH).and_then(|v| v.to_str().ok()).map(str::trim);
     match &existing {
-        Some(_) if if_none == Some("*") => return status(StatusCode::PRECONDITION_FAILED),
-        Some(o) if if_match.is_some_and(|m| m != "*" && m != o.etag()) => return status(StatusCode::PRECONDITION_FAILED),
-        None if if_match.is_some() => return status(StatusCode::PRECONDITION_FAILED),
+        Some(_) if if_none == Some("*") => return Ok(status(StatusCode::PRECONDITION_FAILED)),
+        Some(o) if if_match.is_some_and(|m| m != "*" && m != o.etag()) => return Ok(status(StatusCode::PRECONDITION_FAILED)),
+        None if if_match.is_some() => return Ok(status(StatusCode::PRECONDITION_FAILED)),
         _ => {}
     }
     let before = existing.as_ref().map(|o| o.event.clone());
@@ -704,7 +822,7 @@ async fn put(app: &Shared, user: &User, site: i64, name: &str, headers: &HeaderM
         Ok(r) => r["id"].as_i64().unwrap_or(0),
         Err((code, msg)) => {
             tracing::debug!(site, name, "CalDAV PUT refused: {msg}");
-            return status(if code == StatusCode::BAD_REQUEST { StatusCode::FORBIDDEN } else { code });
+            return Ok(status(if code == StatusCode::BAD_REQUEST { StatusCode::FORBIDDEN } else { code }));
         }
     };
     // Single changes of a series.
@@ -717,12 +835,12 @@ async fn put(app: &Shared, user: &User, site: i64, name: &str, headers: &HeaderM
         let _ = app.store.set_caldav_name(id, site, name, &ev.uid);
     }
     let mut r = status(if before.is_some() { StatusCode::NO_CONTENT } else { StatusCode::CREATED });
-    if let Some(o) = object(app, site, name)
+    if let Some(o) = object(app, site, name)?
         && let Ok(v) = HeaderValue::from_str(&o.etag())
     {
         r.headers_mut().insert(header::ETAG, v);
     }
-    r
+    Ok(r)
 }
 
 /// Bring a series' single changes in line with what the client sent;
@@ -731,11 +849,9 @@ pub(crate) fn sync_exceptions(app: &Shared, id: i64, wanted: &[crate::model::Exc
     let Some(e) = app.store.site_event(id).ok().flatten() else { return false };
     let key = |x: &crate::model::Exception| (x.deleted, x.subject.clone(), x.location.clone(), x.body.clone(), x.start, x.end);
     let have: HashMap<i64, _> = e.exceptions.iter().map(|x| (x.original_start, key(x))).collect();
-    let mut changed = false;
-    for x in wanted.iter().take(500) {
-        if have.get(&x.original_start) == Some(&key(x)) {
-            continue;
-        }
+    let sent: HashSet<i64> = wanted.iter().map(|x| x.original_start).collect();
+    let gone = have.keys().filter(|o| !sent.contains(o)).map(|o| (*o, None));
+    let changes = wanted.iter().take(crate::sites::MAX_EXCEPTIONS).filter(|x| have.get(&x.original_start) != Some(&key(x))).map(|x| {
         let change = crate::model::Exception {
             original_start: x.original_start,
             deleted: x.deleted,
@@ -746,16 +862,10 @@ pub(crate) fn sync_exceptions(app: &Shared, id: i64, wanted: &[crate::model::Exc
             end: x.end,
             ..Default::default()
         };
-        if app.store.set_site_occurrence(id, x.original_start, Some(change)).is_ok() {
-            changed = true;
-        }
-    }
-    for orig in have.keys().filter(|o| !wanted.iter().any(|x| x.original_start == **o)) {
-        if app.store.set_site_occurrence(id, *orig, None).is_ok() {
-            changed = true;
-        }
-    }
-    changed
+        (x.original_start, Some(change))
+    });
+    let changes: Vec<_> = gone.chain(changes).collect();
+    !changes.is_empty() && app.store.set_site_occurrences(id, changes).is_ok()
 }
 
 #[cfg(test)]
@@ -774,6 +884,27 @@ mod tests {
         assert!(locate("/caldav/other").is_none());
         assert_eq!(pct_encode("A B@x.ics"), "A%20B@x.ics");
         assert_eq!(parse_utc("20261129T120000Z"), Some(1_795_953_600));
+    }
+
+    #[test]
+    fn what_is_asked_for() {
+        let asked = |props: &str| requested(&Bytes::from(format!("<d:propfind xmlns:d=\"DAV:\"><d:prop>{props}</d:prop></d:propfind>")));
+        assert_eq!(requested(&Bytes::new()), None);
+        assert_eq!(asked(&"<d:getetag/><d:displayname/>".repeat(5_000)).unwrap(), ["getetag", "displayname"]);
+        let many: String = (0..5_000).map(|i| format!("<d:p{i}/>")).collect();
+        assert_eq!(asked(&many).unwrap().len(), 100);
+        assert!(asked(&format!("<d:{}/>", "x".repeat(5_000))).unwrap().is_empty());
+        // Each address once, however it is written.
+        let xml = format!("<m>{}<href>https://ondura.example/caldav/sites/7/A%20B.ics</href><href>/other</href><href>/other</href></m>", "<href>/caldav/sites/7/A B.ics</href>".repeat(1_000));
+        let doc = Node::parse(&xml).unwrap();
+        assert_eq!(named(&doc.children[0], "/caldav/sites/7/"), [("/caldav/sites/7/A B.ics", Some("A B.ics".to_string())), ("/other", None)]);
+        let many: String = (0..20_000).map(|i| format!("<href>/caldav/sites/7/{i}.ics</href>")).collect();
+        assert_eq!(named(&Node::parse(&format!("<m>{many}</m>")).unwrap().children[0], "/caldav/sites/7/").len(), 10_000);
+        // The tag of a collection is the one clients have from before.
+        let mut tag = Tag::new("Team");
+        tag.add("1.ics", "\"a\"");
+        tag.add("2.ics", "\"b\"");
+        assert_eq!(tag.done(), format!("\"{}\"", digest_hex(b"Team\n1.ics\"a\"2.ics\"b\"")));
     }
 
     async fn call(app: &Shared, user: &User, method: &str, path: &str, headers: &[(&str, &str)], body: &str) -> (StatusCode, HeaderMap, String) {
@@ -834,6 +965,40 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_answer_has_an_end() {
+        let (app, user) = crate::app::App::test();
+        let site = app.store.create_site(user.id, "Team", "").unwrap();
+        let cal = crate::calendar::default_calendar(&app, user.id).unwrap().id;
+        let query = |what: &str| format!("<c:calendar-query xmlns:d=\"DAV:\" xmlns:c=\"urn:ietf:params:xml:ns:caldav\"><d:prop><d:getetag/>{what}</d:prop></c:calendar-query>");
+        for base in [format!("/caldav/sites/{site}/"), format!("/caldav/sites/me-{cal}/")] {
+            for i in 0..20 {
+                let ics = format!("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:e{i}\r\nDTSTART:20261202T090000Z\r\nDTEND:20261202T100000Z\r\nSUMMARY:E{i}\r\nDESCRIPTION:{}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", "x".repeat(9_000));
+                assert_eq!(call(&app, &user, "PUT", &format!("{base}e{i}.ics"), &[], &ics).await.0, StatusCode::CREATED);
+            }
+            // All of them without their contents, and with contents as many as fit.
+            let (st, _, xml) = call(&app, &user, "REPORT", &base, &[], &query("")).await;
+            assert_eq!((st, xml.matches(".ics</d:href>").count(), xml.contains("507")), (StatusCode::MULTI_STATUS, 20, false));
+            let (st, _, xml) = call(&app, &user, "REPORT", &base, &[], &query("<c:calendar-data/>")).await;
+            let fit = xml.matches(".ics</d:href>").count();
+            assert!(st == StatusCode::MULTI_STATUS && (5..20).contains(&fit), "{st} {fit}");
+            assert!(xml.len() < MAX_ANSWER + 1_000 && xml.ends_with(&format!("<d:response><d:href>{base}</d:href><d:status>HTTP/1.1 507 Insufficient Storage</d:status><d:error><d:number-of-matches-within-limits /></d:error></d:response></d:multistatus>")));
+            // One named a thousand times is one.
+            let hrefs = format!("<d:href>{base}e1.ics</d:href>").repeat(1_000);
+            let (_, _, xml) = call(&app, &user, "REPORT", &base, &[], &query("<c:calendar-data/>").replace("calendar-query", "calendar-multiget").replace("</c:calendar-multiget>", &format!("{hrefs}</c:calendar-multiget>"))).await;
+            assert_eq!((xml.matches("BEGIN:VEVENT").count(), xml.contains("507")), (1, false));
+            assert_eq!(call(&app, &user, "REPORT", &base, &[], &" ".repeat(MAX_ASKED + 1)).await.0, StatusCode::PAYLOAD_TOO_LARGE);
+        }
+        // What can't be looked up isn't gone: a client would delete it.
+        let db = |sql: &str| app.store.db().execute(sql, params![]).unwrap();
+        for (table, base) in [("site_events", format!("/caldav/sites/{site}/")), ("dav_names", format!("/caldav/sites/me-{cal}/")), ("site_events", "/caldav/sites/".into()), ("calendar_shares", "/caldav/sites/".into())] {
+            db(&format!("ALTER TABLE {table} RENAME TO away"));
+            assert_eq!(call(&app, &user, "PROPFIND", &base, &[], "").await.0, StatusCode::SERVICE_UNAVAILABLE, "{table} {base}");
+            db(&format!("ALTER TABLE away RENAME TO {table}"));
+            assert_eq!(call(&app, &user, "PROPFIND", &base, &[], "").await.0, StatusCode::MULTI_STATUS, "{table} {base}");
+        }
+    }
+
+    #[tokio::test]
     async fn site_calendars_over_caldav() {
         let (app, user) = crate::app::App::test();
         let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
@@ -856,7 +1021,8 @@ mod tests {
         let (st, h, _) = call(&app, &user, "PUT", &path, &[("If-None-Match", "*")], SERIES).await;
         assert_eq!(st, StatusCode::CREATED);
         let tag = h.get(header::ETAG).unwrap().to_str().unwrap().to_string();
-        let ev = &app.store.site_event_series(site, 0, i64::MAX / 2).unwrap()[0];
+        let first = || app.store.site_event_series(site, 0, i64::MAX / 2).unwrap().next().unwrap().unwrap();
+        let ev = first();
         assert_eq!((ev.title.as_str(), ev.recurrence.is_some(), ev.exceptions.len()), ("Standup", true, 1));
         assert_eq!(ev.exceptions[0].start, Some(1_796_821_200));
         // Again at the same address with If-None-Match fails.
@@ -881,12 +1047,12 @@ mod tests {
         let changed = SERIES.replacen("SUMMARY:Standup\r\n", "SUMMARY:Daily\r\n", 1);
         assert_eq!(call(&app, &user, "PUT", &path, &[("If-Match", "\"old\"")], &changed).await.0, StatusCode::PRECONDITION_FAILED);
         assert_eq!(call(&app, &user, "PUT", &path, &[("If-Match", &tag)], &changed).await.0, StatusCode::NO_CONTENT);
-        let ev = &app.store.site_event_series(site, 0, i64::MAX / 2).unwrap()[0];
+        let ev = first();
         assert_eq!((ev.title.as_str(), ev.exceptions.len()), ("Daily", 1));
         // Dropping the moved occurrence from the object restores it.
         let plain = changed.split("BEGIN:VEVENT\r\nUID:client-uid-1\r\nDTSTAMP:20261101T000000Z\r\nRECURRENCE-ID").next().unwrap().to_string() + "END:VCALENDAR\r\n";
         assert_eq!(call(&app, &user, "PUT", &path, &[], &plain).await.0, StatusCode::NO_CONTENT);
-        assert!(app.store.site_event_series(site, 0, i64::MAX / 2).unwrap()[0].exceptions.is_empty());
+        assert!(first().exceptions.is_empty());
 
         // Events made in the web app show under their id and site UID.
         let web = app.store.save_site_event(site, &SiteEvent { id: 0, site_id: site, title: "Sommerfest".into(), location: String::new(), notes: String::new(), start: 1_800_000_000, end: 1_800_003_600, all_day: false, created_by: String::new(), updated: 0, updated_by: String::new(), recurrence: None, series_start: None, series_end: None, occurrence_start: None, exceptions: vec![], attendees: vec![], organizer: None }, "N").unwrap();

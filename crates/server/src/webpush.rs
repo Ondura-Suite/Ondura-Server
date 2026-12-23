@@ -374,7 +374,7 @@ pub fn due_reminders(app: &Shared, user_id: i64, since: i64, until: i64) -> Vec<
     for f in folders.iter().filter(|f| matches!(f.class, crate::model::FolderClass::Calendar)) {
         // Reminders are at most a week ahead of the event.
         let Ok(items) = app.store.events_in_range(f.id, since, until + 7 * 86_400) else { continue };
-        for item in items {
+        for item in items.flatten() {
             let Some(e) = item.event() else { continue };
             if e.cancelled {
                 continue;
@@ -392,9 +392,9 @@ pub fn due_reminders(app: &Shared, user_id: i64, since: i64, until: i64) -> Vec<
         }
     }
     if let Ok(Some(f)) = app.store.folder_by_role(user_id, "tasks")
-        && let Ok(items) = app.store.items(f.id, 0, 5000)
+        && let Ok(items) = app.store.items_of_kind(f.id, crate::model::ItemKind::Task, 5000)
     {
-        for item in items {
+        for item in items.flatten() {
             let Some(t) = item.task() else { continue };
             if let Some(at) = t.reminder.filter(|at| *at > since && *at <= until && !t.complete) {
                 out.push(((item.id, at), t.subject.clone(), String::new(), "/tasks".to_string()));

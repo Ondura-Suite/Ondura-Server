@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use anyhow::{bail, Result};
 
 use crate::db::{params, OptionalExtension};
-use crate::store::{more_rows, now, Store};
+use crate::store::{at_once, now, Store};
 
 /// Largest picture accepted.
 pub const MAX_BYTES: usize = 5 * 1024 * 1024;
@@ -92,13 +92,14 @@ impl Store {
         // it, and thousands of pictures.
         for (table, which, key, text) in SHOWN {
             let (first, second) = key.split_once(", ").unwrap_or((key, key));
-            let sql = format!("SELECT {key}, {text} FROM {table} WHERE {which} AND ({first} > ?1 OR ({first} = ?1 AND {second} > ?2)) ORDER BY {first}, {second} LIMIT ?3");
-            let (mut at, mut then, mut rows) = (i64::MIN, i64::MIN, 20);
+            let next = |what: &str| format!("SELECT {what} FROM {table} WHERE {which} AND ({first} > ?1 OR ({first} = ?1 AND {second} > ?2)) ORDER BY {first}, {second} LIMIT ?3");
+            let (sizes, texts) = (next(&format!("octet_length({text})")), next(&format!("{key}, {text}")));
+            let (mut at, mut then) = (i64::MIN, i64::MIN);
             while !unused.is_empty() {
-                let page: Vec<(i64, i64, String)> = self.db_read().query_all(&sql, params![at, then, rows], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+                let sizes: Vec<i64> = self.db_read().query_all(&sizes, params![at, then, 500], |r| r.get(0))?;
+                let page: Vec<(i64, i64, String)> = self.db_read().query_all(&texts, params![at, then, at_once(sizes.into_iter()) as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
                 let Some(last) = page.last() else { break };
                 (at, then) = (last.0, last.1);
-                rows = more_rows(rows, page.iter().map(|p| p.2.len()).sum());
                 for (_, _, text) in &page {
                     without_mentioned(&mut unused, text);
                 }

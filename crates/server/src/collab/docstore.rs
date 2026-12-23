@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::db::{params, OptionalExtension};
 
 use super::ot::{to_u16, Parts, TextOp};
-use crate::store::{now, Store};
+use crate::store::{now, sql_list, Portions, Store};
 
 /// Upper bound on a document's size, in UTF-16 units, to bound memory.
 const MAX_DOC_LEN: u32 = 2_000_000;
@@ -26,7 +26,7 @@ const MOST_PARTS: usize = 10_000;
 /// How much of a document's log of changes is kept at least, in bytes. It is
 /// cut when there is twice as much: otherwise whoever may change a document,
 /// also a guest with a link, could fill the disk with changes.
-const LOG_KEPT: i64 = if cfg!(test) { 2_000 } else { 32 << 20 };
+const LOG_KEPT: i64 = if cfg!(test) { 10_000 } else { 32 << 20 };
 
 /// Comments on one document, replies included.
 const MOST_COMMENTS: i64 = 5_000;
@@ -408,29 +408,18 @@ impl Store {
         Ok(list)
     }
 
-    /// The changes after revision `after`, up to `until`, one by one and in
-    /// order: `f` gets the revision, the operation and the length of the text
-    /// it was made for, and says whether to go on.
-    fn doc_changes(&self, doc_id: i64, after: i64, until: i64, mut f: impl FnMut(i64, &str, u32) -> Result<bool>) -> Result<()> {
-        let (mut at, mut rows) = (after, 20);
-        while at < until {
-            let page: Vec<(i64, String, u32)> = self.db_read().query_all(
-                "SELECT revision, op, base_len FROM collab_ops WHERE doc_id = ?1 AND revision > ?2 AND revision <= ?3 ORDER BY revision LIMIT ?4",
-                params![doc_id, at, until, rows],
-                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-            )?;
-            let Some(last) = page.last() else { break };
-            at = last.0;
-            // Most are a few letters, some a whole page.
-            let size: usize = page.iter().map(|(_, op, _)| op.len()).sum();
-            rows = crate::store::more_rows(rows, size);
-            for (rev, op, base_len) in &page {
-                if !f(*rev, op, *base_len)? {
-                    return Ok(());
-                }
-            }
-        }
-        Ok(())
+    /// The changes after revision `after`, the first `most` of them in order:
+    /// the revision, the operation and the length of the text it was made for.
+    fn doc_changes(&self, doc_id: i64, after: i64, most: i64) -> Result<Portions<'_, (i64, String, u32)>> {
+        let rows = self.db_read().query_all(
+            "SELECT revision, octet_length(op) FROM collab_ops WHERE doc_id = ?1 AND revision > ?2 ORDER BY revision LIMIT ?3",
+            params![doc_id, after, most],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(Portions::new(rows, move |revisions| {
+            let sql = format!("SELECT revision, op, base_len FROM collab_ops WHERE doc_id = ?1 AND revision IN ({}) ORDER BY revision", sql_list(revisions));
+            self.db_read().query_all(&sql, [doc_id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        }))
     }
 
     /// Reconstruct the document content as it stood at `revision` by
@@ -445,16 +434,16 @@ impl Store {
         let (mut at, text) = kept.unwrap_or_default();
         let first = at;
         let mut doc = Parts::new(&to_u16(&text));
-        self.doc_changes(doc_id, first, revision, |rev, op, base_len| {
+        for change in self.doc_changes(doc_id, first, revision - first)? {
+            let (rev, op, base_len) = change?;
             // The first of a log that was cut doesn't follow on nothing.
-            if rev != at + 1 {
+            if rev != at + 1 || rev > revision {
                 bail!("this version is no longer kept");
             }
             at = rev;
-            let op = TextOp::from_json(&serde_json::from_str(op)?, base_len).map_err(|e| anyhow::anyhow!(e))?;
+            let op = TextOp::from_json(&serde_json::from_str(&op)?, base_len).map_err(|e| anyhow::anyhow!(e))?;
             doc.apply(&op).map_err(|e| anyhow::anyhow!(e))?;
-            Ok(true)
-        })?;
+        }
         if at < revision {
             bail!("this version is no longer kept");
         }
@@ -466,11 +455,14 @@ impl Store {
     pub fn ops_since(&self, doc_id: i64, since: i64) -> Result<Vec<(i64, Value)>> {
         let mut list = Vec::new();
         let mut size = 0;
-        self.doc_changes(doc_id, since, i64::MAX, |rev, op, _| {
+        for change in self.doc_changes(doc_id, since, 1000)? {
+            let (rev, op, _) = change?;
             size += op.len();
-            list.push((rev, serde_json::from_str(op)?));
-            Ok(list.len() < 1000 && size < 2 << 20)
-        })?;
+            list.push((rev, serde_json::from_str(&op)?));
+            if size > 2 << 20 {
+                break;
+            }
+        }
         Ok(list)
     }
 
@@ -547,7 +539,8 @@ impl Store {
             "INSERT INTO collab_ops (doc_id, revision, user_id, op, base_len, ts) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
             params![doc_id, new_rev, user_id, &op, doc_u16.len() as u32, now()],
         )?;
-        let mut log = log + op.len() as i64;
+        // Also a change of one letter takes a row.
+        let mut log = log + op.len() as i64 + 100;
         if log > LOG_KEPT {
             // The text as it is now, for replays to start from. What was
             // changed before the one kept last time goes.

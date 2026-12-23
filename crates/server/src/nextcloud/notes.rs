@@ -214,10 +214,8 @@ fn own_notes(app: &Shared, user: &User) -> anyhow::Result<Vec<NcNote>> {
         if app.store.is_mirror_folder(f.id).unwrap_or(false) {
             continue;
         }
-        for item in app.store.items(f.id, 0, 5000)? {
-            if item.kind != ItemKind::Note {
-                continue;
-            }
+        for item in app.store.items_of_kind(f.id, ItemKind::Note, 5000)? {
+            let item = item?;
             let Some(note) = item.note() else { continue };
             let mut n = NcNote::from_item(&item, &note);
             n.modified = remembered_modified(app, user.id, &n, states.get(&item.id))?;

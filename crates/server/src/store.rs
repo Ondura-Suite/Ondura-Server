@@ -1497,10 +1497,60 @@ pub fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
-/// How many rows to ask for next when going through a long table, after `rows`
-/// of them came with `size` bytes: most are short, some hold megabytes.
-pub fn more_rows(rows: i64, size: usize) -> i64 {
-    if size > 1 << 20 { 20 } else { (rows * 4).min(2_000) }
+/// How many rows of a long table to load at once, of which these are the sizes
+/// in bytes: eight megabytes together, or a single larger one. Most are
+/// short, but some hold megabytes, and there may be thousands of those.
+pub fn at_once(sizes: impl Iterator<Item = i64>) -> usize {
+    let mut room = 8i64 << 20;
+    let fits = sizes.take(500).take_while(|n| {
+        room = room.saturating_sub(*n);
+        room >= 0
+    });
+    fits.count().max(1)
+}
+
+/// Rows that are loaded one portion after the other while they are gone
+/// through (see [`at_once`]). Those deleted meanwhile are left out.
+pub struct Portions<'a, T> {
+    /// The keys and sizes of those to come.
+    rest: std::vec::IntoIter<(i64, i64)>,
+    loaded: std::vec::IntoIter<T>,
+    load: Box<Load<'a, T>>,
+}
+
+type Load<'a, T> = dyn Fn(&[i64]) -> Result<Vec<T>> + 'a;
+
+impl<'a, T> Portions<'a, T> {
+    /// `load` gets the rows with these keys, in their order.
+    pub fn new(rows: Vec<(i64, i64)>, load: impl Fn(&[i64]) -> Result<Vec<T>> + 'a) -> Portions<'a, T> {
+        Portions { rest: rows.into_iter(), loaded: Vec::new().into_iter(), load: Box::new(load) }
+    }
+}
+
+impl<T> Iterator for Portions<'_, T> {
+    type Item = Result<T>;
+
+    fn next(&mut self) -> Option<Result<T>> {
+        loop {
+            if let Some(row) = self.loaded.next() {
+                return Some(Ok(row));
+            }
+            if self.rest.len() == 0 {
+                return None;
+            }
+            let n = at_once(self.rest.as_slice().iter().map(|r| r.1));
+            let keys: Vec<i64> = self.rest.by_ref().take(n).map(|r| r.0).collect();
+            match (self.load)(&keys) {
+                Ok(rows) => self.loaded = rows.into_iter(),
+                Err(e) => return Some(Err(e)),
+            }
+        }
+    }
+}
+
+/// Numbers as a list for `IN (…)`.
+pub fn sql_list(numbers: &[i64]) -> String {
+    numbers.iter().map(i64::to_string).collect::<Vec<_>>().join(",")
 }
 
 /// Maximum size of an avatar image.
@@ -3064,14 +3114,13 @@ impl Store {
 
     /// Whether `user` may open the mailbox of `owner`.
     pub fn can_access(&self, user: i64, owner: i64) -> bool {
-        user == owner
-            || self
-                .db()
-                .query_row("SELECT 1 FROM permissions WHERE owner_id = ?1 AND grantee_id = ?2 AND full_access = 1", params![owner, user], |_| Ok(()))
-                .optional()
-                .ok()
-                .flatten()
-                .is_some()
+        user == owner || self.has_full_access(user, owner).unwrap_or(false)
+    }
+
+    /// Whether `user` was given full access to the mailbox of `owner`.
+    pub fn has_full_access(&self, user: i64, owner: i64) -> Result<bool> {
+        let given = self.db_read().query_row("SELECT 1 FROM permissions WHERE owner_id = ?1 AND grantee_id = ?2 AND full_access = 1", params![owner, user], |_| Ok(())).optional()?;
+        Ok(given.is_some())
     }
 
     /// Allow or stop `grantee` sending on behalf of `owner`: the message shows
@@ -3607,14 +3656,34 @@ impl Store {
         Ok(newest.max(last) + 1)
     }
 
+    /// Items by their numbers, each with its size, loaded while they are
+    /// gone through.
+    pub fn items_by_number(&self, rows: Vec<(i64, i64)>) -> Portions<'_, Item> {
+        Portions::new(rows, |ids| {
+            let sql = format!("SELECT {} FROM items i WHERE i.id IN ({})", list_columns(), sql_list(ids));
+            let mut found: HashMap<i64, Item> = self.db_read().query_all(&sql, params![], item_from_row)?.into_iter().map(|i| (i.id, i)).collect();
+            Ok(ids.iter().filter_map(|id| found.remove(id)).collect())
+        })
+    }
+
     /// Calendar items that may have occurrences in `[from, to)`.
-    pub fn events_in_range(&self, folder_id: i64, from: i64, to: i64) -> Result<Vec<Item>> {
-        let db = self.db_read();
-        let st = db.prepare(&format!(
-            "SELECT {ITEM_COLUMNS} FROM items WHERE folder_id = ?1 AND kind = 'event' AND range_start < ?3 AND (range_end IS NULL OR range_end > ?2)"
-        ))?;
-        let rows = st.query_map(params![folder_id, from, to], item_from_row)?;
-        Ok(rows)
+    pub fn events_in_range(&self, folder_id: i64, from: i64, to: i64) -> Result<Portions<'_, Item>> {
+        let rows = self.db_read().query_all(
+            "SELECT id, COALESCE(octet_length(data), 0) FROM items WHERE folder_id = ?1 AND kind = 'event' AND range_start < ?3 AND (range_end IS NULL OR range_end > ?2) ORDER BY id",
+            params![folder_id, from, to],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(self.items_by_number(rows))
+    }
+
+    /// The contacts, tasks, notes or events of a folder, newest first.
+    pub fn items_of_kind(&self, folder_id: i64, kind: ItemKind, limit: i64) -> Result<Portions<'_, Item>> {
+        let rows = self.db_read().query_all(
+            "SELECT id, COALESCE(octet_length(data), 0) FROM items WHERE folder_id = ?1 AND kind = ?2 ORDER BY received DESC, id DESC LIMIT ?3",
+            params![folder_id, kind.as_str(), limit],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(self.items_by_number(rows))
     }
 
     /// Mail items with this `Message-ID` in every mailbox (for recall).
@@ -4492,6 +4561,7 @@ fn postgres_backend_smoke() {
     assert_eq!(s.site_events(site, 0, 2000).unwrap().len(), 1);
     assert!(s.site_event(evid).unwrap().unwrap().all_day);
     let rule = crate::model::Recurrence { freq: crate::model::Frequency::Daily, interval: 1, days: 0, day_of_month: 0, week_of_month: 0, month: 0, until: None, count: Some(3), first_day_of_week: 1 };
+    let long = crate::model::Recurrence { count: Some(60), ..rule.clone() };
     let sid2 = s.save_site_event(site, &crate::sites::SiteEvent { recurrence: Some(rule), ..site_ev.clone() }, "PG").unwrap();
     let invite = crate::sites::SiteInvite { organizer: crate::model::Person::new("PG", "pg@example.com"), attendees: vec![crate::model::Attendee { person: crate::model::Person::new("", "gast@other.org"), kind: Default::default(), status: crate::model::Response::NotResponded }], sequence: 0 };
     s.set_site_invite(sid2, Some(&invite)).unwrap();
@@ -4500,6 +4570,15 @@ fn postgres_backend_smoke() {
     s.set_site_occurrence(sid2, 1000 + 86_400, Some(crate::model::Exception { deleted: true, ..Default::default() })).unwrap();
     // The single event from above plus two of the three occurrences.
     assert_eq!(s.site_events(site, 0, 10 * 86_400).unwrap().len(), 3);
+    // Several at once: what can't be done is left out, and there is an end.
+    let day = |n: i64, body: String| (1000 + n * 86_400, Some(crate::model::Exception { body: Some(body), ..Default::default() }));
+    s.set_site_occurrences(sid2, vec![(1000 + 86_400, None), day(2, "Later".into()), day(9, "Never".into())]).unwrap();
+    let kept = s.site_event(sid2).unwrap().unwrap().exceptions;
+    assert_eq!((kept.len(), kept[0].original_start), (1, 1000 + 2 * 86_400));
+    assert!(s.set_site_occurrences(sid2, vec![day(9, "Never".into())]).is_err());
+    s.save_site_event(site, &crate::sites::SiteEvent { id: sid2, recurrence: Some(long), ..site_ev.clone() }, "PG").unwrap();
+    assert!(s.set_site_occurrences(sid2, (0..60).map(|n| day(n, "ä".repeat(10_000))).collect()).is_err());
+    s.set_site_occurrences(sid2, (0..40).map(|n| day(n, "ä".repeat(10_000))).collect()).unwrap();
     s.delete_site_event(sid2).unwrap();
     s.delete_site_event(evid).unwrap();
     let tsite = crate::site_templates::create(&s, u.id, "PG", "project", "Vorlage", "", true).unwrap();
@@ -4523,10 +4602,11 @@ fn postgres_backend_smoke() {
     s.apply_retention(&r, crate::store::now()).unwrap();
     s.apply_retention(&r, crate::store::now() + 3 * 86_400).unwrap();
     assert_eq!(s.apply_retention(&r, crate::store::now() + 3 * 86_400).unwrap(), 0);
+    assert_eq!([vec![9 << 20, 1], vec![3 << 20; 9], vec![1; 900], vec![]].map(|sizes| at_once(sizes.into_iter())), [1, 2, 500, 1]);
     s.set_dav_name(901, 7, "x.ics").unwrap();
     s.set_dav_name(901, 7, "y.ics").unwrap();
     assert_eq!(s.dav_item_by_name(7, "y.ics").unwrap(), Some(901));
-    assert_eq!(s.dav_names(7).unwrap().len(), 1);
+    assert_eq!(s.dav_item_by_name(7, "x.ics").unwrap(), None);
     s.delete_dav_name(901).unwrap();
     let chat_peer = s.create_user("chat@example.com", "Chat", "pw", "user").unwrap();
     let dc = s.direct_chat(u.id, chat_peer.id).unwrap();

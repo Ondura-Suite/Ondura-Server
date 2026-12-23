@@ -40,14 +40,19 @@ impl CalendarAccess {
 }
 
 pub fn calendar_access(app: &Shared, viewer: i64, owner: i64) -> CalendarAccess {
-    if viewer == owner || app.store.can_access(viewer, owner) {
-        return CalendarAccess::Write;
+    access_to(app, viewer, owner).unwrap_or(CalendarAccess::FreeBusy)
+}
+
+/// The same for those who have to tell "not allowed" from "can't be looked up".
+pub fn access_to(app: &Shared, viewer: i64, owner: i64) -> Result<CalendarAccess> {
+    if viewer == owner || app.store.has_full_access(viewer, owner)? {
+        return Ok(CalendarAccess::Write);
     }
-    match app.store.calendar_share_level(owner, viewer).ok().flatten().as_deref() {
+    Ok(match app.store.calendar_share_level(owner, viewer)?.as_deref() {
         Some("write") => CalendarAccess::Write,
         Some("read") => CalendarAccess::Read,
         _ => CalendarAccess::FreeBusy,
-    }
+    })
 }
 
 /// Whether `viewer` may see the subjects and details of `owner`'s events.
@@ -570,6 +575,7 @@ pub fn busy_times(app: &Shared, user_id: i64, from: i64, to: i64) -> Result<Vec<
             if out.len() >= MOST_SHOWN {
                 break;
             }
+            let item = item?;
             let Some(e) = item.event() else { continue };
             if e.cancelled {
                 continue;

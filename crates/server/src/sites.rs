@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::cloud::Role;
 use crate::db::{params, OptionalExtension};
-use crate::store::{now, Store};
+use crate::store::{now, sql_list, Portions, Store};
 
 /// Lists per site, columns per list and items per list.
 pub const MAX_LISTS: i64 = 100;
@@ -846,46 +846,68 @@ impl Store {
 
     // --------------------------------------------------------------- events
 
-    /// A site's events that overlap `from..to`, by start.
-    /// A site's events that may touch `from..to`, series not expanded: single
-    /// events that overlap, and every series that starts before `to`.
-    pub fn site_event_series(&self, site_id: i64, from: i64, to: i64) -> Result<Vec<SiteEvent>> {
-        let db = self.db_read();
-        let st = db.prepare(&format!(
-            "SELECT {EVENT_COLS} FROM {EVENT_FROM} \
-             WHERE e.site_id = ?1 AND e.start_at < ?3 AND (e.end_at > ?2 OR r.data IS NOT NULL) ORDER BY e.start_at, e.id"
-        ))?;
-        st.query_map(params![site_id, from, to], event_row)
+    /// A site's events that may touch `from..to`, by start, series not
+    /// expanded: single events that overlap, and every series that starts
+    /// before `to`.
+    pub fn site_event_series(&self, site_id: i64, from: i64, to: i64) -> Result<Portions<'_, SiteEvent>> {
+        let rows = self.db_read().query_all(
+            &format!(
+                "SELECT e.id, octet_length(e.notes) + COALESCE(octet_length(x.data), 0) + COALESCE(octet_length(i.data), 0) FROM {EVENT_FROM} \
+                 WHERE e.site_id = ?1 AND e.start_at < ?3 AND (e.end_at > ?2 OR r.data IS NOT NULL) ORDER BY e.start_at, e.id LIMIT {MAX_EVENTS}"
+            ),
+            params![site_id, from, to],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        Ok(Portions::new(rows, |ids| {
+            let sql = format!("SELECT {EVENT_COLS} FROM {EVENT_FROM} WHERE e.id IN ({}) ORDER BY e.start_at, e.id", sql_list(ids));
+            self.db_read().query_all(&sql, params![], event_row)
+        }))
     }
 
     /// A site's events that overlap `from..to`, with series expanded into
     /// their occurrences (in the server's time zone), by start.
     pub fn site_events(&self, site_id: i64, from: i64, to: i64) -> Result<Vec<SiteEvent>> {
         let mut out = Vec::new();
+        // How much text comes along: a series brings its notes with each of
+        // its occurrences. Beyond that they come without.
+        let mut room = 16usize << 20;
         for e in self.site_event_series(site_id, from, to)? {
             if out.len() >= crate::calendar::MOST_SHOWN {
                 break;
             }
-            let Some(rule) = e.recurrence.clone() else {
-                out.push(e);
-                continue;
+            let mut e = e?;
+            let series = std::mem::take(&mut e.exceptions);
+            let shown = match e.recurrence.clone() {
+                None => vec![e],
+                Some(rule) => {
+                    let model = series_model(&SiteEvent { exceptions: series, ..e.clone() }, rule);
+                    let one = |o: crate::model::Occurrence| {
+                        let x = o.exception.as_ref();
+                        SiteEvent {
+                            start: o.start,
+                            end: o.end,
+                            title: x.and_then(|x| x.subject.clone()).unwrap_or_else(|| e.title.clone()),
+                            location: x.and_then(|x| x.location.clone()).unwrap_or_else(|| e.location.clone()),
+                            notes: x.and_then(|x| x.body.clone()).unwrap_or_else(|| e.notes.clone()),
+                            series_start: Some(e.start),
+                            series_end: Some(e.end),
+                            occurrence_start: Some(o.original_start),
+                            // Only this occurrence's own change, if any.
+                            exceptions: o.exception.into_iter().collect(),
+                            ..e.clone()
+                        }
+                    };
+                    model.occurrences(from, to).into_iter().map(one).collect()
+                }
             };
-            let model = series_model(&e, rule);
-            for o in model.occurrences(from, to) {
-                let x = o.exception.as_ref();
-                out.push(SiteEvent {
-                    start: o.start,
-                    end: o.end,
-                    title: x.and_then(|x| x.subject.clone()).unwrap_or_else(|| e.title.clone()),
-                    location: x.and_then(|x| x.location.clone()).unwrap_or_else(|| e.location.clone()),
-                    notes: x.and_then(|x| x.body.clone()).unwrap_or_else(|| e.notes.clone()),
-                    series_start: Some(e.start),
-                    series_end: Some(e.end),
-                    occurrence_start: Some(o.original_start),
-                    // Only this occurrence's own change, if any.
-                    exceptions: o.exception.clone().into_iter().collect(),
-                    ..e.clone()
-                });
+            for mut e in shown {
+                let size = e.notes.len() + 100 * e.attendees.len();
+                if size > room {
+                    e.notes.clear();
+                    e.attendees.clear();
+                }
+                room = room.saturating_sub(size);
+                out.push(e);
             }
         }
         out.sort_by_key(|e| (e.start, e.id));
@@ -963,16 +985,25 @@ impl Store {
     /// Change or cancel one occurrence of a series (`original_start` as the
     /// pattern gives it). `None` takes back an earlier change.
     pub fn set_site_occurrence(&self, id: i64, original_start: i64, change: Option<crate::model::Exception>) -> Result<()> {
-        let Some(e) = self.site_event(id)? else { bail!("The event no longer exists.") };
+        self.set_site_occurrences(id, vec![(original_start, change)])
+    }
+
+    /// The same for several occurrences at once. What can't be done is left
+    /// out; an error when that is all of it.
+    pub fn set_site_occurrences(&self, id: i64, changes: Vec<(i64, Option<crate::model::Exception>)>) -> Result<()> {
+        let Some(mut e) = self.site_event(id)? else { bail!("The event no longer exists.") };
         let Some(rule) = e.recurrence.clone() else { bail!("This event doesn't repeat.") };
-        // The occurrence must be one the pattern makes.
-        let plain = crate::model::Event { exceptions: Vec::new(), ..series_model(&e, rule) };
-        if !plain.occurrences(original_start - 1, original_start + 1).iter().any(|o| o.original_start == original_start) {
-            bail!("There is no such occurrence.");
-        }
-        let mut list = e.exceptions;
-        list.retain(|x| x.original_start != original_start);
-        if let Some(mut x) = change {
+        let mut list: BTreeMap<i64, crate::model::Exception> = std::mem::take(&mut e.exceptions).into_iter().map(|x| (x.original_start, x)).collect();
+        let plain = series_model(&e, rule);
+        let mut change = |original_start: i64, change: Option<crate::model::Exception>| {
+            // The occurrence must be one the pattern makes.
+            if !plain.occurrences(original_start.saturating_sub(1), original_start.saturating_add(1)).iter().any(|o| o.original_start == original_start) {
+                bail!("There is no such occurrence.");
+            }
+            let Some(mut x) = change else {
+                list.remove(&original_start);
+                return Ok(());
+            };
             x.original_start = original_start;
             if let (Some(s), Some(en)) = (x.start, x.end)
                 && en <= s
@@ -982,16 +1013,31 @@ impl Store {
             x.subject = x.subject.map(|t| t.trim().chars().take(255).collect::<String>()).filter(|t| !t.is_empty());
             x.location = x.location.map(|t| t.trim().chars().take(255).collect());
             x.body = x.body.map(|t| t.chars().take(10_000).collect());
-            list.push(x);
+            if list.len() >= MAX_EXCEPTIONS && !list.contains_key(&original_start) {
+                bail!("This series has too many changed occurrences.");
+            }
+            list.insert(original_start, x);
+            Ok(())
+        };
+        let (mut done, mut refused) = (false, None);
+        for (original_start, x) in changes {
+            match change(original_start, x) {
+                Ok(()) => done = true,
+                Err(e) => refused = Some(e),
+            }
         }
-        if list.len() > MAX_EXCEPTIONS {
-            bail!("This series has too many changed occurrences.");
+        if let Some(e) = refused.filter(|_| !done) {
+            return Err(e);
         }
-        list.sort_by_key(|x| x.original_start);
+        let list: Vec<crate::model::Exception> = list.into_values().collect();
+        let text = serde_json::to_string(&list)?;
+        if text.len() > 1 << 20 {
+            bail!("The changed occurrences of this series are too long.");
+        }
         let db = self.db();
         db.execute("DELETE FROM site_event_exceptions WHERE event_id = ?1", [id])?;
         if !list.is_empty() {
-            db.execute("INSERT INTO site_event_exceptions (event_id, data) VALUES (?1, ?2)", params![id, serde_json::to_string(&list)?])?;
+            db.execute("INSERT INTO site_event_exceptions (event_id, data) VALUES (?1, ?2)", params![id, text])?;
         }
         Ok(())
     }

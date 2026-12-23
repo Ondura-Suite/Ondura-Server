@@ -151,15 +151,18 @@ fn qp_decode(s: &str) -> String {
 pub fn parse_vcards(text: &str) -> Vec<Contact> {
     // Unfold continuation lines; vCard 2.1 quoted-printable soft breaks too.
     let mut lines: Vec<String> = Vec::new();
+    let mut quoted = false;
     for raw in text.split('\n').map(|l| l.trim_end_matches('\r')) {
-        if (raw.starts_with(' ') || raw.starts_with('\t')) && !lines.is_empty() {
-            lines.last_mut().unwrap().push_str(&raw[1..]);
-        } else if lines.last().is_some_and(|l| l.to_ascii_uppercase().contains("QUOTED-PRINTABLE") && l.ends_with('=')) {
-            let l = lines.last_mut().unwrap();
-            l.pop();
-            l.push_str(raw);
-        } else {
-            lines.push(raw.to_string());
+        match lines.last_mut() {
+            Some(l) if raw.starts_with([' ', '\t']) => l.push_str(&raw[1..]),
+            Some(l) if quoted && l.ends_with('=') => {
+                l.pop();
+                l.push_str(raw);
+            }
+            _ => {
+                quoted = raw.to_ascii_uppercase().contains("QUOTED-PRINTABLE");
+                lines.push(raw.to_string());
+            }
         }
     }
     let mut out = Vec::new();

@@ -118,6 +118,7 @@ pub fn list(app: &Shared, user: &User, query: &str) -> ApiResult {
             if out.len() >= crate::calendar::MOST_SHOWN {
                 break;
             }
+            let item = item.map_err(internal)?;
             let Some(e) = item.event() else { continue };
             let private = matches!(e.sensitivity, crate::model::Sensitivity::Private | crate::model::Sensitivity::Confidential);
             let blocks_only = access < CalendarAccess::Read || (private && access < CalendarAccess::Write);
@@ -314,8 +315,10 @@ pub fn export(app: &Shared, user: &User, query: &str) -> axum::response::Respons
     let mut events = Vec::new();
     let Ok(folders) = calendar_folders(app, owner) else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
     for folder in folders {
-        let Ok(items) = app.store.events_in_range(folder, i64::MIN / 2, i64::MAX / 2) else { continue };
-        for e in items.iter().filter_map(|i| i.event()) {
+        let Ok(items) = app.store.events_in_range(folder, i64::MIN / 2, i64::MAX / 2) else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
+        for item in items {
+            let Ok(item) = item else { return StatusCode::INTERNAL_SERVER_ERROR.into_response() };
+            let Some(e) = item.event() else { continue };
             let private = matches!(e.sensitivity, crate::model::Sensitivity::Private | crate::model::Sensitivity::Confidential);
             if private && access < CalendarAccess::Write {
                 continue;
