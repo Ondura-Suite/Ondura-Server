@@ -81,8 +81,9 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   allowed one. SPF, DKIM and DMARC are evaluated on inbound mail (DMARC
   optionally enforced). The domain in `From` is read in every way that a mail
   program might read it, so an odd spelling doesn't get around its policy; a
-  message that names several domains there, or one that can't exist, is
-  refused like one that fails. One that can't be
+  message that names several domains there, or one that can't exist, or that
+  has a second `From`, is refused like one that fails. A DKIM signature counts
+  only if it covers `From`. A message that can't be
   checked, since the DNS has no answer for a record, isn't let through on
   that account: with `p=reject` it has to come again later, with
   `p=quarantine` it goes to Junk Email. Outbound mail is

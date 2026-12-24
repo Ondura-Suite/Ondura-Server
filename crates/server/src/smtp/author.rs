@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 
 use crate::mime;
 
-/// Far more than real From lines have.
+/// Far more than a real From has.
 const MOST_TEXT: usize = 64 * 1024;
 
 /// No domain has a longer name.
@@ -20,7 +20,8 @@ const LONGEST_NAME: usize = 300;
 /// The character in an address, and those that look like it.
 const AT: [char; 3] = ['@', '\u{ff20}', '\u{fe6b}'];
 
-/// Whom a message names as its author.
+/// Whom a message names as its author. It has one From (RFC 5322, 3.6), and
+/// a signature is about one.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Author {
     /// Nobody with a domain.
@@ -28,7 +29,7 @@ pub enum Author {
     /// Somebody of this domain, written as in the DNS.
     Of(String),
     /// Somebody of a domain that can't exist, or of another one for every
-    /// program.
+    /// program, or there is more than one From.
     Unclear,
 }
 
@@ -36,16 +37,15 @@ pub enum Author {
 /// that another reader has found in its From.
 pub fn author(raw: &[u8], checked: &[String]) -> Author {
     let lines = mime::from_lines(raw);
-    if lines.iter().map(String::len).sum::<usize>() > MOST_TEXT {
+    if lines.len() > 1 || lines.iter().any(|l| l.len() > MOST_TEXT) {
         return Author::Unclear;
     }
     let mut found = BTreeSet::new();
     for line in &lines {
-        let before = found.len();
         in_line(line, &mut found);
         // Without an address, people are shown what stands there instead, and
         // that may look like one.
-        if found.len() == before {
+        if found.is_empty() {
             in_text(line, &mut found);
         }
     }
@@ -237,7 +237,7 @@ mod tests {
         ] {
             assert_eq!(of(&format!("From: {line}")), Author::Unclear, "{line:?}");
         }
-        for head in ["From: a@x.de\r\nFrom: b@y.de", "from : a@x.de\r\nFROM: b@y.de", "From\0: a@x.de\r\nFrom: b@y.de", "From\r\n : a@x.de\r\nFrom: b@y.de", "From: \"A <a@x.de\">\r\nFrom: b@y.de"] {
+        for head in ["From: a@x.de\r\nFrom: a@x.de", "From: x\r\nFrom:", "From: a@x.de\r\nFrom: b@y.de", "from : a@x.de\r\nFROM: b@y.de", "From\0: a@x.de\r\nFrom: b@y.de", "From\r\n : a@x.de\r\nFrom: b@y.de", "From: \"A <a@x.de\">\r\nFrom: b@y.de"] {
             assert_eq!(of(head), Author::Unclear, "{head:?}");
         }
         // What another reader has found counts as well.

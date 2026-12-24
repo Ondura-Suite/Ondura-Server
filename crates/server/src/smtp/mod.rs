@@ -1097,8 +1097,9 @@ pub async fn verify_message(dns: &mail_auth::MessageAuthenticator, received: &[u
     let unclear_from = author == Author::Unclear;
     msg.from = if let Author::Of(domain) = author { vec![format!("author@{domain}")] } else { vec![] };
     // Each signature asks a name server of the sender's choice for a key and
-    // goes through the header for every field it names.
-    msg.dkim_headers.retain(|s| s.header.h.len() <= MAX_SIGNED_FIELDS);
+    // goes through the header for every field it names. One that leaves From
+    // out says nothing about the author (RFC 6376, 6.1.1).
+    msg.dkim_headers.retain(|s| s.header.h.len() <= MAX_SIGNED_FIELDS && s.header.h.iter().any(|h| h.eq_ignore_ascii_case("from")));
     msg.dkim_headers.truncate(MAX_SIGNATURES);
     msg.errors.truncate(MAX_SIGNATURES);
     let sender = if mail_from.is_empty() { format!("postmaster@{helo}") } else { mail_from.to_string() };
@@ -1341,6 +1342,30 @@ mod tests {
             let (done, header) = verdict(from, "service@bank.tld", [192, 0, 2, 1]).await;
             assert!(done == "taken" && header.contains("dmarc=pass"), "{from:?}: {done}, {header}");
         }
+    }
+
+    /// Who has a signed message from the bank can't show it to others as one
+    /// from somebody else there.
+    #[tokio::test]
+    async fn signatures_are_about_the_author() {
+        use crate::dnssec::testzone::{Dns, Kind, options};
+        let (store, _) = crate::store::test_store();
+        let key = dkim::generate(&store, "bank.tld").unwrap();
+        let record = dkim::dns_record(&key);
+        let bank = format!("@ TXT \"v=spf1 -all\"\n_dmarc TXT \"v=DMARC1; p=reject\"\n{}._domainkey TXT \"{}\" \"{}\"", key.selector, &record[..200], &record[200..]);
+        let dns = Dns::new(&[(".", Kind::Nsec, ""), ("tld.", Kind::Unsigned, ""), ("bank.tld.", Kind::Unsigned, &bank)]);
+        let resolver = resolver((ResolverConfig::from_parts(None, vec![], vec![dns.serve().await]), options())).unwrap();
+        let mail = "From: Bank <service@bank.tld>\r\nSubject: Hi\r\n\r\nHi\r\n";
+        let verdict = async |fields: &[&str], added: &str| {
+            let signature = dkim::sign_fields(&store, "bank.tld", fields, mail.as_bytes()).unwrap().unwrap();
+            let raw = format!("{added}{signature}{mail}");
+            let v = verify_message(&resolver, raw.as_bytes(), raw.as_bytes(), [198, 51, 100, 7].into(), "mail.evil.tld", "x@evil.tld", "mx.us.tld").await;
+            if v.unclear_from { "unclear" } else if v.reject { "refused" } else { "taken" }
+        };
+        assert_eq!(verdict(&["From", "Subject"], "").await, "taken");
+        assert_eq!(verdict(&["Subject", "FROM"], "").await, "taken");
+        assert_eq!(verdict(&["Subject"], "").await, "refused");
+        assert_eq!(verdict(&["From", "Subject"], "From: The boss <boss@bank.tld>\r\n").await, "unclear");
     }
 
     #[tokio::test]

@@ -66,16 +66,21 @@ const SIGNED_HEADERS: &[&str] = &["From", "To", "Cc", "Subject", "Date", "Messag
 
 /// DKIM-Signature header line (with CRLF) for a message, if the domain has a key.
 pub fn sign(store: &Store, domain: &str, raw: &[u8]) -> Result<Option<String>> {
+    // Each name once more than the message has it. A second `Subject`, `From`
+    // or `Content-Type` put in front of it later would otherwise leave the
+    // signature valid, and many programs show the first one.
+    let twice: Vec<&str> = SIGNED_HEADERS.iter().flat_map(|name| [*name, *name]).collect();
+    sign_fields(store, domain, &twice, raw)
+}
+
+pub(super) fn sign_fields(store: &Store, domain: &str, fields: &[&str], raw: &[u8]) -> Result<Option<String>> {
     let Some(key) = store.dkim(domain)? else { return Ok(None) };
     let der = B64.decode(store.unseal(&about(&key.domain), &key.private_key)?)?;
     let rsa = RsaKey::<Sha256>::from_key_der(PrivateKeyDer::Pkcs1(PrivatePkcs1KeyDer::from(der))).map_err(|e| anyhow!("DKIM key: {e}"))?;
     let signature = DkimSigner::from_key(rsa)
         .domain(key.domain.clone())
         .selector(key.selector.clone())
-        // Each name once more than the message has it. A second `Subject`,
-        // `From` or `Content-Type` put in front of it later would otherwise
-        // leave the signature valid, and many programs show the first one.
-        .headers(SIGNED_HEADERS.iter().flat_map(|name| [*name, *name]))
+        .headers(fields.iter().copied())
         .sign(raw)
         .map_err(|e| anyhow!("DKIM signing failed: {e}"))?;
     Ok(Some(signature.to_header()))
