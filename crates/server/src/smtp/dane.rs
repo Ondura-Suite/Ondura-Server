@@ -197,13 +197,18 @@ pub async fn demand(lookups: &Lookups, host: &str, signed_by: &[String]) -> Resu
     let own: Name = format!("{}.", host.trim_end_matches('.')).parse()?;
     // What is said about a server counts only if its address is signed. Where
     // that isn't, the question alone is too much for some DNS servers.
-    let mut address = lookups.ask(&own, RecordType::A).await?;
-    if address.records.is_empty() {
-        address = lookups.ask(&own, RecordType::AAAA).await?;
+    let mut address = lookups.ask(&own, RecordType::A).await;
+    if address.as_ref().is_ok_and(|a| a.records.is_empty()) {
+        address = lookups.ask(&own, RecordType::AAAA).await;
     }
-    if address.records.is_empty() {
-        return Ok(Demand::Nothing);
-    }
+    let address = match address {
+        Ok(a) if a.records.is_empty() => return Ok(Demand::Nothing),
+        Ok(a) => a,
+        // Some DNS servers hand out an address as they came by it when they
+        // asked for something else, and that is without a signature. What
+        // counts here is only whether the name is signed and where it leads.
+        Err(e) => lookups.ask(&own, RecordType::CNAME).await.map_err(|_| e)?,
+    };
     let bases = match address.alias {
         None if address.secure => vec![own],
         Some(_) if address.secure => vec![address.name, own],
@@ -248,7 +253,7 @@ pub(super) mod tests {
 
     use super::super::conn::{Conn, Stream};
     use super::*;
-    use crate::dnssec::testzone::{Dns, HASHED, Kind};
+    use crate::dnssec::testzone::{Dns, HASHED, Kind, without_signatures};
 
     /// A certificate and its key.
     pub struct Made {
@@ -440,7 +445,7 @@ pub(super) mod tests {
             Ok(d) => format!("{d:?}"),
             Err(_) => "unknown".into(),
         };
-        for (host, expected) in [
+        let expected = [
             ("mx.signed.tld", "mx.signed.tld signed.tld ab"),
             ("MX.signed.tld.", "mx.signed.tld signed.tld ab"),
             ("six.signed.tld", "six.signed.tld signed.tld ab"),
@@ -462,9 +467,27 @@ pub(super) mod tests {
             ("in.plain.tld", "Nothing"),
             // This can't be told from an answer that somebody has changed.
             ("mx.late.tld", "unknown"),
-        ] {
+        ];
+        for (host, expected) in expected {
             assert_eq!(shown(host).await, expected, "{host}");
         }
+        // The DNS server gives out addresses without their signatures, but
+        // still tells where a name leads.
+        let without = |kinds: &'static [RecordType]| {
+            dns.lie(move |_, asked, m| {
+                if kinds.contains(&asked.query_type()) {
+                    without_signatures(m);
+                }
+            });
+        };
+        without(&[RecordType::A, RecordType::AAAA]);
+        for (host, expected) in expected {
+            assert_eq!(shown(host).await, expected, "{host} without a signed address");
+        }
+        without(&[RecordType::A, RecordType::AAAA, RecordType::CNAME]);
+        assert_eq!(shown("alias.signed.tld").await, "unknown");
+        assert_eq!(shown("mx.signed.tld").await, "unknown");
+        assert_eq!(shown("mx.plain.tld").await, "Nothing");
         // Somebody hides what is published.
         for lie in 0..3 {
             dns.lie(move |dns, query, m| {

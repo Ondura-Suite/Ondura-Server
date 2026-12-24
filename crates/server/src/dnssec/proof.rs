@@ -47,10 +47,17 @@ impl Reply {
     pub fn unchecked(&self, wanted: RecordType) -> Said {
         let records: Vec<Record> = self.at_name(wanted).cloned().collect();
         match self.at_name(RecordType::CNAME).find_map(target) {
+            Some(to) if wanted == RecordType::CNAME || records.is_empty() => Said::Alias(to),
             _ if !records.is_empty() => Said::Records(records),
-            Some(to) => Said::Alias(to),
-            None => Said::Nothing { exists: self.exists },
+            _ => Said::Nothing { exists: self.exists },
         }
+    }
+
+    /// The types of the records in it, to tell what one looked like that
+    /// didn't hold.
+    pub fn kinds(&self) -> String {
+        let [answers, beside] = [&self.answers, &self.authorities].map(|part| part.iter().map(|r| r.record_type().to_string()).collect::<Vec<_>>().join(" "));
+        format!("{answers} | {beside}")
     }
 
     /// The zones that may have a say about the name and have signed something
@@ -211,10 +218,10 @@ impl<'a> Proof<'a> {
                     None => bail!("not proven that the wildcard stands in for the name"),
                 }
             }
-            return match found.records.iter().find_map(target) {
-                Some(to) if kind != wanted => Ok(Some(Said::Alias(to))),
-                _ => Ok(Some(Said::Records(found.records))),
-            };
+            return Ok(Some(match found.records.iter().find_map(target) {
+                Some(to) => Said::Alias(to),
+                None => Said::Records(found.records),
+            }));
         }
         if let Some(to) = self.tree() {
             return Ok(Some(Said::Alias(to)));

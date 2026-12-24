@@ -73,7 +73,7 @@ async fn check(lookups: &Lookups, cases: &[(&str, RecordType, &str)]) {
 
 #[tokio::test]
 async fn what_a_domain_says() {
-    use RecordType::{A, AAAA, MX, TLSA};
+    use RecordType::{A, AAAA, CNAME, MX, TLSA};
     let lookups = world().lookups().await;
     for zone in ["signed", "hashed"] {
         let cases = [
@@ -98,6 +98,15 @@ async fn what_a_domain_says() {
             ("empty.ZONE", A, "signed nothing"),
             ("lost.ZONE", A, "signed no such name"),
             ("round.ZONE", A, "refused"),
+            // Only where they lead.
+            ("alias.ZONE", CNAME, "signed nothing"),
+            ("open.ZONE", CNAME, "open nothing"),
+            ("lost.ZONE", CNAME, "signed no such name"),
+            ("x.wild.ZONE", CNAME, "signed nothing"),
+            ("mx.old.ZONE", CNAME, "signed nothing"),
+            ("mx.ZONE", CNAME, "signed nothing"),
+            ("none.ZONE", CNAME, "signed no such name"),
+            ("round.ZONE", CNAME, "refused"),
             // Wildcards, with an alias as well.
             ("x.any.ZONE", A, "signed 192.0.2.2"),
             ("x.y.any.ZONE", A, "signed 192.0.2.2"),
@@ -131,6 +140,8 @@ async fn what_a_domain_says() {
             ("_25._tcp.x.wild.plain.tld.", TLSA, "open nothing"),
             ("none.plain.tld.", A, "open no such name"),
             ("in.plain.tld.", A, "open 192.0.2.1"),
+            ("in.plain.tld.", CNAME, "open nothing"),
+            ("mx.plain.tld.", CNAME, "open nothing"),
             ("sub.signed.tld.", MX, "open 10 mx.signed.tld."),
             ("sub.signed.tld.", A, "open nothing"),
             ("rounds.tld.", MX, "signed 10 mx.rounds.tld."),
@@ -246,7 +257,7 @@ async fn any_zone() {
     for round in 0..rounds(8) {
         let World { dns, names, look, .. } = any_world(&mut dice);
         let lookups = dns.lookups().await;
-        let questions: Vec<(&String, RecordType)> = names.iter().flat_map(|n| [(n, RecordType::A), (n, RecordType::MX)]).collect();
+        let questions: Vec<(&String, RecordType)> = names.iter().flat_map(|n| [RecordType::A, RecordType::MX, RecordType::CNAME].map(|k| (n, k))).collect();
         let got = futures::future::join_all(questions.iter().map(|(n, k)| async { told(lookups.ask(&name(n), *k).await) })).await;
         for ((n, k), got) in questions.iter().zip(got) {
             let (truth, _) = dns.truth(n, *k);
@@ -337,7 +348,7 @@ async fn made_up_replies() {
         let (World { dns, fake, names, look }, lookups) = (&world, world.dns.lookups().await);
         let loot = Loot { world: &world, sets: dns.sets().into_iter().chain(fake.sets()).collect() };
         for n in names {
-            let kind = [RecordType::A, RecordType::MX][dice.roll(2)];
+            let kind = [RecordType::A, RecordType::MX, RecordType::CNAME][dice.roll(3)];
             let ((truth, signed), asked) = (dns.truth(n, kind), name(n));
             for _ in 0..20 {
                 let mut lies = vec![(asked.clone(), kind)];
@@ -523,6 +534,12 @@ async fn whether_it_works() {
     dns.lie(|_, _, _| {});
     assert_eq!(how(&known).await, "open 10 mx.plain.tld.");
     assert_eq!(how(&never).await, "open 10 mx.plain.tld.");
+    // One that never answers doesn't keep the others from being used.
+    let (tcp, udp) = (tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap(), tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap());
+    let mut silent = good.clone();
+    silent.connections[0].port = udp.local_addr().unwrap().port();
+    silent.connections[1].port = tcp.local_addr().unwrap().port();
+    assert_eq!(how(&dns.found_at(vec![silent, good.clone()], times())).await, "open 10 mx.plain.tld.");
     // Long answers wouldn't come through this one.
     let mut short = good.clone();
     short.connections.last_mut().unwrap().port = 1;

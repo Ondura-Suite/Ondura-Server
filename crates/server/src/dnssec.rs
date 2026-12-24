@@ -107,7 +107,8 @@ impl Lookups {
     }
 
     /// What a name says. An error means that nobody knows: there was no
-    /// answer, or one with signatures missing or wrong.
+    /// answer, or one with signatures missing or wrong. Asked for `CNAME` it
+    /// only tells where the aliases end.
     pub async fn ask(&self, name: &Name, wanted: RecordType) -> Result<Answer> {
         let answer = tokio::time::timeout(LONGEST, self.follow(name, wanted)).await.map_err(|_| anyhow!("no answer in time")).and_then(|a| a);
         answer.with_context(|| format!("DNSSEC check of {name} ({wanted})"))
@@ -121,7 +122,10 @@ impl Lookups {
         let mut plain = self.0.options;
         plain.edns_set_dnssec_ok = false;
         for _ in 0..3 {
-            let _ = self.0.ask[0].lookup(Query::query(name.clone(), wanted), plain).first_answer().await;
+            match self.0.ask[0].lookup(Query::query(name.clone(), wanted), plain).first_answer().await {
+                Ok(_) | Err(NetError::Dns(_)) => {}
+                Err(e) => return Err(e.into()),
+            }
         }
         for _ in 0..3 {
             if !self.ask(name, wanted).await?.secure {
@@ -173,10 +177,13 @@ impl Lookups {
                 Ok(None) => None,
                 Err(e) => Some(e),
             };
-            // Where nothing is signed, nothing can be wrong with it.
-            match wrong {
-                Some(e) if self.zone(name).await?.is_some() => replies.reject(e),
-                _ => return Ok((reply.unchecked(wanted), false)),
+            let Some(wrong) = wrong else { return Ok((reply.unchecked(wanted), false)) };
+            match self.zone(name).await {
+                // Where nothing is signed, nothing can be wrong with it.
+                Ok(None) => return Ok((reply.unchecked(wanted), false)),
+                Err(e) if e.is::<NetError>() => return Err(e),
+                Ok(Some(_)) => replies.reject(&reply, wrong),
+                Err(e) => replies.reject(&reply, e),
             }
         }
     }
@@ -242,7 +249,7 @@ impl Lookups {
             let reply = replies.next().await?;
             match judge(&reply) {
                 Ok(said) => return Ok((said, reply.ttl())),
-                Err(e) => replies.reject(e),
+                Err(e) => replies.reject(&reply, e),
             }
         }
     }
@@ -272,14 +279,14 @@ impl Replies<'_> {
                 Ok(reply) => return Ok(reply),
                 // If nobody answers, that has been tried a few times already.
                 Err(e) if self.wrong.is_none() && e.is::<NetError>() => return Err(e),
-                Err(e) => self.reject(e),
+                Err(e) => _ = self.wrong.get_or_insert(e),
             }
         }
         Err(self.wrong.take().unwrap_or_else(|| anyhow!("no DNS server")))
     }
 
-    fn reject(&mut self, why: anyhow::Error) {
-        debug!("DNSSEC: {} {} doesn't hold at try {}: {why:#}", self.name, self.wanted, self.asked);
+    fn reject(&mut self, reply: &Reply, why: anyhow::Error) {
+        debug!("DNSSEC: {} {} doesn't hold at try {}: {why:#} ({})", self.name, self.wanted, self.asked, reply.kinds());
         self.wrong.get_or_insert(why);
     }
 
@@ -323,7 +330,7 @@ pub(crate) struct Times {
     later: Duration,
     /// How long it is waited for when it no longer works.
     patience: Duration,
-    /// The longest a try may take.
+    /// The longest a try may take with one DNS server.
     longest: Duration,
 }
 
@@ -385,7 +392,7 @@ impl Dnssec {
         };
         if due {
             let before = state.tried.is_none() || state.lookups.is_some();
-            let tried = tokio::time::timeout(self.times.longest, self.open()).await.unwrap_or_else(|_| Err(anyhow!("no answer in time")));
+            let tried = self.open().await;
             state.tried = Some(Instant::now());
             state.doubt = false;
             match tried {
@@ -440,7 +447,11 @@ impl Dnssec {
     /// through it.
     pub async fn servers(&self) -> Result<Vec<(NameServerConfig, Result<()>)>> {
         let (servers, options) = (self.source)()?;
-        Ok(futures::future::join_all(servers.into_iter().map(|s| async { (s.clone(), self.works(s, options.clone()).await) })).await)
+        let tries = servers.into_iter().map(|s| async {
+            let works = tokio::time::timeout(self.times.longest, self.works(s.clone(), options.clone())).await;
+            (s, works.unwrap_or_else(|_| Err(anyhow!("no answer in time"))))
+        });
+        Ok(futures::future::join_all(tries).await)
     }
 
     async fn works(&self, server: NameServerConfig, options: ResolverOpts) -> Result<()> {

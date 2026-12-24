@@ -167,7 +167,7 @@ impl Dns {
     /// What has to come out for a question, as the tests write it, and
     /// whether it is signed.
     pub fn truth(&self, asked: &str, kind: RecordType) -> (String, bool) {
-        let m = self.reply(asked, kind);
+        let mut m = self.reply(asked, kind);
         let mut at = name(asked);
         let mut signed = true;
         for _ in 0..8 {
@@ -178,10 +178,14 @@ impl Dns {
             signed &= !matches!(zone.kind, Kind::Nsec3 { opt_out: true, .. }) || zone.exists(&at) || zone.tree(&at).is_some();
             let of = |k: RecordType| m.answers.iter().find(|r| r.name == at && r.record_type() == k).map(|r| r.data.clone());
             let how = if signed { "signed" } else { "open" };
-            let what = match (of(kind), of(RecordType::CNAME)) {
+            let what = match (of(kind).filter(|_| kind != RecordType::CNAME), of(RecordType::CNAME)) {
                 (Some(data), _) => data.to_string(),
                 (None, Some(RData::CNAME(to))) => {
                     at = to.0;
+                    // This reply ends with the first alias.
+                    if kind == RecordType::CNAME {
+                        m = self.reply(&at.to_string(), kind);
+                    }
                     continue;
                 }
                 _ if m.metadata.response_code == ResponseCode::NXDomain => "no such name".into(),
