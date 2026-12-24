@@ -341,30 +341,38 @@ pub async fn dane_report(cfg: &Smtp, dnssec: &Dnssec, domains: &[String]) -> Res
         writeln!(out, "Mail goes without DANE until one of them does.")?;
         return Ok(out);
     };
-    for domain in domains.iter().map(|d| domain_of(&format!("@{}", d.trim().trim_end_matches('.')))) {
-        writeln!(out, "\n{domain}")?;
-        if !dane::covers(cfg, &domain) {
-            writeln!(out, "  left out: a local name or one of dane_exceptions")?;
-            continue;
+    let mut reports = futures::stream::iter(domains).map(|d| report_on(cfg, &lookups, d)).buffered(AT_ONCE);
+    while let Some(report) = reports.next().await {
+        out += &report?;
+    }
+    Ok(out)
+}
+
+async fn report_on(cfg: &Smtp, lookups: &Lookups, domain: &str) -> Result<String> {
+    use std::fmt::Write;
+    let domain = domain.trim().trim_end_matches('.').to_ascii_lowercase();
+    let mut out = format!("\n{domain}\n");
+    if !dane::covers(cfg, &domain) {
+        writeln!(out, "  left out: a local name or one of dane_exceptions")?;
+        return Ok(out);
+    }
+    let servers = match signed_mail_servers(lookups, &domain).await {
+        Ok(s) => s,
+        Err(Outcome::Permanent(e) | Outcome::Temporary(e)) => {
+            writeln!(out, "  no mail server: {e}")?;
+            return Ok(out);
         }
-        let servers = match signed_mail_servers(&lookups, &domain).await {
-            Ok(s) => s,
-            Err(Outcome::Permanent(e) | Outcome::Temporary(e)) => {
-                writeln!(out, "  no mail server: {e}")?;
-                continue;
-            }
-            Err(Outcome::Delivered) => continue,
+        Err(Outcome::Delivered) => return Ok(out),
+    };
+    writeln!(out, "  the domain {} which mail servers it has", if servers.signed_by.is_empty() { "doesn't sign" } else { "signs" })?;
+    for host in servers.hosts.iter().take(MOST_HOSTS) {
+        let demand = match dane::covers(cfg, host) {
+            true => dane::demand(lookups, host, &servers.signed_by).await,
+            false => Ok(Demand::Nothing),
         };
-        writeln!(out, "  the domain {} which mail servers it has", if servers.signed_by.is_empty() { "doesn't sign" } else { "signs" })?;
-        for host in servers.hosts.iter().take(MOST_HOSTS) {
-            let demand = match dane::covers(cfg, host) {
-                true => dane::demand(&lookups, host, &servers.signed_by).await,
-                false => Ok(Demand::Nothing),
-            };
-            match demand {
-                Ok(d) => writeln!(out, "  {host}: {d}")?,
-                Err(e) => writeln!(out, "  {host}: gets no mail for now, {e:#}")?,
-            }
+        match demand {
+            Ok(d) => writeln!(out, "  {host}: {d}")?,
+            Err(e) => writeln!(out, "  {host}: gets no mail for now, {e:#}")?,
         }
     }
     Ok(out)

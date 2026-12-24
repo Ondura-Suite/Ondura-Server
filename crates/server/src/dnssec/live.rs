@@ -129,8 +129,13 @@ async fn live_like_unbound() {
 #[tokio::test]
 #[ignore = "needs the internet"]
 async fn live_report() {
-    let domains: Vec<String> = domains().map(String::from).collect();
-    let said = crate::smtp::outbound::dane_report(&Default::default(), &Dnssec::system(), &domains).await.unwrap();
-    println!("{said}");
-    assert!(said.matches("a certificate as published").count() > 50);
+    let (domains, dnssec): (Vec<String>, _) = (domains().map(String::from).collect(), Dnssec::system());
+    let (mut published, start) = (0, Instant::now());
+    for some in domains.chunks(40) {
+        let said = crate::smtp::outbound::dane_report(&Default::default(), &dnssec, some).await.unwrap();
+        println!("{said}\n({} s)", start.elapsed().as_secs());
+        published += said.matches("a certificate as published").count();
+        assert!(said.contains("passes DNSSEC signatures on"));
+    }
+    assert!(published > 50, "{published}");
 }
