@@ -135,10 +135,8 @@ max_message_size = 52428800  # bytes
 verify_incoming = true       # SPF, DKIM and DMARC checks
 enforce_dmarc = true         # reject mail failing DMARC with p=reject
 queue_lifetime_days = 5      # then undeliverable mail bounces
-# Outbound TLS is opportunistic, but a recipient domain that publishes an
-# MTA-STS enforce policy is honoured automatically: delivery then requires a
-# verified certificate for a policy-listed MX, or the message is deferred.
-# The policy is asked for once an hour and holds for as long as it says.
+dane = true                  # hold mail servers to what their domain publishes (see "Mail flow")
+dane_exceptions = []         # domains and mail servers that are left out of it
 # relay = "smtp.provider.example:587"
 # relay_username = "user"
 # relay_password = "secret"
@@ -1398,6 +1396,7 @@ ondura-server alias remove info@example.com
 ondura-server alias list
 ondura-server dkim generate|show example.com
 ondura-server dns example.com                               # DNS records again
+ondura-server dane [example.org …]                          # does DNSSEC work here, and what these domains demand of their mail servers
 ondura-server queue list | retry <id> | delete <id>
 ondura-server secrets reset                                 # start over when secrets.key is lost, see "Backup and restore"
 ondura-server setup-postgres [--role ondura] [--dbname ondura] [--url …] [--dry-run]
@@ -1433,6 +1432,15 @@ Classic Outlook for Windows (MAPI) is not supported; use Ondura Mail on Windows.
 **Incoming**: other servers deliver to port 25. Ondura Server accepts mail only for its domains, checks SPF, DKIM and DMARC (result in the `Authentication-Results` header; such a line that a message brings along under this server's name is removed), rejects mail that fails DMARC with `p=reject` and puts `p=quarantine` failures and spam into the junk folder. If the DNS has no answer for a record that this takes, mail from a `p=reject` domain has to come again later (`451`) and mail from a `p=quarantine` domain goes to the junk folder: whoever forges a sender could be counting on that. DMARC speaks for the one domain in `From` and says nothing about a message that names addresses of several domains there; such a message could show anyone's address next to one of its own, so it is rejected as well (with `enforce_dmarc = false` it goes to the junk folder). Mail from people here names exactly one sender, an address they may send from.
 
 **Outgoing**: messages to other domains are signed with the domain's DKIM key and delivered via the recipient's MX hosts, with opportunistic TLS. Up to 20 messages go out at once, at most three of them to the same domain (or in all, through a relay), so a slow mail server holds up only its own mail. Failed attempts are retried after 5, 10 and 30 minutes, then every few hours; after `queue_lifetime_days` the sender gets a non-delivery report. The queue is visible in the Admin Center and with `ondura-server queue list`. A message can go to 2,000 recipients; a distribution list counts as one of them.
+
+**Encryption on the way**: mail is encrypted if the other server can do that, with whatever certificate it has. Nobody could tell otherwise which one is right, or that it could encrypt at all. A domain that wants more publishes it, in one of two ways, and both are honoured automatically:
+
+- **DANE**: the domain names the certificates of its mail servers in the DNS (TLSA records) and signs that with DNSSEC, as many providers in Germany and the Netherlands do. A mail server that shows another certificate, or doesn't encrypt, gets no mail. The domain's next one is tried, and if there is none left, the message waits in the queue like after any other failed attempt. So it does when the signatures of the domain are wrong.
+- **MTA-STS**: the domain names its mail servers on a web page and wants certificates from a known CA for them (`mode: enforce`). The policy is asked for once an hour and holds for as long as it says. Where a server has DANE records as well, those decide about its certificate.
+
+DANE needs DNS servers that pass on the signatures, also over TCP, because signed answers are long. Some forget them when another program has asked for the same before without wanting them; those won't do. The server asks those in `/etc/resolv.conf`, or the ones behind systemd-resolved, and checks everything itself from the root of the DNS down, so they don't have to be trusted. If one loses a proof now and then, the server asks the DNS servers of the domain itself for it (port 53). `ondura-server dane` tells for each whether it does, and `ondura-server dane example.com` what a domain demands of its mail servers. If none does, as with some routers and providers, mail goes as it would without DANE, and the log says so at the start; a resolver of your own fixes that ([Spam filtering](#spam-filtering) shows how to set one up). If signatures stop coming through later, mail to other domains waits for up to an hour and then goes without DANE.
+
+`dane_exceptions` leaves out domains and mail servers, each with all names below it: those that your own DNS server answers differently than the rest of the world, or a partner whose records are broken and stay that way. Names that only a local network knows (`.lan`, `.local` and the like) are always left out. `dane = false` turns it off altogether.
 
 **Relay**: if port 25 is blocked or you want a provider to send for you, set `smtp.relay` (STARTTLS on port 587, or implicit TLS on port 465) and optionally `relay_username`/`relay_password`.
 
@@ -1696,6 +1704,8 @@ Install the new package over the old one (`apt install ./ondura-server_<new>.deb
 
 - **Port 25 unreachable / no mail arrives**: check the MX record, the firewall (`ss -ltnp | grep :25`) and that no other mail server is running.
 - **Mail is rejected by Gmail, Microsoft, …**: check reverse DNS, SPF, DKIM (`ondura-server dns example.com`) and DMARC. The bounce in the sender's inbox contains the remote server's answer.
+- **Mail to a domain stays in the queue because "the certificate isn't one that … publishes"**: its mail server has another certificate than the domain's DANE records say, as a rule because somebody renewed it and forgot the records. `ondura-server dane <domain>` shows them. Tell the operator; if that takes too long, add the domain's mail server to `dane_exceptions`.
+- **Mail to a domain stays in the queue because of a "DNSSEC check"**: the domain is signed, but something about it is wrong or doesn't answer. Compare `ondura-server dane <domain>` with what a DNSSEC test on the web says (such as dnsviz.net). If that finds nothing, or a signature or proof is only said to be missing, it gets lost on the way to your server: try another DNS server, and let it reach port 53 of others (UDP and TCP).
 - **Phones do not find the server**: test `https://autodiscover.example.com/autodiscover/autodiscover.xml` (should ask for a password) or enter `mail.example.com` as server manually.
 - **iPhone keeps asking for the password**: the certificate must be valid for the name the phone uses.
 - **Device stuck**: remove it in the Admin Center; it will resynchronise.

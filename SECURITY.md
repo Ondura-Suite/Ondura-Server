@@ -100,13 +100,26 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   signature checks of incoming mail see its bytes as they came.
   `Authentication-Results` lines that a message brings along under this
   server's name are removed.
-- **Outbound TLS.** Domains publishing an MTA-STS policy in `enforce` mode get
-  verified TLS to a listed MX, or the message waits; other domains get
-  opportunistic TLS, as is usual between mail servers. A policy holds for
-  the time it names (at most a year), also over a restart and when it can't
-  be fetched again: whoever could tamper with a delivery could block that
-  request too. Domains that get mail are asked again once an hour, so a
-  changed policy counts soon.
+- **Outbound TLS.** Domains that publish DANE records (TLSA) get their mail
+  only through a server with one of the certificates named there, and domains
+  with an MTA-STS policy in `enforce` mode only with verified TLS to a listed
+  MX; else the message waits. Other domains get opportunistic TLS, as is
+  usual between mail servers. A policy holds for the time it names (at most a
+  year), also over a restart and when it can't be fetched again: whoever
+  could tamper with a delivery could block that request too. Domains that get
+  mail are asked again once an hour, so a changed policy counts soon.
+- **DNSSEC.** What DANE goes by is signed, and the server checks that itself,
+  from the root keys it brings along down to the record (`dnssec/proof.rs`):
+  the DNS server in between can't make anything up, nor hide that a record or
+  a signature is there. An answer that isn't proven to be right or to be
+  unsigned is no answer, and the mail waits. Proofs that the machine's DNS
+  servers lose are asked for once more at those of the domain itself, on
+  public addresses only. Only if no DNS server of the machine passes
+  signatures on, which is tried out with names that are known to be signed,
+  mail goes without DANE; if they did before, that takes an hour. The tests
+  make up answers out of all signed parts that zones of every kind have to
+  offer and compare what is believed with the truth. The work for one answer
+  is bounded: 64 signatures, and names hashed at most 100 times (RFC 9276).
 - **Untrusted input.** WBXML, SOAP XML, MIME, iCalendar and office files are
   parsed as hostile input: the WBXML decoder rejects nesting deeper than 100
   levels, the XML reader is a patched quick-xml that is not quadratic on
@@ -571,13 +584,7 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   left in that directory: they open nothing there through a link, and set
   owner and mode on the file they have open.
 
-## Known limitations
-
-- **DANE.** TLSA records aren't checked for outbound delivery: that needs a
-  DNSSEC-validating resolver, which the built-in resolver is not. MTA-STS
-  covers domains that publish a policy.
-
-### Dependency advisories (`cargo audit`)
+## Dependency advisories (`cargo audit`)
 
 No known vulnerability applies (December 2026). `chrono` and `chrono-tz` are
 flagged *unmaintained*, without a problem in them.

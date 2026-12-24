@@ -284,7 +284,7 @@ pub struct Smtp {
     pub relay_password: Option<String>,
     /// Check the certificates that other domains publish for their mail
     /// servers, signed with DNSSEC, before mail goes there (DANE).
-    #[serde(default)]
+    #[serde(default = "crate::serde_true")]
     pub dane: bool,
     /// Domains and mail servers for which that isn't done, with everything
     /// below them.
@@ -311,7 +311,7 @@ impl Default for Smtp {
             relay: None,
             relay_username: None,
             relay_password: None,
-            dane: false,
+            dane: true,
             dane_exceptions: Vec::new(),
             verify_incoming: true,
             enforce_dmarc: true,

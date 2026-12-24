@@ -10,7 +10,6 @@ data.
 - [ ] Media server (SFU) for calls with more than 16 people speaking
   (needs a WebRTC stack on the server: a crate exception, or an external
   SFU such as LiveKit or mediasoup; webinars already take 100 watching)
-- [ ] DANE (TLSA) for outbound delivery, once the resolver validates DNSSEC
 
 ## Tested with stand-ins only
 
