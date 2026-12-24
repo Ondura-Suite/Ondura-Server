@@ -6,7 +6,7 @@ the packages there over SSH and runs `publish.sh`, which adds them with `reprepr
 
 | Build | Suite | Package version |
 | --- | --- | --- |
-| Release tag `vX.Y.Z` (Actions › Release) | `stable` | `X.Y.Z-1` |
+| Release tag `vX.Y.Z` (Actions › Release) | `stable` and `dev` | `X.Y.Z-1` |
 | Push to `main` | `dev` | `X.Y.Z+dev.<build>.g<commit>-1` |
 | Pull request | — | not published |
 
@@ -14,6 +14,10 @@ the packages there over SSH and runs `publish.sh`, which adds them with `reprepr
 built on and before the next release, and later builds sort after earlier ones, so `apt upgrade`
 moves a dev install forward in the right order. Each suite keeps one version per package: a new
 dev build replaces the previous one.
+
+A release is copied from `stable` to `dev` (`reprepro copy`), so an install that only has the `dev`
+suite gets it as well and never falls behind a release. The next main build then replaces it there;
+a main build that is already newer than the release stays.
 
 ## The dev suite on the server
 
@@ -47,7 +51,6 @@ echo "deb [signed-by=/etc/apt/keyrings/mirranet.gpg] https://apt.mirranet.de dev
 sudo apt update && sudo apt install ondura-server
 ```
 
-With both `stable` and `dev` in the sources, apt installs whichever version is newer: the latest
-dev build, until a release overtakes it. To go back to releases only, remove
-`mirranet-dev.list` and install the stable version explicitly
-(`sudo apt install ondura-server=<version>-1`).
+The `dev` suite is enough on its own: it has the latest dev build, until a release overtakes it.
+To go back to releases only, remove `mirranet-dev.list` and install the stable version
+explicitly (`sudo apt install ondura-server=<version>-1`).

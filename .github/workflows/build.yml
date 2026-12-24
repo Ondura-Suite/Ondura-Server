@@ -145,10 +145,10 @@ jobs:
   apt:
     # Publish the release packages to the MirraNET APT repository (apt.mirranet.de). The reprepro
     # repository and the signing key live on the server; the deploy user reaches it over SSH and
-    # reprepro signs the index there. Release tags go to the "stable" suite; builds of main go to
-    # the "dev" suite with a development version (packaging/apt/dev-version.sh). Pull requests
-    # never publish. Skipped when the deploy secrets are not configured, and for dev when the
-    # server has no "dev" suite yet.
+    # reprepro signs the index there. Release tags go to the "stable" suite and, unchanged, to
+    # the "dev" suite; builds of main go to the "dev" suite with a development version
+    # (packaging/apt/dev-version.sh). Pull requests never publish. Skipped when the deploy secrets
+    # are not configured, and for dev when the server has no "dev" suite yet.
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main')
     # One publish at a time: reprepro locks the repository while it writes.
     concurrency:
@@ -196,13 +196,35 @@ jobs:
             exit 0
           fi
           # Another repository may be publishing right now: retry while reprepro's lock is held.
-          for attempt in 1 2 3 4 5 6; do
-            rc=0
-            out=$(bash "$1/publish.sh" "$2" "$3" "$1"/*.deb 2>&1) || rc=$?
-            echo "$out"
-            if [ "$rc" -eq 0 ] || ! grep -qi "lock" <<<"$out"; then break; fi
-            sleep 20
-          done
+          retry() {
+            for attempt in 1 2 3 4 5 6; do
+              rc=0
+              out=$("$@" 2>&1) || rc=$?
+              echo "$out"
+              if [ "$rc" -eq 0 ] || ! grep -qi "lock" <<<"$out"; then break; fi
+              sleep 20
+            done
+            return $rc
+          }
+          retry bash "$1/publish.sh" "$2" "$3" "$1"/*.deb || true
+          # A release goes to the dev suite too: the very packages stable has now.
+          # A build of main made after the release tag may be there already; it stays.
+          if [ "$rc" -eq 0 ] && [ "$3" = stable ]; then
+            if grep -qE "^(Codename|Suite):[[:space:]]*dev[[:space:]]*$" "$2/conf/distributions"; then
+              for deb in "$1"/*.deb; do
+                pkg=$(dpkg-deb -f "$deb" Package); ver=$(dpkg-deb -f "$deb" Version); arch=$(dpkg-deb -f "$deb" Architecture)
+                have=$(reprepro -b "$2" -A "$arch" list dev "$pkg" | awk 'NR == 1 { print $3 }')
+                if [ -n "$have" ] && dpkg --compare-versions "$have" gt "$ver"; then
+                  echo "dev has $pkg $have ($arch), newer than $ver; keeping that one"
+                  continue
+                fi
+                retry reprepro -b "$2" -A "$arch" copy dev stable "$pkg" || break
+              done
+              if [ "$rc" -eq 0 ]; then reprepro -b "$2" list dev; fi
+            else
+              echo "::warning::The APT repository has no 'dev' suite yet; the release is in stable only (see packaging/apt/README.md)."
+            fi
+          fi
           rm -rf "$1"
           exit $rc
           EOF
