@@ -50,11 +50,26 @@ struct Zone {
     records: BTreeMap<Name, BTreeMap<RecordType, Vec<Record>>>,
 }
 
-type Lie = Box<dyn Fn(&Dns, &Query, &mut Message) + Send + Sync>;
+type Lie = Box<dyn Fn(&Dns, &Asked, &mut Message) + Send + Sync>;
+
+/// What a server is asked.
+pub struct Asked {
+    pub query: Query,
+    /// Whether signatures are wanted.
+    pub signed: bool,
+}
+
+impl std::ops::Deref for Asked {
+    type Target = Query;
+
+    fn deref(&self) -> &Query {
+        &self.query
+    }
+}
 
 /// The whole DNS.
 pub struct Dns {
-    zones: Vec<Zone>,
+    zones: Arc<Vec<Zone>>,
     lie: RwLock<Option<Lie>>,
 }
 
@@ -79,11 +94,16 @@ impl Dns {
                 above.add(&origin, RData::DNSSEC(DNSSECRData::DS(ds)));
             }
         }
-        Arc::new(Dns { zones: all, lie: RwLock::new(None) })
+        Arc::new(Dns { zones: Arc::new(all), lie: Default::default() })
+    }
+
+    /// The same zones, for a server with lies of its own.
+    pub fn twin(&self) -> Arc<Dns> {
+        Arc::new(Dns { zones: self.zones.clone(), lie: Default::default() })
     }
 
     /// Changes every reply from now on.
-    pub fn lie(&self, lie: impl Fn(&Dns, &Query, &mut Message) + Send + Sync + 'static) {
+    pub fn lie(&self, lie: impl Fn(&Dns, &Asked, &mut Message) + Send + Sync + 'static) {
         *self.lie.write().unwrap() = Some(Box::new(lie));
     }
 
@@ -192,14 +212,18 @@ impl Dns {
 
     fn respond(&self, request: &[u8], limit: usize) -> Option<Vec<u8>> {
         let request = Message::from_vec(request).ok()?;
-        let query = request.queries.first()?.clone();
+        let signed = request.edns.as_ref().is_some_and(|e| e.flags().dnssec_ok);
+        let asked = Asked { query: request.queries.first()?.clone(), signed };
         let mut m = Message::response(request.metadata.id, OpCode::Query);
         m.metadata.recursion_desired = true;
         m.metadata.recursion_available = true;
-        m.add_query(query.clone());
-        self.fill(&mut m, query.name().clone(), query.query_type());
+        m.add_query(asked.query.clone());
+        self.fill(&mut m, asked.name().clone(), asked.query_type());
+        if !signed {
+            without_signatures(&mut m);
+        }
         if let Some(lie) = &*self.lie.read().unwrap() {
-            lie(self, &query, &mut m);
+            lie(self, &asked, &mut m);
         }
         let bytes = m.to_vec().ok()?;
         if bytes.len() <= limit { Some(bytes) } else { m.truncate().to_vec().ok() }
@@ -258,6 +282,13 @@ impl Dns {
             times,
             state: Default::default(),
         }
+    }
+}
+
+/// Drops everything from a reply that has to do with signatures.
+pub fn without_signatures(m: &mut Message) {
+    for part in [&mut m.answers, &mut m.authorities] {
+        part.retain(|r| !matches!(r.record_type(), RecordType::RRSIG | RecordType::NSEC | RecordType::NSEC3 | RecordType::DNSKEY | RecordType::DS));
     }
 }
 

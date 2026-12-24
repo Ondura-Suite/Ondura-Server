@@ -29,7 +29,7 @@ use hickory_resolver::proto::rr::{Name, Record, RecordType};
 use hickory_resolver::system_conf::{parse_resolv_conf, read_system_conf};
 use hickory_resolver::{NameServerPool, PoolContext, TlsConfig};
 use tokio::sync::Mutex;
-use tracing::{info, warn};
+use tracing::{debug, info, warn};
 
 use proof::{Known, Proof, Reply, Said, Zone};
 
@@ -83,8 +83,11 @@ enum Cut {
 #[derive(Clone)]
 pub struct Lookups(Arc<Servers>);
 
+type Ask = RetryDnsHandle<NameServerPool<TokioRuntimeProvider>>;
+
 struct Servers {
-    ask: RetryDnsHandle<NameServerPool<TokioRuntimeProvider>>,
+    /// All DNS servers together, then each by itself over TCP.
+    ask: Vec<Ask>,
     options: DnsRequestOptions,
     anchors: Arc<TrustAnchors>,
     cuts: Lock<HashMap<Name, (Instant, Cut)>>,
@@ -96,9 +99,11 @@ impl Lookups {
         asking.edns_set_dnssec_ok = true;
         asking.edns_payload_len = options.edns_payload_len;
         let attempts = options.attempts;
-        let context = PoolContext::new(options, TlsConfig::new()?);
-        let pool = NameServerPool::from_config(servers, Arc::new(context), TokioRuntimeProvider::default());
-        Ok(Lookups(Arc::new(Servers { ask: RetryDnsHandle::new(pool, attempts), options: asking, anchors, cuts: Default::default() })))
+        let context = Arc::new(PoolContext::new(options, TlsConfig::new()?));
+        let one_by_one: Vec<_> = servers.iter().map(|s| vec![by_tcp(s)]).collect();
+        let pools = std::iter::once(servers).chain(one_by_one).map(|s| NameServerPool::from_config(s, context.clone(), TokioRuntimeProvider::default()));
+        let ask = pools.map(|p| RetryDnsHandle::new(p, attempts)).collect();
+        Ok(Lookups(Arc::new(Servers { ask, options: asking, anchors, cuts: Default::default() })))
     }
 
     /// What a name says. An error means that nobody knows: there was no
@@ -106,6 +111,24 @@ impl Lookups {
     pub async fn ask(&self, name: &Name, wanted: RecordType) -> Result<Answer> {
         let answer = tokio::time::timeout(LONGEST, self.follow(name, wanted)).await.map_err(|_| anyhow!("no answer in time")).and_then(|a| a);
         answer.with_context(|| format!("DNSSEC check of {name} ({wanted})"))
+    }
+
+    /// Whether signatures come through that are there. Some DNS servers
+    /// remember answers as the first one wanted them who asked, mostly a
+    /// program that doesn't care for signatures. So it is asked like that
+    /// first, and both a few times: behind one address there may be many.
+    async fn keeps_signatures(&self, name: &Name, wanted: RecordType) -> Result<()> {
+        let mut plain = self.0.options;
+        plain.edns_set_dnssec_ok = false;
+        for _ in 0..3 {
+            let _ = self.0.ask[0].lookup(Query::query(name.clone(), wanted), plain).first_answer().await;
+        }
+        for _ in 0..3 {
+            if !self.ask(name, wanted).await?.secure {
+                bail!("{name} doesn't come out as signed");
+            }
+        }
+        Ok(())
     }
 
     async fn follow(&self, name: &Name, wanted: RecordType) -> Result<Answer> {
@@ -131,26 +154,30 @@ impl Lookups {
     /// What one name says itself, and whether that is signed. What a reply
     /// has beyond an alias is left aside: that name is asked by itself.
     async fn step(&self, name: &Name, wanted: RecordType) -> Result<(Said, bool)> {
-        let reply = self.reply(name, wanted).await?;
-        let mut zones = Vec::new();
-        for signer in reply.signers() {
-            // One that is out of reach doesn't count. If it would have been
-            // needed, it is asked for once more below, which tells why.
-            if let Ok(Some(zone)) = self.zone(&signer).await
-                && zone.name == signer
-            {
-                zones.push(zone);
+        let mut replies = self.replies(name, wanted);
+        loop {
+            let reply = replies.next().await?;
+            let mut zones = Vec::new();
+            for signer in reply.signers() {
+                // One that is out of reach doesn't count. If it would have
+                // been needed, it is asked for once more below, which tells
+                // why.
+                if let Ok(Some(zone)) = self.zone(&signer).await
+                    && zone.name == signer
+                {
+                    zones.push(zone);
+                }
             }
-        }
-        let wrong = match Proof::new(&reply, &zones).says(wanted) {
-            Ok(Some(said)) => return Ok((said, true)),
-            Ok(None) => None,
-            Err(e) => Some(e),
-        };
-        // Where nothing is signed, nothing can be wrong with it.
-        match wrong {
-            Some(e) if self.zone(name).await?.is_some() => Err(e),
-            _ => Ok((reply.unchecked(wanted), false)),
+            let wrong = match Proof::new(&reply, &zones).says(wanted) {
+                Ok(Some(said)) => return Ok((said, true)),
+                Ok(None) => None,
+                Err(e) => Some(e),
+            };
+            // Where nothing is signed, nothing can be wrong with it.
+            match wrong {
+                Some(e) if self.zone(name).await?.is_some() => replies.reject(e),
+                _ => return Ok((reply.unchecked(wanted), false)),
+            }
         }
     }
 
@@ -191,39 +218,87 @@ impl Lookups {
         let (known, ttl) = match above {
             None => (Known::Anchors(self.0.anchors.clone()), u32::MAX),
             Some(above) => {
-                let reply = self.reply(name, RecordType::DS).await?;
-                let said = Proof::new(&reply, std::slice::from_ref(above)).says(RecordType::DS)?;
+                let (said, ttl) = self.settle(name, RecordType::DS, |reply| Proof::new(reply, std::slice::from_ref(above)).says(RecordType::DS)).await?;
                 let known = match said {
                     Some(Said::Records(ds)) => Known::from_above(ds),
                     // No such top-level domain: the local network may have
                     // it, and there is nothing that it could go against.
-                    Some(Said::Nothing { exists: false }) if above.name.is_root() => return Ok((Cut::Open, reply.ttl())),
-                    Some(_) => return Ok((Cut::None, reply.ttl())),
+                    Some(Said::Nothing { exists: false }) if above.name.is_root() => return Ok((Cut::Open, ttl)),
+                    Some(_) => return Ok((Cut::None, ttl)),
                     None => None,
                 };
-                let Some(known) = known else { return Ok((Cut::Open, reply.ttl())) };
-                (known, reply.ttl())
+                let Some(known) = known else { return Ok((Cut::Open, ttl)) };
+                (known, ttl)
             }
         };
-        let reply = self.reply(name, RecordType::DNSKEY).await?;
-        Ok((Cut::Signed(Arc::new(Zone::open(&reply, &known)?)), ttl.min(reply.ttl())))
+        let (zone, own) = self.settle(name, RecordType::DNSKEY, |reply| Zone::open(reply, &known)).await?;
+        Ok((Cut::Signed(Arc::new(zone)), ttl.min(own)))
     }
 
-    async fn reply(&self, name: &Name, wanted: RecordType) -> Result<Reply> {
-        let asked = self.0.ask.lookup(Query::query(name.clone(), wanted), self.0.options).first_answer().await;
+    /// What follows from a reply that holds, and for how many seconds.
+    async fn settle<T>(&self, name: &Name, wanted: RecordType, judge: impl Fn(&Reply) -> Result<T>) -> Result<(T, u32)> {
+        let mut replies = self.replies(name, wanted);
+        loop {
+            let reply = replies.next().await?;
+            match judge(&reply) {
+                Ok(said) => return Ok((said, reply.ttl())),
+                Err(e) => replies.reject(e),
+            }
+        }
+    }
+
+    fn replies<'a>(&'a self, name: &'a Name, wanted: RecordType) -> Replies<'a> {
+        Replies { name, wanted, servers: &self.0, asked: 0, wrong: None }
+    }
+}
+
+/// The replies to one question, for as long as they don't hold: first that of
+/// all DNS servers together, then that of each by itself over TCP. One may
+/// have lost the signatures where another hasn't.
+struct Replies<'a> {
+    name: &'a Name,
+    wanted: RecordType,
+    servers: &'a Servers,
+    asked: usize,
+    /// What was wrong with the first one.
+    wrong: Option<anyhow::Error>,
+}
+
+impl Replies<'_> {
+    async fn next(&mut self) -> Result<Reply> {
+        while let Some(ask) = self.servers.ask.get(self.asked) {
+            self.asked += 1;
+            match self.reply(ask).await {
+                Ok(reply) => return Ok(reply),
+                // If nobody answers, that has been tried a few times already.
+                Err(e) if self.wrong.is_none() && e.is::<NetError>() => return Err(e),
+                Err(e) => self.reject(e),
+            }
+        }
+        Err(self.wrong.take().unwrap_or_else(|| anyhow!("no DNS server")))
+    }
+
+    fn reject(&mut self, why: anyhow::Error) {
+        debug!("DNSSEC: {} {} doesn't hold at try {}: {why:#}", self.name, self.wanted, self.asked);
+        self.wrong.get_or_insert(why);
+    }
+
+    async fn reply(&self, ask: &Ask) -> Result<Reply> {
+        let asked = ask.lookup(Query::query(self.name.clone(), self.wanted), self.servers.options).first_answer().await;
         let (code, answers, mut authorities) = match asked {
             Ok(m) => {
                 let m = m.into_message();
                 (m.metadata.response_code, m.answers, m.authorities)
             }
             Err(NetError::Dns(DnsError::NoRecordsFound(none))) => (none.response_code, vec![], none.authorities.map(|a| a.to_vec()).unwrap_or_default()),
+            Err(NetError::Dns(DnsError::ResponseCode(code))) => (code, vec![], vec![]),
             Err(e) => return Err(e.into()),
         };
         if !matches!(code, ResponseCode::NoError | ResponseCode::NXDomain) {
             bail!("the DNS server says {code}");
         }
         authorities.truncate(MOST_BESIDE);
-        Ok(Reply { name: name.clone(), answers, authorities, exists: code != ResponseCode::NXDomain })
+        Ok(Reply { name: self.name.clone(), answers, authorities, exists: code != ResponseCode::NXDomain })
     }
 }
 
@@ -371,17 +446,28 @@ impl Dnssec {
     async fn works(&self, server: NameServerConfig, options: ResolverOpts) -> Result<()> {
         // Signed answers are often too long for anything but TCP. Without it
         // some domains would come out right and others never.
-        let mut by_tcp = server.clone();
-        by_tcp.connections.retain(|c| matches!(c.protocol, ProtocolConfig::Tcp));
-        let lookups = Lookups::new(vec![server], options.clone(), self.anchors.clone())?;
-        let by_tcp = Lookups::new(vec![by_tcp], options, self.anchors.clone())?;
-        let (signed, unsigned, tcp) = tokio::join!(lookups.ask(&self.signed.0, self.signed.1), lookups.ask(&self.unsigned.0, self.unsigned.1), by_tcp.ask(&self.signed.0, self.signed.1));
-        if !signed?.secure {
-            bail!("{} isn't signed", self.signed.0);
-        }
+        let by_tcp = Lookups::new(vec![by_tcp(&server)], options.clone(), self.anchors.clone())?;
+        let lookups = Lookups::new(vec![server], options, self.anchors.clone())?;
+        let (known, kind) = (&self.signed.0, self.signed.1);
+        // A name that isn't there, and that nobody has asked for before.
+        let new = Name::from_ascii(format!("mail.{:016x}.", rand::random::<u64>()))?;
+        let (signed, nothing, unsigned, tcp) = tokio::join!(
+            lookups.keeps_signatures(known, kind),
+            lookups.keeps_signatures(&new, RecordType::MX),
+            lookups.ask(&self.unsigned.0, self.unsigned.1),
+            by_tcp.ask(known, kind)
+        );
+        signed.and(nothing)?;
         unsigned?;
         tcp.context("over TCP").map(drop)
     }
+}
+
+/// A DNS server to be asked over TCP only.
+fn by_tcp(server: &NameServerConfig) -> NameServerConfig {
+    let mut server = server.clone();
+    server.connections.retain(|c| matches!(c.protocol, ProtocolConfig::Tcp));
+    server
 }
 
 /// The DNS servers from /etc/resolv.conf, or Cloudflare's if there are none

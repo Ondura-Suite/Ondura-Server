@@ -108,13 +108,21 @@ async fn mail_of(domain: &str, lookups: &Lookups, judge: SocketAddr, notes: &Mut
     }
 }
 
+/// Shows where a reply didn't hold and somebody had to be asked again.
+fn show_doubts() {
+    let _ = tracing_subscriber::fmt().with_env_filter("ondura_server::dnssec=debug").with_test_writer().try_init();
+}
+
 #[tokio::test]
 #[ignore = "needs the internet and Unbound"]
 async fn live_like_unbound() {
+    show_doubts();
     let judge = setting("UNBOUND", "127.0.0.1:53").parse().unwrap();
     let mut different = 0;
     for server in setting("DNS_SERVERS", "127.0.0.1 1.1.1.1 8.8.8.8 9.9.9.9").split_whitespace() {
-        let lookups = Lookups::new(vec![NameServerConfig::udp_and_tcp(server.parse().unwrap())], ResolverOpts::default(), Arc::default()).unwrap();
+        let config = NameServerConfig::udp_and_tcp(server.parse().unwrap());
+        Dnssec::system().works(config.clone(), ResolverOpts::default()).await.unwrap();
+        let lookups = Lookups::new(vec![config], ResolverOpts::default(), Arc::default()).unwrap();
         let (notes, start) = (Mutex::<Notes>::default(), Instant::now());
         futures::stream::iter(domains()).for_each_concurrent(20, |d| mail_of(d, &lookups, judge, &notes)).await;
         let notes = notes.into_inner().unwrap();
@@ -129,6 +137,7 @@ async fn live_like_unbound() {
 #[tokio::test]
 #[ignore = "needs the internet"]
 async fn live_report() {
+    show_doubts();
     let (domains, dnssec): (Vec<String>, _) = (domains().map(String::from).collect(), Dnssec::system());
     let (mut published, start) = (0, Instant::now());
     for some in domains.chunks(40) {

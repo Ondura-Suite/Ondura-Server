@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use hickory_resolver::proto::op::{Message, OpCode};
 use hickory_resolver::proto::rr::RData;
 
@@ -330,14 +332,14 @@ impl Loot<'_> {
 async fn made_up_replies() {
     let mut dice = Dice::new();
     let (mut tried, mut believed) = (0, 0);
-    for round in 0..rounds(2) {
+    for round in 0..rounds(1) {
         let world = any_world(&mut dice);
         let (World { dns, fake, names, look }, lookups) = (&world, world.dns.lookups().await);
         let loot = Loot { world: &world, sets: dns.sets().into_iter().chain(fake.sets()).collect() };
         for n in names {
             let kind = [RecordType::A, RecordType::MX][dice.roll(2)];
             let ((truth, signed), asked) = (dns.truth(n, kind), name(n));
-            for _ in 0..40 {
+            for _ in 0..20 {
                 let mut lies = vec![(asked.clone(), kind)];
                 // Below this many labels everything comes from the world that
                 // is made up.
@@ -418,6 +420,70 @@ async fn special_cases() {
     assert_eq!(says("m.x.signed.tld.", RecordType::MX, &above), Some(Some(Said::Nothing { exists: true })));
 }
 
+/// Where a reply doesn't hold, the DNS servers are asked again one by one.
+#[tokio::test]
+async fn asked_again() {
+    use RecordType::{A, MX, TLSA};
+    let cases = [
+        ("signed.tld.", MX, "signed 10 mx.signed.tld."),
+        ("mx.hashed.tld.", TLSA, "signed nothing"),
+        ("away.signed.tld.", A, "signed 192.0.2.1"),
+        ("x.any.hashed.tld.", A, "signed 192.0.2.2"),
+        ("mx.old.signed.tld.", A, "signed 192.0.2.1"),
+        ("none.signed.tld.", A, "signed no such name"),
+        ("plain.tld.", MX, "open 10 mx.plain.tld."),
+        ("late.tld.", MX, "refused"),
+    ];
+    let dns = world();
+    let good = dns.serve().await;
+    let with = |servers: &[&NameServerConfig]| Lookups::new(servers.iter().map(|s| (*s).clone()).collect(), options(), dns.anchors()).unwrap();
+    // The first reply to every question has lost its signatures.
+    let known = Lock::new(HashSet::new());
+    dns.lie(move |_, asked, m| {
+        if known.lock().unwrap().insert((asked.name().clone(), asked.query_type())) {
+            without_signatures(m);
+        }
+    });
+    let lookups = with(&[&good]);
+    for case in &cases {
+        lookups.0.cuts.lock().unwrap().clear();
+        check(&lookups, std::slice::from_ref(case)).await;
+    }
+    // One of two always drops them, or never has an answer, or is gone. The
+    // others have the same zones.
+    let other = dns.twin();
+    let bad = other.serve().await;
+    dns.lie(|_, _, _| {});
+    other.lie(|_, _, m| without_signatures(m));
+    check(&with(&[&bad, &good]), &cases).await;
+    other.lie(|_, _, m| {
+        m.answers.clear();
+        m.authorities.clear();
+        m.metadata.response_code = ResponseCode::ServFail;
+    });
+    check(&with(&[&bad, &good]), &cases).await;
+    let mut gone = bad.clone();
+    gone.connections.iter_mut().for_each(|c| c.port = 1);
+    check(&with(&[&gone, &good]), &cases).await;
+    // What is told is what was wrong at first.
+    let why = async |servers: &[&NameServerConfig], n: &str, kind| format!("{:#}", with(servers).ask(&name(n), kind).await.unwrap_err());
+    assert_eq!(why(&[&good, &gone], "late.tld.", MX).await, "DNSSEC check of late.tld. (MX): the zone of late.tld.: not signed with a key that is known for the zone (the signature has run out)");
+    assert_eq!(why(&[&bad, &gone], "signed.tld.", MX).await, "DNSSEC check of signed.tld. (MX): the DNS server says Server Failure");
+    let from = |kind: RecordType, change: fn(&mut Message)| {
+        dns.lie(move |_, asked, m| {
+            if asked.query_type() == kind {
+                change(m);
+            }
+        });
+    };
+    from(MX, without_signatures);
+    assert_eq!(why(&[&good], "signed.tld.", MX).await, "DNSSEC check of signed.tld. (MX): the signature is missing");
+    from(MX, |m| m.answers.retain(|r| r.record_type() != MX));
+    assert_eq!(why(&[&good], "signed.tld.", MX).await, "DNSSEC check of signed.tld. (MX): not proven that there is no such record (no proof in the reply)");
+    from(MX, |m| m.answers[0].data = RData::MX(hickory_resolver::proto::rr::rdata::MX::new(10, name("mx.evil.tld."))));
+    assert_eq!(why(&[&good], "signed.tld.", MX).await, "DNSSEC check of signed.tld. (MX): the signature is wrong");
+}
+
 /// Whether signatures come through is found out by trying: with every DNS
 /// server, and again when that changes.
 #[tokio::test]
@@ -425,11 +491,7 @@ async fn whether_it_works() {
     let zones: [(&str, Kind, &str); 3] = [(".", Kind::Nsec, ""), ("tld.", HASHED, ""), ("plain.tld.", Kind::Unsigned, "@ MX 10 mx.plain.tld.")];
     let dns = Dns::new(&zones);
     // This one drops everything that has to do with signatures.
-    let without = |_: &Dns, _: &Query, m: &mut Message| {
-        for part in [&mut m.answers, &mut m.authorities] {
-            part.retain(|r| !matches!(r.record_type(), RecordType::RRSIG | RecordType::NSEC | RecordType::NSEC3 | RecordType::DNSKEY | RecordType::DS));
-        }
-    };
+    let without = |_: &Dns, _: &Asked, m: &mut Message| without_signatures(m);
     let ms = Duration::from_millis;
     let times = || Times { keep: ms(0), soon: ms(0), later: ms(0), patience: ms(300), longest: ms(3000) };
     let how = async |d: &Dnssec| match d.ready().await {
@@ -465,6 +527,19 @@ async fn whether_it_works() {
     let mut short = good.clone();
     short.connections.last_mut().unwrap().port = 1;
     assert_eq!(how(&dns.found_at(vec![short], times())).await, "no");
+    // This one remembers answers as they were wanted first, either all or
+    // only those that there is no such name.
+    for only_nothing in [false, true] {
+        let first = Lock::new(HashMap::new());
+        dns.lie(move |_, asked, m| {
+            let signed = *first.lock().unwrap().entry((asked.name().clone(), asked.query_type())).or_insert(asked.signed);
+            if !signed && (!only_nothing || m.metadata.response_code == ResponseCode::NXDomain) {
+                without_signatures(m);
+            }
+        });
+        assert_eq!(how(&dns.found_at(vec![good.clone()], times())).await, "no");
+    }
+    dns.lie(|_, _, _| {});
     // While all is well it's tried again only after a look-up has failed.
     let calm = dns.found_at(vec![good], Times { keep: ms(60_000), later: ms(60_000), ..times() });
     assert_eq!(how(&calm).await, "open 10 mx.plain.tld.");

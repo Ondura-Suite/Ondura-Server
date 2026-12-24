@@ -167,7 +167,7 @@ impl Zone {
         keys.retain(|k| known.names(&reply.name, k));
         let zones = [Arc::new(Zone { name: reply.name.clone(), keys })];
         let proof = Proof::new(reply, &zones);
-        let all = proof.signed(&reply.answers, &reply.name, RecordType::DNSKEY, &zones).context("not signed with a key that is known for the zone")?;
+        let all = proof.signed(&reply.answers, &reply.name, RecordType::DNSKEY, &zones).with_context(|| format!("not signed with a key that is known for the zone ({})", proof.fault.get()))?;
         Ok(Zone { name: reply.name.clone(), keys: Key::all_in(all.records.iter()) })
     }
 }
@@ -178,6 +178,8 @@ pub struct Proof<'a> {
     zones: &'a [Arc<Zone>],
     now: SerialNumber,
     left: Cell<u32>,
+    /// What was wrong with the last signature that didn't count.
+    fault: Cell<&'static str>,
 }
 
 /// Records with a good signature.
@@ -193,7 +195,7 @@ struct Signed<'a> {
 impl<'a> Proof<'a> {
     pub fn new(reply: &'a Reply, zones: &'a [Arc<Zone>]) -> Proof<'a> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |t| t.as_secs());
-        Proof { reply, zones, now: SerialNumber::new(now as u32), left: Cell::new(MOST_SIGNATURES) }
+        Proof { reply, zones, now: SerialNumber::new(now as u32), left: Cell::new(MOST_SIGNATURES), fault: Cell::new("no proof in the reply") }
     }
 
     /// What the reply proves about one type of record. `None` if a zone says
@@ -218,9 +220,10 @@ impl<'a> Proof<'a> {
             return Ok(Some(Said::Alias(to)));
         }
         if self.reply.at_name(wanted).chain(self.reply.at_name(RecordType::CNAME)).next().is_some() {
-            bail!("the signature is missing or wrong");
+            bail!(self.fault.get());
         }
-        self.zones.iter().find_map(|z| self.denials(z).nothing(name, wanted)).context("not proven that there is no such record")
+        let nothing = self.zones.iter().find_map(|z| self.denials(z).nothing(name, wanted));
+        nothing.with_context(|| format!("not proven that there is no such record ({})", self.fault.get()))
     }
 
     /// The records of a type at a name, if one of the zones has signed them.
@@ -232,12 +235,17 @@ impl<'a> Proof<'a> {
         }
         records.sort();
         records.dedup();
+        self.fault.set("the signature is missing");
         for signature in section.iter().filter(here).filter_map(signature) {
             let about = signature.input();
-            let in_time = about.sig_inception <= self.now && self.now <= about.sig_expiration;
-            if about.type_covered != kind || !in_time {
+            if about.type_covered != kind {
                 continue;
             }
+            if !(about.sig_inception <= self.now && self.now <= about.sig_expiration) {
+                self.fault.set(if about.sig_inception > self.now { "the signature isn't valid yet" } else { "the signature has run out" });
+                continue;
+            }
+            self.fault.set("the signature is wrong");
             let Some(zone) = zones.iter().find(|z| z.name == about.signer_name && z.name.zone_of(name)) else { continue };
             for key in zone.keys.iter().filter(|k| k.tag == about.key_tag && k.algorithm() == about.algorithm) {
                 self.left.set(self.left.get().checked_sub(1)?);
