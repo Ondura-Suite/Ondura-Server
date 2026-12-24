@@ -174,7 +174,7 @@ struct Session {
     /// the SMTP reply tells the other server (for the mail log).
     refusal: Option<String>,
     /// SPF result for an envelope sender: (sender, pass).
-    spf: Option<(String, bool)>,
+    spf: Option<(String, Option<bool>)>,
 }
 
 const MAX_RCPTS: usize = 500;
@@ -500,11 +500,12 @@ impl Session {
     }
 
     /// Whether SPF of the envelope sender's domain authorizes the connecting
-    /// server (once per sender and connection).
-    async fn spf_pass(&mut self) -> bool {
+    /// server (once per sender and connection). `None` if the DNS has no
+    /// answer at the moment.
+    async fn spf_pass(&mut self) -> Option<bool> {
         let sender = self.mail_from.clone().unwrap_or_default();
         if sender.is_empty() {
-            return false;
+            return Some(false);
         }
         if let Some((s, pass)) = &self.spf
             && *s == sender
@@ -516,9 +517,9 @@ impl Session {
                 use mail_auth::spf::verify::SpfParameters;
                 let helo = self.helo.clone().unwrap_or_default();
                 let out = dns.verify_spf(SpfParameters::verify_mail_from(self.ip(), &helo, self.app.mail_hostname(), &sender)).await;
-                out.result() == mail_auth::SpfResult::Pass
+                (out.result() != mail_auth::SpfResult::TempError).then(|| out.result() == mail_auth::SpfResult::Pass)
             }
-            None => false,
+            None => Some(false),
         };
         self.spf = Some((sender, pass));
         pass
@@ -547,7 +548,7 @@ impl Session {
                 // Any server can name a member's address: the member's domain
                 // has to vouch for it.
                 if may && g.who == "members" && self.mode == Mode::Inbound && self.app.cfg.smtp.verify_incoming && self.app.dns.is_some() {
-                    may = self.spf_pass().await;
+                    may = self.spf_pass().await.ok_or(LATER)?;
                 }
                 if may { Ok(None) } else { Err("550 5.7.1 You may not send to this group") }
             }
@@ -608,7 +609,7 @@ impl Session {
         // A server the sender's domain names in its SPF record is a real
         // mail server of that domain: large providers retry from ever other
         // networks, so greylisting would only hold their mail up for hours.
-        if self.spf_pass().await {
+        if self.spf_pass().await == Some(true) {
             return false;
         }
         let sender = self.mail_from.clone().unwrap_or_default();
@@ -1193,9 +1194,25 @@ mod tests {
             }
         }
         // The same all the way into a mailbox that calls the sender safe.
-        let (mut app, user) = crate::app::App::test();
-        let servers = futures::future::join_all((0..2).map(|_| dns.serve())).await;
-        Arc::get_mut(&mut app).unwrap().dns = resolver((ResolverConfig::from_parts(None, vec![], servers), options()));
+        let server = async || {
+            let (mut app, user) = crate::app::App::test();
+            let servers = futures::future::join_all((0..2).map(|_| dns.serve())).await;
+            Arc::get_mut(&mut app).unwrap().dns = resolver((ResolverConfig::from_parts(None, vec![], servers), options()));
+            let list = app.store.add_group("list@example.com", "List", "list", "members", 0, 0).unwrap();
+            app.store.set_group_members(list.id, &["service@near.tld".into(), "service@bank.tld".into()]).unwrap();
+            (app, user)
+        };
+        // Whether a list takes mail that names one of its members as sender.
+        let from_member = async |app: &Shared, domain: &str, code: &str| {
+            let mut c = Talk::new(app, Mode::Inbound).await;
+            c.answer().await;
+            c.expect("EHLO mail.evil.tld", "250").await;
+            c.expect(&format!("MAIL FROM:<service@{domain}>"), "250").await;
+            c.expect("RCPT TO:<list@example.com>", code).await;
+        };
+        let (app, user) = server().await;
+        from_member(&app, "near.tld", "250").await;
+        from_member(&app, "bank.tld", "550").await;
         for (domain, code, folder) in [("near.tld", "250", "inbox"), ("bank.tld", "550", ""), ("shop.tld", "250", "junkemail"), ("club.tld", "250", "junkemail")] {
             app.store.junk_sender_set(user.id, domain, false).unwrap();
             let count = || ["inbox", "junkemail"].map(|role| app.store.items(app.store.folder_by_role(user.id, role).unwrap().unwrap().id, 0, 50).unwrap().len());
@@ -1223,6 +1240,7 @@ mod tests {
             for (domain, done) in [("bank.tld", "later"), ("shop.tld", "junk"), ("club.tld", "taken")] {
                 assert_eq!(verdict(1, domain, true, forger).await, (done, true, false), "{domain} without {lost}");
             }
+            from_member(&server().await.0, "bank.tld", if lost.is_empty() { "451" } else { "550" }).await;
         }
         assert_eq!(verdict(1, "bank.tld", true, real).await, ("taken", false, true));
     }

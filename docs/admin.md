@@ -659,9 +659,10 @@ them later isn't on the lists of the person who had it before.
 (signed in here; mail from other servers is refused with `550 5.7.1` at
 `RCPT`), or members only (by any of their addresses). A member outside is
 known by the address their server gives, so with `verify_incoming` that
-server has to be one the address's domain names in its SPF record. People
-here who may not send get a bounce. A list's address is its own also in a
-domain with a catch-all alias. Endpoints: `GET /admin/api/groups`, `POST
+server has to be one the address's domain names in its SPF record. While that
+record can't be read, it is asked to try again later. People here who may not
+send get a bounce. A list's address is its own also in a domain with a
+catch-all alias. Endpoints: `GET /admin/api/groups`, `POST
 /admin/api/groups` (`{ address, name, kind: "list"|"team", who:
 "anyone"|"org"|"members", members: [addresses] }`), `POST
 /admin/api/groups/<id>` (`{ name, who, members }`), `DELETE
