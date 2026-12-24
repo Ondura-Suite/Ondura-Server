@@ -282,6 +282,14 @@ pub struct Smtp {
     pub relay_username: Option<String>,
     #[serde(default)]
     pub relay_password: Option<String>,
+    /// Check the certificates that other domains publish for their mail
+    /// servers, signed with DNSSEC, before mail goes there (DANE).
+    #[serde(default)]
+    pub dane: bool,
+    /// Domains and mail servers for which that isn't done, with everything
+    /// below them.
+    #[serde(default)]
+    pub dane_exceptions: Vec<String>,
     /// Check SPF, DKIM and DMARC of incoming mail.
     #[serde(default = "crate::serde_true")]
     pub verify_incoming: bool,
@@ -303,6 +311,8 @@ impl Default for Smtp {
             relay: None,
             relay_username: None,
             relay_password: None,
+            dane: false,
+            dane_exceptions: Vec::new(),
             verify_incoming: true,
             enforce_dmarc: true,
             queue_lifetime_days: default_queue_days(),

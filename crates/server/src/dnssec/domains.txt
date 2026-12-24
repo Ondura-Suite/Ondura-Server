@@ -1,0 +1,64 @@
+# Domains that the DNSSEC checks are tried out with (see live.rs): mail
+# providers, universities, authorities, companies, projects, and names made
+# for trying out DNSSEC. Signed in all kinds of ways, or not at all.
+
+1und1.de a1.net aalto.fi aco.net admin.ch afnic.fr afrinic.net akamai.com
+alice.it all-inkl.com amazon.com amazonses.com antagonist.nl aol.com aol.de
+aon.at apache.org apnic.net apple.com arbeitsagentur.de archive.org
+archlinux.org arcor.de ard.de arin.net aruba.it att.net autistici.org avm.de
+bahn.de barmer.de bayern.de belastingdienst.nl bell.ca belnet.be bigpond.com
+bluewin.ch bmw.de bosch.com bredband.net bsi.bund.de btinternet.com bund.de
+bundesregierung.de bundestag.de canonical.com ccc.de centrum.cz cesnet.cz
+chalmers.se charter.net chello.at cloudflare.com comcast.net comdirect.de
+commerzbank.de cox.net csc.fi cuni.cz dak.de daum.net debian.org denic.de
+deutsche-bank.de deutsche-rentenversicherung.de deutschepost.de df.eu dfn.de
+dhl.de digitalcourage.de digitalocean.com disroot.org dk-hostmaster.dk dkb.de
+dns.be dnssec-tools.org domainfactory.de dovecot.org dtu.dk earthlink.net
+ebay.de eesti.ee eff.org elisa.fi elster.de epfl.ch ethz.ch ewe.net ewetel.net
+exim.org facebook.com fastly.com fastmail.com fastmail.fm fau.de faz.net
+fedoraproject.org free.fr freebsd.org freenet.de fsf.org fsfe.org fu-berlin.de
+funet.fi gandi.net gentoo.org github.com gitlab.com gmail.com gmx.at gmx.ch
+gmx.de gmx.net gnome.org gnu.org golem.de google.com googlemail.com
+hanmail.net heise.de helsinki.fi hetzner.com hetzner.de hosteurope.de
+hostpoint.ch hotmail.com hotmail.de htp-tel.de hu-berlin.de iana.org icann.org
+icloud.com ietf.org iis.se infomaniak.com ing.de inria.fr interia.pl
+internet.nl internetsociety.org ionos.de isc.org kabelmail.de kde.org
+kernel.org kit.edu kpn.com kpnmail.nl kth.se ku.dk kuleuven.be lacnic.net
+laposte.net letsencrypt.org libero.it linkedin.com live.com live.de lmu.de
+loopia.se lrz.de lu.se lufthansa.com m-net.de mac.com mail.com mail.de mail.ru
+mailbox.org mailgun.org manitu.de me.com mercedes-benz.com meta.com
+microsoft.com minvws.nl mnet-online.de mozilla.com mozilla.org msn.com n26.com
+naver.com ncsc.nl netbsd.org netcologne.de netcup.de nic.at nic.cz nlnet.nl
+nlnetlabs.nl ntlworld.com ntnu.no o2.pl o2mail.de o2online.de one.com onet.pl
+openbsd.org openssl.org opensuse.org optusnet.com.au orange.fr osnanet.de
+outlook.com outlook.de ovh.com paypal.com pec.it perl.org pm.me postfix.org
+posteo.de posteo.net powerdns.com proton.me protonmail.ch protonmail.com
+python.org qq.com redhat.com rijksoverheid.nl ripe.net riseup.net rogers.com
+ru.nl rust-lang.org rwth-aachen.de samba.org sap.com sendgrid.net seznam.cz
+sfr.fr shaw.ca sidn.nl siemens.com sikt.no simply.com sina.com skynet.be
+sky.com soverin.net sparkasse.de spectrum.net spiegel.de startmail.com
+strato.de su.se sueddeutsche.de sunet.se surf.nl suse.com switch.ch
+systemli.org t-online.de tagesschau.de talktalk.net telekom.com telekom.de
+telenet.be telenor.no telia.com telstra.com telus.net tim.it tiscali.it tk.de
+torproject.org transip.email transip.nl tu-berlin.de tu-dresden.de tudelft.nl
+tue.nl tugraz.at tum.de tuta.com tuta.io tutanota.com tutanota.de tuwien.ac.at
+twitter.com uberspace.de ubuntu.com ugent.be uio.no uni-bonn.de uni-erlangen.de
+uni-freiburg.de uni-hamburg.de uni-heidelberg.de uni-koeln.de uni-mannheim.de
+uni-muenchen.de uni-stuttgart.de unibe.ch unitybox.de univie.ac.at ut.ee
+utwente.nl uu.nl uu.se uva.nl uzh.ch verisign.com verisignlabs.com verizon.net
+versanet.de virgilio.it virginmedia.com vodafone.de volkswagen.de vu.nl
+wanadoo.fr web.de wikimedia.org wikipedia.org wp.pl x.com xs4all.nl yahoo.com
+yahoo.de yandex.com yandex.ru ymail.com zdf.de zeit.de ziggo.nl zoho.com
+zoho.eu zohomail.com 126.com 163.com
+
+# Made for it: broken in one way or another, and right.
+dnssec-failed.org rhybar.cz servfail.nl servfail.sidnlabs.nl
+sigfail.verteiltesysteme.net sigok.verteiltesysteme.net
+sigfail.ippacket.stream sigok.ippacket.stream
+sigfail.rsa2048-sha256.ippacket.stream sigok.rsa2048-sha256.ippacket.stream
+sigfail.ecdsap256-sha256.ippacket.stream sigok.ecdsap256-sha256.ippacket.stream
+sigfail.ecdsap384-sha384.ippacket.stream sigok.ecdsap384-sha384.ippacket.stream
+sigfail.ed25519.ippacket.stream sigok.ed25519.ippacket.stream
+dnssec.works fail01.dnssec.works fail02.dnssec.works fail03.dnssec.works
+fail04.dnssec.works brokendnssec.net no-such-domain-here.de
+no-such-domain-here.nl no-such-domain-here.com no.such.name.in.org

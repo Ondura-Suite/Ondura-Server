@@ -2,6 +2,7 @@
 //! clients (587 with STARTTLS, 465 with implicit TLS) and the outbound queue.
 
 pub mod conn;
+pub mod dane;
 pub mod delivery;
 pub mod dkim;
 pub mod mtasts;

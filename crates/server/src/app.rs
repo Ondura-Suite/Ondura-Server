@@ -342,6 +342,8 @@ pub struct App {
     pub https_tls: Option<Arc<ServerConfig>>,
     /// DNS for SPF/DKIM/DMARC and MX lookups.
     pub dns: Option<mail_auth::MessageAuthenticator>,
+    /// DNS with signatures, for the mail servers of other domains.
+    pub dnssec: Option<crate::dnssec::Dnssec>,
     /// Wakes the outbound queue worker.
     pub queue_wake: Notify,
     /// Running audio and video calls.
@@ -807,7 +809,7 @@ impl App {
     pub fn test_in(data_dir: std::path::PathBuf) -> (Shared, crate::store::User) {
         let (store, user) = crate::store::test_store();
         let cfg: Config = toml::from_str(&format!("hostname = \"mail.example.com\"\ndata_dir = {:?}\n", data_dir.to_string_lossy())).expect("config");
-        (Arc::new(App { cfg: LiveConfig::new(cfg), config_path: None, store, settings: RwLock::new(SettingsOverrides::default()), smtp_tls: None, https_tls: None, dns: None, queue_wake: Notify::new(), calls: Default::default(), copies: Default::default(), services: Default::default(), rooms: Default::default() }), user)
+        (Arc::new(App { cfg: LiveConfig::new(cfg), config_path: None, store, settings: RwLock::new(SettingsOverrides::default()), smtp_tls: None, https_tls: None, dns: None, dnssec: None, queue_wake: Notify::new(), calls: Default::default(), copies: Default::default(), services: Default::default(), rooms: Default::default() }), user)
     }
 }
 

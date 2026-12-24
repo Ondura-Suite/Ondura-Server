@@ -985,6 +985,7 @@ dependencies = [
  "lru-cache",
  "parking_lot",
  "rand 0.10.4",
+ "ring",
  "rustls",
  "rustls-pki-types",
  "rustls-platform-verifier",

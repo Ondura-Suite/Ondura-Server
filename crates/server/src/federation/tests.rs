@@ -69,6 +69,7 @@ fn server(name: &str) -> (Shared, User, String) {
         smtp_tls: None,
         https_tls: None,
         dns: None,
+        dnssec: None,
         queue_wake: tokio::sync::Notify::new(),
         calls: Default::default(),
         copies: Default::default(),

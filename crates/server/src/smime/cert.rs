@@ -190,6 +190,11 @@ impl Cert {
         pem_blocks(text, "CERTIFICATE").into_iter().filter_map(|d| Self::parse(&d).ok()).collect()
     }
 
+    /// The common names of whom it is for.
+    pub fn common_names(&self) -> Vec<String> {
+        asn1::parse(&self.subject_raw).map(|n| name_values(&n, oids::COMMON_NAME)).unwrap_or_default()
+    }
+
     pub fn fingerprint(&self) -> String {
         hex::encode(ring::digest::digest(&ring::digest::SHA256, &self.der))
     }

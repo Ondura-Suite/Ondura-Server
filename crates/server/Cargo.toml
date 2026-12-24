@@ -21,7 +21,7 @@ chrono-tz = "0.10.4"
 clap = { version = "4.6.9", features = ["derive", "env"] }
 futures = "0.3.34"
 hex = "0.4.3"
-hickory-resolver = { version = "0.26.3", features = ["tokio"] }
+hickory-resolver = { version = "0.26.3", features = ["dnssec-ring", "tokio"] }
 hyper = { version = "1.12.0", features = ["http1", "http2", "server"] }
 hyper-util = { version = "0.1.21", features = ["tokio", "server-auto", "service"] }
 # Without its reports: they bring a ZIP library that Ondura has no use for.

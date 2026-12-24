@@ -16,7 +16,8 @@ crates/
       ical.rs       iCalendar (iTIP) reading and writing
       tzinfo.rs     Windows time zone rules from IANA zones (ActiveSync, EWS, VTIMEZONE)
       calendar.rs   meeting requests/replies/cancellations, rooms, free/busy
-      smtp/         SMTP server, submission, local delivery, outbound queue, DKIM, rspamd
+      smtp/         SMTP server, submission, local delivery, outbound queue, DKIM, DANE, rspamd
+      dnssec/       DNSSEC for DANE: what a reply proves (proof.rs), a signed DNS for tests (testzone.rs)
       antispam/     built-in spam checks: blocklists, reverse DNS, headers, Bayes, safe/blocked senders, greylisting
       http.rs       HTTPS front end and routing
       eas/          Exchange ActiveSync
@@ -121,6 +122,17 @@ the list to be empty):
 ONDURA_TEST_PG_ALL="host=/var/run/postgresql dbname=ondura_test" \
 ONDURA_TEST_PG_ERRORS=/tmp/pg-errors.log \
 cargo test -p ondura-server --lib -- --test-threads 4
+```
+
+The DNSSEC checks are tried out with random zones (`any_zone`) and with replies
+that somebody has put together from signed parts of them (`made_up_replies`);
+`SEED` and `ROUNDS` in the environment make them go further than usual. How they
+do with real domains takes the internet and an Unbound on `127.0.0.1` that
+checks signatures too, so those tests run only when asked for, or on GitHub (see
+below):
+
+```sh
+cargo test -p ondura-server --lib -- --ignored --nocapture live_
 ```
 
 The web app's editors run in the browser, as parts of its page. The formulas and
@@ -303,6 +315,7 @@ Builds run only on GitHub Actions.
 
 - **GitHub Actions** (`.github/workflows/build.yml`, always the newest stable Rust, so its clippy may know lints a local toolchain doesn't): clippy, tests and the third-party notices check on every push; Debian packages and tarballs for x86_64 and ARM64 (built on Ubuntu 22.04 for a low glibc requirement). Tags `v*` publish a GitHub release.
 - **Release** (`.github/workflows/release.yml`): *Actions › Release › Run workflow* with the version (`X.Y.Z`, empty = next patch version) sets the version, commits, tags and starts the build.
+- **DNSSEC** (`.github/workflows/dnssec.yml`): *Actions › DNSSEC › Run workflow* compares the DNSSEC checks with Unbound's for some hundred real domains, after changes to them or to hickory.
 
 After dependency changes, regenerate the license file:
 

@@ -44,7 +44,8 @@ impl Policy {
 }
 
 /// RFC 8461 MX matching: a `*.` wildcard matches exactly one leading label.
-fn mx_match(pattern: &str, host: &str) -> bool {
+/// The host is in small letters.
+pub(super) fn mx_match(pattern: &str, host: &str) -> bool {
     let p = pattern.trim().trim_end_matches('.').to_ascii_lowercase();
     match p.strip_prefix("*.") {
         Some(suffix) => host.split_once('.').map(|(_, rest)| rest == suffix).unwrap_or(false),
@@ -107,6 +108,12 @@ pub async fn policy(store: &Store, domain: &str) -> Option<Policy> {
     }
     c.insert(domain, Known { asked: Instant::now(), held: held.clone() });
     in_force(held)
+}
+
+/// As if the domain had been asked just now.
+#[cfg(test)]
+pub(super) fn known(domain: &str, policy: Option<Policy>) {
+    cache().lock().unwrap().insert(domain.into(), Known { asked: Instant::now(), held: policy.map(|policy| Held { policy, until: now() + 3600 }) });
 }
 
 fn in_force(held: Option<Held>) -> Option<Policy> {

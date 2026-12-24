@@ -9,7 +9,7 @@ use anyhow::{Context, Result, anyhow};
 use rustls::ServerConfig;
 use rustls::crypto::ring::sign::any_supported_type;
 use rustls::pki_types::pem::{self, PemObject};
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls::pki_types::{CertificateDer, PrivateKeyDer, UnixTime};
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 use tracing::{info, warn};
@@ -179,33 +179,50 @@ pub fn spawn_reloader(reloaders: Vec<Reloader>) {
     });
 }
 
-/// Client configuration for outgoing SMTP. Opportunistic TLS towards MX
-/// hosts accepts any certificate (as all major MTAs do without MTA-STS/DANE);
-/// relays are verified against the Mozilla roots.
+/// Client configuration for outgoing connections: verified against the
+/// Mozilla roots, or with any certificate, as for opportunistic TLS towards
+/// MX hosts that nothing better is known about.
 pub fn client_config(verify: bool) -> Arc<rustls::ClientConfig> {
-    let builder = rustls::ClientConfig::builder_with_provider(provider()).with_safe_default_protocol_versions().expect("protocol versions");
-    let cfg = if verify {
-        let mut roots = rustls::RootCertStore::empty();
-        roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-        builder.with_root_certificates(roots).with_no_client_auth()
-    } else {
-        builder.dangerous().with_custom_certificate_verifier(Arc::new(AcceptAny)).with_no_client_auth()
-    };
-    Arc::new(cfg)
+    if !verify {
+        return client_config_with(|_, _| Ok(()));
+    }
+    let mut roots = rustls::RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    Arc::new(client_builder().with_root_certificates(roots).with_no_client_auth())
 }
 
-#[derive(Debug)]
-struct AcceptAny;
+/// The same, but the server's certificates (its own first, then those it
+/// sends along) are for `check` to judge, and nobody else looks at them. That
+/// the server has the key to its own is made sure in any case.
+pub fn client_config_with(check: impl Fn(&[CertificateDer<'_>], UnixTime) -> std::result::Result<(), rustls::Error> + Send + Sync + 'static) -> Arc<rustls::ClientConfig> {
+    Arc::new(client_builder().dangerous().with_custom_certificate_verifier(Arc::new(Judge(Box::new(check)))).with_no_client_auth())
+}
 
-impl rustls::client::danger::ServerCertVerifier for AcceptAny {
+fn client_builder() -> rustls::ConfigBuilder<rustls::ClientConfig, rustls::WantsVerifier> {
+    rustls::ClientConfig::builder_with_provider(provider()).with_safe_default_protocol_versions().expect("protocol versions")
+}
+
+type Check = dyn Fn(&[CertificateDer<'_>], UnixTime) -> std::result::Result<(), rustls::Error> + Send + Sync;
+
+struct Judge(Box<Check>);
+
+impl std::fmt::Debug for Judge {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Judge")
+    }
+}
+
+impl rustls::client::danger::ServerCertVerifier for Judge {
     fn verify_server_cert(
         &self,
-        _end_entity: &CertificateDer<'_>,
-        _intermediates: &[CertificateDer<'_>],
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
         _server_name: &rustls::pki_types::ServerName<'_>,
         _ocsp: &[u8],
-        _now: rustls::pki_types::UnixTime,
+        now: UnixTime,
     ) -> std::result::Result<rustls::client::danger::ServerCertVerified, rustls::Error> {
+        let all: Vec<CertificateDer<'_>> = std::iter::once(end_entity).chain(intermediates).map(|c| CertificateDer::from(c.as_ref())).collect();
+        (self.0)(&all, now)?;
         Ok(rustls::client::danger::ServerCertVerified::assertion())
     }
 

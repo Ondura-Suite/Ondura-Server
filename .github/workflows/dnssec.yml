@@ -1,0 +1,41 @@
+name: DNSSEC
+
+# Compares the server's checks of DNSSEC signatures with those of Unbound: some
+# hundred real domains, asked through several DNS servers. Started by hand,
+# after changes to them (crates/server/src/dnssec*, smtp/dane.rs) or to hickory.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Job and settings are named as in build.yml, whose cache is used here.
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: always
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --component clippy --no-self-update && rustup default stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          save-if: false
+      - name: Build
+        run: cargo test -p ondura-server --lib --locked --no-run
+      - name: With the DNS servers that are there
+        continue-on-error: true
+        run: cargo test -p ondura-server --lib --locked -- --ignored --nocapture live_report
+      - name: Unbound
+        run: |
+          sudo apt-get update && sudo apt-get install -y unbound
+          printf 'server:\n  do-ip6: no\n' | sudo tee /etc/unbound/unbound.conf.d/ipv4.conf
+          sudo systemctl restart unbound
+          sudo rm /etc/resolv.conf && echo "nameserver 127.0.0.1" | sudo tee /etc/resolv.conf
+      - name: With Unbound
+        run: cargo test -p ondura-server --lib --locked -- --ignored --nocapture --test-threads 1 live_

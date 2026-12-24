@@ -43,6 +43,7 @@ pub mod dlp;
 pub mod drive_changes;
 pub mod drive_view;
 pub mod dns;
+pub mod dnssec;
 pub mod docxbib;
 pub mod docxfile;
 pub mod mathlin;
@@ -275,6 +276,9 @@ enum Command {
     },
     /// Show the DNS records a domain needs.
     Dns { domain: String },
+    /// Show whether the DNS servers of this machine pass DNSSEC signatures on,
+    /// and what other domains publish about their mail servers (DANE).
+    Dane { domains: Vec<String> },
     /// Inspect the outbound queue.
     Queue {
         #[command(subcommand)]
@@ -532,6 +536,12 @@ pub fn run() -> Result<()> {
             None => certificate::obtain(&cli.config, &cfg, certificate::Request { email, domains, staging, dry_run, skip_check }),
         };
     }
+    if let Command::Dane { domains } = command {
+        let dnssec = dnssec::Dnssec::system();
+        let report = smtp::outbound::dane_report(&cfg.smtp, &dnssec, &domains);
+        print!("{}", tokio::runtime::Runtime::new()?.block_on(report)?);
+        return Ok(());
+    }
     if matches!(command, Command::Serve) {
         // Hand any root-created database files to the data-directory owner (in
         // case the server was ever started by hand as root), then fail early
@@ -678,7 +688,7 @@ fn run_command(cfg: &Config, command: Command) -> Result<()> {
     let cfg = cfg.clone();
     match command {
         Command::Serve | Command::SetupPostgres { .. } | Command::Certificate { .. } => unreachable!(),
-        Command::Init { .. } | Command::Docs { .. } => unreachable!(),
+        Command::Init { .. } | Command::Docs { .. } | Command::Dane { .. } => unreachable!(),
         Command::Domain { cmd } => {
             let s = open_store(&cfg)?;
             match cmd {
@@ -906,7 +916,7 @@ async fn serve(cfg: Config, config_path: std::path::PathBuf) -> Result<()> {
     if dns.is_none() {
         warn!("no DNS resolver available: SPF/DKIM/DMARC checks and MX delivery will fail");
     }
-    let app = Arc::new(App { cfg: crate::app::LiveConfig::new(cfg.clone()), config_path: Some(config_path), store, settings: std::sync::RwLock::new(crate::app::SettingsOverrides::default()), smtp_tls, https_tls, dns, queue_wake: Notify::new(), calls: Default::default(), copies: Default::default(), services: Default::default(), rooms: Default::default() });
+    let app = Arc::new(App { cfg: crate::app::LiveConfig::new(cfg.clone()), config_path: Some(config_path), store, settings: std::sync::RwLock::new(crate::app::SettingsOverrides::default()), smtp_tls, https_tls, dns, dnssec: Some(dnssec::Dnssec::system()), queue_wake: Notify::new(), calls: Default::default(), copies: Default::default(), services: Default::default(), rooms: Default::default() });
     app.load_settings().context("read the settings of the Admin Center")?;
     if app.store.users()?.is_empty() {
         warn!("no mailboxes yet: run `ondura-server bootstrap` to create your mail domain and an admin mailbox in one step");
