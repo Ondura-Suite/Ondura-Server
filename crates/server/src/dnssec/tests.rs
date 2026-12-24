@@ -495,6 +495,20 @@ async fn asked_again() {
     assert_eq!(why(&[&good], "signed.tld.", MX).await, "DNSSEC check of signed.tld. (MX): the signature is wrong");
 }
 
+/// What is too long for UDP comes over TCP, also from two DNS servers that
+/// are both there.
+#[tokio::test]
+async fn long_replies() {
+    let many: String = (0..80).map(|n| format!("@ MX 10 mail{n}.signed.tld.\n")).collect();
+    let dns = Dns::new(&[(".", Kind::Nsec, ""), ("tld.", Kind::Nsec, ""), ("signed.tld.", Kind::Nsec, &many)]);
+    for servers in 1..4 {
+        let servers = futures::future::join_all((0..servers).map(|_| dns.serve())).await;
+        let lookups = Lookups::new(servers, options(), dns.anchors()).unwrap();
+        let got = lookups.ask(&name("signed.tld."), RecordType::MX).await.unwrap();
+        assert_eq!((got.records.len(), got.secure), (80, true));
+    }
+}
+
 /// What the DNS servers of this machine don't pass on, the zones' own know.
 #[tokio::test]
 async fn at_first_hand() {

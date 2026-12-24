@@ -106,6 +106,7 @@ struct Servers {
 
 impl Lookups {
     fn new(servers: Vec<NameServerConfig>, options: ResolverOpts, anchors: Arc<TrustAnchors>) -> Result<Lookups> {
+        let options = one_at_a_time(options);
         let mut asking = DnsRequestOptions::default();
         asking.edns_set_dnssec_ok = true;
         asking.edns_payload_len = options.edns_payload_len;
@@ -554,23 +555,31 @@ fn by_tcp(server: &NameServerConfig) -> NameServerConfig {
     server
 }
 
-/// The DNS servers from /etc/resolv.conf, or Cloudflare's if there are none
-/// (as for all other look-ups, see `run`).
+/// The DNS servers from /etc/resolv.conf, or Cloudflare's if there are none.
+pub fn system_dns() -> (ResolverConfig, ResolverOpts) {
+    read_system_conf().unwrap_or_else(|_| (ResolverConfig::udp_and_tcp(&CLOUDFLARE), ResolverOpts::default()))
+}
+
+/// Of several DNS servers hickory asks two at the same time. If both have a
+/// reply that is too long for UDP, it gives up without having tried TCP
+/// (0.26.3). One after the other it does try.
+pub fn one_at_a_time(mut options: ResolverOpts) -> ResolverOpts {
+    options.num_concurrent_reqs = 1;
+    options
+}
+
 fn system_servers() -> Result<(Vec<NameServerConfig>, ResolverOpts)> {
-    let taken = |(config, options): (ResolverConfig, ResolverOpts)| (config.name_servers().to_vec(), options);
-    let Ok(system) = read_system_conf() else {
-        return Ok(taken((ResolverConfig::udp_and_tcp(&CLOUDFLARE), ResolverOpts::default())));
-    };
+    let (mut config, mut options) = system_dns();
     // systemd-resolved doesn't pass signatures on. The DNS servers that it
     // asks are in a file made for programs like this one.
     let stub = |s: &NameServerConfig| matches!(s.ip.to_string().as_str(), "127.0.0.53" | "127.0.0.54");
-    if system.0.name_servers().iter().all(stub)
+    if config.name_servers().iter().all(stub)
         && let Ok(text) = std::fs::read("/run/systemd/resolve/resolv.conf")
         && let Ok(behind) = parse_resolv_conf(text)
     {
-        return Ok(taken(behind));
+        (config, options) = behind;
     }
-    Ok(taken(system))
+    Ok((config.name_servers().to_vec(), options))
 }
 
 /// Names that are known in a local network at most. The DNS proper can only

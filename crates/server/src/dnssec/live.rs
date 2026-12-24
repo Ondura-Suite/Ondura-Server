@@ -138,10 +138,13 @@ async fn live_like_unbound() {
     show_doubts();
     let judge = setting("UNBOUND", "127.0.0.1:53").parse().unwrap();
     let mut different = 0;
-    for server in setting("DNS_SERVERS", "127.0.0.1 1.1.1.1 8.8.8.8 9.9.9.9").split_whitespace() {
-        let config = NameServerConfig::udp_and_tcp(server.parse().unwrap());
-        Dnssec::system().works(config.clone(), ResolverOpts::default()).await.unwrap();
-        let lookups = Lookups::new(vec![config], ResolverOpts::default(), Arc::default()).unwrap();
+    // Mostly there are two of the same kind.
+    for server in setting("DNS_SERVERS", "127.0.0.1 1.1.1.1,1.0.0.1 8.8.8.8,8.8.4.4 9.9.9.9,149.112.112.112").split_whitespace() {
+        let configs: Vec<_> = server.split(',').map(|s| NameServerConfig::udp_and_tcp(s.parse().unwrap())).collect();
+        for config in &configs {
+            Dnssec::system().works(config.clone(), ResolverOpts::default()).await.unwrap();
+        }
+        let lookups = Lookups::new(configs, ResolverOpts::default(), Arc::default()).unwrap();
         let (notes, start) = (Mutex::<Notes>::default(), Instant::now());
         futures::stream::iter(domains()).for_each_concurrent(20, |d| mail_of(d, &lookups, judge, &notes)).await;
         let notes = notes.into_inner().unwrap();

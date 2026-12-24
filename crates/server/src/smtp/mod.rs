@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
+use hickory_resolver::config::{ResolverConfig, ResolverOpts};
 use tokio::net::TcpListener;
 use tokio_rustls::TlsAcceptor;
 use tracing::{debug, info, warn};
@@ -1015,6 +1016,11 @@ fn ascii_reply(s: &str) -> String {
 
 fn first_line(s: &str) -> &str {
     s.lines().next().unwrap_or(s)
+}
+
+/// Looks up in the DNS what domains say about their mail.
+pub fn resolver((config, options): (ResolverConfig, ResolverOpts)) -> Option<mail_auth::MessageAuthenticator> {
+    mail_auth::MessageAuthenticator::new(config, crate::dnssec::one_at_a_time(options)).ok()
 }
 
 pub struct Verdict {

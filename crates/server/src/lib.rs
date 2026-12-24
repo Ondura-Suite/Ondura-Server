@@ -912,7 +912,7 @@ async fn serve(cfg: Config, config_path: std::path::PathBuf) -> Result<()> {
         }
     };
     tls::spawn_reloader(reloaders.clone());
-    let dns = mail_auth::MessageAuthenticator::new_system_conf().or_else(|_| mail_auth::MessageAuthenticator::new_cloudflare()).ok();
+    let dns = smtp::resolver(dnssec::system_dns());
     if dns.is_none() {
         warn!("no DNS resolver available: SPF/DKIM/DMARC checks and MX delivery will fail");
     }
