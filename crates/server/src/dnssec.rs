@@ -15,6 +15,7 @@
 //! decided in [`proof`].
 
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::{Arc, Mutex as Lock};
 use std::time::{Duration, Instant};
 
@@ -25,7 +26,7 @@ use hickory_resolver::net::xfer::{FirstAnswer, RetryDnsHandle};
 use hickory_resolver::net::{DnsError, DnsHandle, NetError};
 use hickory_resolver::proto::dnssec::TrustAnchors;
 use hickory_resolver::proto::op::{DnsRequestOptions, Query, ResponseCode};
-use hickory_resolver::proto::rr::{Name, Record, RecordType};
+use hickory_resolver::proto::rr::{Name, RData, Record, RecordType};
 use hickory_resolver::system_conf::{parse_resolv_conf, read_system_conf};
 use hickory_resolver::{NameServerPool, PoolContext, TlsConfig};
 use tokio::sync::Mutex;
@@ -34,7 +35,7 @@ use tracing::{debug, info, warn};
 use proof::{Known, Proof, Reply, Said, Zone};
 
 #[cfg(test)]
-mod live;
+pub(crate) mod live;
 mod proof;
 #[cfg(test)]
 pub(crate) mod testzone;
@@ -48,6 +49,8 @@ const MOST_ALIASES: usize = 8;
 /// Records that a reply may have beside the answers. The proofs in them come
 /// first and are a few at most.
 const MOST_BESIDE: usize = 200;
+/// DNS servers of a zone that are asked themselves.
+const MOST_OWN: usize = 4;
 /// Names remembered with the zone that they are in.
 const MOST_NAMES: usize = 10_000;
 /// The longest, in seconds, that it is remembered.
@@ -64,7 +67,8 @@ pub struct Answer {
     pub alias: Option<bool>,
     /// Whether everything on the way is signed, also that there is nothing.
     pub secure: bool,
-    /// Whether the name is there (NXDOMAIN if not).
+    /// Whether the name is there (NXDOMAIN if not), or for a question about
+    /// `CNAME` whether it has an address.
     pub exists: bool,
 }
 
@@ -85,9 +89,16 @@ pub struct Lookups(Arc<Servers>);
 
 type Ask = RetryDnsHandle<NameServerPool<TokioRuntimeProvider>>;
 
+/// How a DNS server on the internet is asked, by its address. `None` if it
+/// isn't on the internet.
+type Reach = Arc<dyn Fn(IpAddr) -> Option<NameServerConfig> + Send + Sync>;
+
 struct Servers {
     /// All DNS servers together, then each by itself over TCP.
     ask: Vec<Ask>,
+    /// For the DNS servers of the zones themselves, if those may be asked.
+    reach: Option<Reach>,
+    context: Arc<PoolContext>,
     options: DnsRequestOptions,
     anchors: Arc<TrustAnchors>,
     cuts: Lock<HashMap<Name, (Instant, Cut)>>,
@@ -98,17 +109,22 @@ impl Lookups {
         let mut asking = DnsRequestOptions::default();
         asking.edns_set_dnssec_ok = true;
         asking.edns_payload_len = options.edns_payload_len;
-        let attempts = options.attempts;
         let context = Arc::new(PoolContext::new(options, TlsConfig::new()?));
         let one_by_one: Vec<_> = servers.iter().map(|s| vec![by_tcp(s)]).collect();
-        let pools = std::iter::once(servers).chain(one_by_one).map(|s| NameServerPool::from_config(s, context.clone(), TokioRuntimeProvider::default()));
-        let ask = pools.map(|p| RetryDnsHandle::new(p, attempts)).collect();
-        Ok(Lookups(Arc::new(Servers { ask, options: asking, anchors, cuts: Default::default() })))
+        let ask = std::iter::once(servers).chain(one_by_one).map(|s| asking_all(s, &context)).collect();
+        Ok(Lookups(Arc::new(Servers { ask, reach: None, context, options: asking, anchors, cuts: Default::default() })))
+    }
+
+    /// Asks the DNS servers of the zones themselves as well where the others
+    /// don't pass on what is needed.
+    fn and_at_first_hand(mut self, reach: Reach) -> Lookups {
+        Arc::get_mut(&mut self.0).expect("nobody else has it yet").reach = Some(reach);
+        self
     }
 
     /// What a name says. An error means that nobody knows: there was no
     /// answer, or one with signatures missing or wrong. Asked for `CNAME` it
-    /// only tells where the aliases end.
+    /// only tells where the aliases end and whether there is an address.
     pub async fn ask(&self, name: &Name, wanted: RecordType) -> Result<Answer> {
         let answer = tokio::time::timeout(LONGEST, self.follow(name, wanted)).await.map_err(|_| anyhow!("no answer in time")).and_then(|a| a);
         answer.with_context(|| format!("DNSSEC check of {name} ({wanted})"))
@@ -159,8 +175,9 @@ impl Lookups {
     /// has beyond an alias is left aside: that name is asked by itself.
     async fn step(&self, name: &Name, wanted: RecordType) -> Result<(Said, bool)> {
         let mut replies = self.replies(name, wanted);
+        let mut within = None;
         loop {
-            let reply = replies.next().await?;
+            let reply = replies.next(within.as_deref().map(|z: &Zone| &z.name)).await?;
             let mut zones = Vec::new();
             for signer in reply.signers() {
                 // One that is out of reach doesn't count. If it would have
@@ -182,8 +199,11 @@ impl Lookups {
                 // Where nothing is signed, nothing can be wrong with it.
                 Ok(None) => return Ok((reply.unchecked(wanted), false)),
                 Err(e) if e.is::<NetError>() => return Err(e),
-                Ok(Some(_)) => replies.reject(&reply, wrong),
                 Err(e) => replies.reject(&reply, e),
+                Ok(zone) => {
+                    replies.reject(&reply, wrong);
+                    within = zone;
+                }
             }
         }
     }
@@ -225,7 +245,7 @@ impl Lookups {
         let (known, ttl) = match above {
             None => (Known::Anchors(self.0.anchors.clone()), u32::MAX),
             Some(above) => {
-                let (said, ttl) = self.settle(name, RecordType::DS, |reply| Proof::new(reply, std::slice::from_ref(above)).says(RecordType::DS)).await?;
+                let (said, ttl) = self.settle(name, RecordType::DS, &above.name, |reply| Proof::new(reply, std::slice::from_ref(above)).says(RecordType::DS)).await?;
                 let known = match said {
                     Some(Said::Records(ds)) => Known::from_above(ds),
                     // No such top-level domain: the local network may have
@@ -238,15 +258,16 @@ impl Lookups {
                 (known, ttl)
             }
         };
-        let (zone, own) = self.settle(name, RecordType::DNSKEY, |reply| Zone::open(reply, &known)).await?;
+        let (zone, own) = self.settle(name, RecordType::DNSKEY, name, |reply| Zone::open(reply, &known)).await?;
         Ok((Cut::Signed(Arc::new(zone)), ttl.min(own)))
     }
 
-    /// What follows from a reply that holds, and for how many seconds.
-    async fn settle<T>(&self, name: &Name, wanted: RecordType, judge: impl Fn(&Reply) -> Result<T>) -> Result<(T, u32)> {
+    /// What follows from a reply that holds, and for how many seconds. It is
+    /// for the zone to say.
+    async fn settle<T>(&self, name: &Name, wanted: RecordType, zone: &Name, judge: impl Fn(&Reply) -> Result<T>) -> Result<(T, u32)> {
         let mut replies = self.replies(name, wanted);
         loop {
-            let reply = replies.next().await?;
+            let reply = replies.next(Some(zone)).await?;
             match judge(&reply) {
                 Ok(said) => return Ok((said, reply.ttl())),
                 Err(e) => replies.reject(&reply, e),
@@ -259,9 +280,37 @@ impl Lookups {
     }
 }
 
+impl Servers {
+    /// Those of a zone, if they may be asked and can be found.
+    async fn of_zone(&self, zone: &Name) -> Option<Ask> {
+        let reach = self.reach.as_ref()?;
+        let records = async |name: &Name, kind: RecordType| {
+            let asked = self.ask[0].lookup(Query::query(name.clone(), kind), self.options).first_answer().await;
+            asked.map(|m| m.into_message().answers).unwrap_or_default()
+        };
+        let names = records(zone, RecordType::NS).await.into_iter().filter_map(|r| if let RData::NS(at) = r.data { Some(at.0) } else { None });
+        let names: Vec<Name> = names.take(MOST_OWN).collect();
+        for kind in [RecordType::A, RecordType::AAAA] {
+            let found = futures::future::join_all(names.iter().map(|n| records(n, kind))).await;
+            let servers: Vec<_> = found.iter().flatten().filter_map(|r| reach(r.data.ip_addr()?)).take(MOST_OWN).collect();
+            if !servers.is_empty() {
+                return Some(asking_all(servers, &self.context));
+            }
+        }
+        None
+    }
+}
+
+/// All of these DNS servers together, as hickory sees fit.
+fn asking_all(servers: Vec<NameServerConfig>, context: &Arc<PoolContext>) -> Ask {
+    let pool = NameServerPool::from_config(servers, context.clone(), TokioRuntimeProvider::default());
+    RetryDnsHandle::new(pool, context.options.attempts)
+}
+
 /// The replies to one question, for as long as they don't hold: first that of
 /// all DNS servers together, then that of each by itself over TCP. One may
-/// have lost the signatures where another hasn't.
+/// have lost the signatures where another hasn't. At last whoever has it at
+/// first hand is asked.
 struct Replies<'a> {
     name: &'a Name,
     wanted: RecordType,
@@ -272,7 +321,8 @@ struct Replies<'a> {
 }
 
 impl Replies<'_> {
-    async fn next(&mut self) -> Result<Reply> {
+    /// `zone` is the one that knows, as far as that is known.
+    async fn next(&mut self, zone: Option<&Name>) -> Result<Reply> {
         while let Some(ask) = self.servers.ask.get(self.asked) {
             self.asked += 1;
             match self.reply(ask).await {
@@ -280,6 +330,17 @@ impl Replies<'_> {
                 // If nobody answers, that has been tried a few times already.
                 Err(e) if self.wrong.is_none() && e.is::<NetError>() => return Err(e),
                 Err(e) => _ = self.wrong.get_or_insert(e),
+            }
+        }
+        // Where mail goes is only for the DNS servers of this machine to say:
+        // they may have an answer of their own for the local network.
+        let anywhere = matches!(self.wanted, RecordType::DS | RecordType::DNSKEY | RecordType::CNAME | RecordType::TLSA);
+        if let Some(zone) = zone.filter(|_| anywhere && self.asked == self.servers.ask.len()) {
+            self.asked += 1;
+            if let Some(ask) = self.servers.of_zone(zone).await
+                && let Ok(reply) = self.reply(&ask).await
+            {
+                return Ok(reply);
             }
         }
         Err(self.wrong.take().unwrap_or_else(|| anyhow!("no DNS server")))
@@ -350,6 +411,7 @@ type Source = Box<dyn Fn() -> Result<(Vec<NameServerConfig>, ResolverOpts)> + Se
 /// if somebody had changed its answers.
 pub struct Dnssec {
     source: Source,
+    reach: Reach,
     anchors: Arc<TrustAnchors>,
     /// A signed name and one that isn't: both have to come out right.
     signed: (Name, RecordType),
@@ -374,6 +436,7 @@ impl Dnssec {
         let name = |n: &str| Name::from_ascii(n).expect("a name");
         Dnssec {
             source: Box::new(system_servers),
+            reach: Arc::new(|ip| crate::fetch::is_public(ip).then(|| NameServerConfig::udp_and_tcp(ip))),
             anchors: Arc::new(TrustAnchors::default()),
             signed: (name("com."), RecordType::SOA),
             unsigned: (name("gmail.com."), RecordType::MX),
@@ -440,7 +503,7 @@ impl Dnssec {
         if good.is_empty() {
             return Err(last);
         }
-        Lookups::new(good, (self.source)()?.1, self.anchors.clone())
+        Ok(Lookups::new(good, (self.source)()?.1, self.anchors.clone())?.and_at_first_hand(self.reach.clone()))
     }
 
     /// The DNS servers, each with what is wrong if signatures don't come

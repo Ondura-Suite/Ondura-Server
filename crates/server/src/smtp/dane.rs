@@ -202,12 +202,19 @@ pub async fn demand(lookups: &Lookups, host: &str, signed_by: &[String]) -> Resu
         address = lookups.ask(&own, RecordType::AAAA).await;
     }
     let address = match address {
+        // That is signed, so an address that turned up now would be made up.
+        // Domains may still name a server that is long gone.
+        Ok(a) if a.records.is_empty() && a.secure => bail!("it has no address"),
         Ok(a) if a.records.is_empty() => return Ok(Demand::Nothing),
         Ok(a) => a,
         // Some DNS servers hand out an address as they came by it when they
         // asked for something else, and that is without a signature. What
-        // counts here is only whether the name is signed and where it leads.
-        Err(e) => lookups.ask(&own, RecordType::CNAME).await.map_err(|_| e)?,
+        // counts here is only that the name is signed and has one, and where
+        // it leads.
+        Err(e) => match lookups.ask(&own, RecordType::CNAME).await {
+            Ok(a) if a.exists => a,
+            _ => return Err(e),
+        },
     };
     let bases = match address.alias {
         None if address.secure => vec![own],
@@ -428,7 +435,8 @@ pub(super) mod tests {
             _dane TLSA 3 1 1 {two}
             astray A 192.0.2.1
             _25._tcp.astray CNAME _25._tcp.mx.plain.tld.
-            nowhere TXT x"
+            nowhere TXT x
+            gone CNAME missing.signed.tld."
         );
         let plain = format!("mx A 192.0.2.9\n_25._tcp.mx TLSA 3 1 1 {one}\nin CNAME mx.signed.tld.\n_25._tcp.in TLSA 3 1 1 {two}");
         let dns = Dns::new(&[
@@ -450,8 +458,12 @@ pub(super) mod tests {
             ("MX.signed.tld.", "mx.signed.tld signed.tld ab"),
             ("six.signed.tld", "six.signed.tld signed.tld ab"),
             ("none.signed.tld", "Nothing"),
-            ("nowhere.signed.tld", "Nothing"),
-            ("missing.signed.tld", "Nothing"),
+            // Signed is also that there is no such server.
+            ("nowhere.signed.tld", "unknown"),
+            ("missing.signed.tld", "unknown"),
+            ("gone.signed.tld", "unknown"),
+            ("_dane.signed.tld", "unknown"),
+            ("missing.plain.tld", "Nothing"),
             // Something is published, so it can encrypt at least.
             ("ca.signed.tld", "Encryption"),
             ("mixed.signed.tld", "mixed.signed.tld signed.tld cd"),
@@ -484,6 +496,17 @@ pub(super) mod tests {
         for (host, expected) in expected {
             assert_eq!(shown(host).await, expected, "{host} without a signed address");
         }
+        // An address for a server that there isn't.
+        dns.lie(|_, asked, m| {
+            if asked.query_type() == RecordType::A {
+                m.metadata.response_code = hickory_resolver::proto::op::ResponseCode::NoError;
+                m.authorities.clear();
+                m.answers = vec![Record::from_rdata(asked.name().clone(), 60, RData::A(std::net::Ipv4Addr::new(192, 0, 2, 66).into()))];
+            }
+        });
+        for (host, expected) in expected {
+            assert_eq!(shown(host).await, expected, "{host} with a wrong address");
+        }
         without(&[RecordType::A, RecordType::AAAA, RecordType::CNAME]);
         assert_eq!(shown("alias.signed.tld").await, "unknown");
         assert_eq!(shown("mx.signed.tld").await, "unknown");
@@ -513,7 +536,7 @@ pub(super) mod tests {
                      bad-hash.dane.verisignlabs.com bad-params.dane.verisignlabs.com bad-sig.dane.verisignlabs.com internet.nl lists.debian.org \
                      mail.sys4.de mailbox.org nlnetlabs.nl posteo.de ripe.net rob.sh torproject.org www.afnic.fr www.bsi.bund.de www.cloudns.net \
                      www.debian.org www.freebsd.org www.huque.com www.ietf.org www.internet.nl www.nlnetlabs.nl www.sidn.nl www.statdns.net www.torproject.org";
-        let lookups = crate::dnssec::Dnssec::system().open().await.unwrap();
+        let lookups = crate::dnssec::live::dnssec().open().await.unwrap();
         let mut good = 0;
         for host in hosts.split_whitespace() {
             let rules: Vec<Rule> = match lookups.ask(&format!("_443._tcp.{host}.").parse().unwrap(), RecordType::TLSA).await {
@@ -529,12 +552,13 @@ pub(super) mod tests {
                 continue;
             }
             let demand = Demand::Published(Published { name: host.into(), names: vec![host.into()], rules });
-            let got = match tokio::net::TcpStream::connect((host, 443)).await {
-                Ok(tcp) => Conn::new(Stream::Plain(tcp)).connect_tls(demand.tls(), host).await,
-                Err(e) => Err(e),
+            let connect = async {
+                let tcp = tokio::net::TcpStream::connect((host, 443)).await?;
+                Conn::new(Stream::Plain(tcp)).connect_tls(demand.tls(), host).await
             };
+            let got = tokio::time::timeout(std::time::Duration::from_secs(20), connect).await;
             println!("{host} {demand}: {got:?}");
-            good += usize::from(got.is_ok());
+            good += usize::from(matches!(got, Ok(Ok(_))));
         }
         assert!(good > 5);
     }

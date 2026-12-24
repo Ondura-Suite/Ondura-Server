@@ -129,7 +129,7 @@ that somebody has put together from signed parts of them (`made_up_replies`);
 `SEED` and `ROUNDS` in the environment make them go further than usual. How they
 do with real domains takes the internet and an Unbound on `127.0.0.1` that
 checks signatures too, so those tests run only when asked for, or on GitHub (see
-below):
+below). They ask the DNS servers of the machine, or the one in `DNS_SERVER`:
 
 ```sh
 cargo test -p ondura-server --lib -- --ignored --nocapture live_

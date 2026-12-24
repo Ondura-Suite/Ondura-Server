@@ -382,7 +382,8 @@ impl Denials<'_> {
     }
 
     /// That a name has no records of a type, nor an alias. The inner `None`
-    /// is as in [`Proof::says`].
+    /// is as in [`Proof::says`]. Asked for `CNAME`, a name without an address
+    /// is as good as none.
     fn nothing(&self, name: &Name, wanted: RecordType) -> Option<Option<Said>> {
         let lacking = |at: &Name, types: &RecordTypeSet| {
             let has = types.contains(wanted) || types.contains(RecordType::CNAME);
@@ -393,12 +394,14 @@ impl Denials<'_> {
                 _ if has => None,
                 RecordType::DS if handed_on(types) => Some(None),
                 _ if handed_on(types) => None,
+                RecordType::CNAME => Some(Some(Said::Nothing { exists: types.contains(RecordType::A) || types.contains(RecordType::AAAA) })),
                 _ => Some(Some(Said::Nothing { exists: true })),
             }
         };
+        let between = Some(Some(Said::Nothing { exists: wanted != RecordType::CNAME }));
         let proven = match self.at(name) {
             Some(At::There(types)) => lacking(name, types),
-            Some(At::Between) => Some(Some(Said::Nothing { exists: true })),
+            Some(At::Between) => between,
             _ => self.above(name).and_then(|(above, sure)| {
                 if !sure {
                     return Some(None);
@@ -407,7 +410,7 @@ impl Denials<'_> {
                 let star = above.prepend_label("*").ok()?;
                 match self.at(&star)? {
                     At::There(types) => lacking(&star, types),
-                    At::Between => Some(Some(Said::Nothing { exists: true })),
+                    At::Between => between,
                     At::Gone(_) | At::Unsaid => Some(Some(Said::Nothing { exists: false })),
                 }
             }),

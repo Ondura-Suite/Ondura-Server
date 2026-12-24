@@ -173,9 +173,10 @@ impl Dns {
         for _ in 0..8 {
             let zone = self.zones.iter().filter(|z| z.origin.zone_of(&at)).max_by_key(|z| z.origin.num_labels()).unwrap();
             // Below an unsigned zone nothing counts as signed.
-            signed &= !self.zones.iter().any(|z| z.origin.zone_of(&zone.origin) && matches!(z.kind, Kind::Unsigned | Kind::Local | Kind::Island | Kind::Strange));
+            let below = self.zones.iter().any(|z| z.origin.zone_of(&zone.origin) && matches!(z.kind, Kind::Unsigned | Kind::Local | Kind::Island | Kind::Strange));
             // Where unsigned parts are left out, any name could be one.
-            signed &= !matches!(zone.kind, Kind::Nsec3 { opt_out: true, .. }) || zone.exists(&at) || zone.tree(&at).is_some();
+            let here = !below && (!matches!(zone.kind, Kind::Nsec3 { opt_out: true, .. }) || zone.exists(&at) || zone.tree(&at).is_some());
+            signed &= here;
             let of = |k: RecordType| m.answers.iter().find(|r| r.name == at && r.record_type() == k).map(|r| r.data.clone());
             let how = if signed { "signed" } else { "open" };
             let what = match (of(kind).filter(|_| kind != RecordType::CNAME), of(RecordType::CNAME)) {
@@ -189,11 +190,17 @@ impl Dns {
                     continue;
                 }
                 _ if m.metadata.response_code == ResponseCode::NXDomain => "no such name".into(),
+                // What is asked for then is where there is an address.
+                _ if here && kind == RecordType::CNAME && ![RecordType::A, RecordType::AAAA].iter().any(|k| self.has(&at, *k)) => "no such name".into(),
                 _ => "nothing".into(),
             };
             return (format!("{how} {what}"), signed);
         }
         ("refused".into(), signed)
+    }
+
+    fn has(&self, at: &Name, kind: RecordType) -> bool {
+        self.reply(&at.to_string(), kind).answers.iter().any(|r| r.name == *at && r.record_type() == kind)
     }
 
     /// Everything that is there, with its signature.
@@ -271,8 +278,11 @@ impl Dns {
         server
     }
 
+    /// The server is also the one of every zone itself.
     pub async fn lookups(self: &Arc<Self>) -> Lookups {
-        Lookups::new(vec![self.serve().await], options(), self.anchors()).unwrap()
+        let server = self.serve().await;
+        let lookups = Lookups::new(vec![server.clone()], options(), self.anchors()).unwrap();
+        lookups.and_at_first_hand(Arc::new(move |_| Some(server.clone())))
     }
 
     /// The same for a whole program: it finds these servers in its settings.
@@ -280,6 +290,7 @@ impl Dns {
     pub fn found_at(self: &Arc<Self>, servers: Vec<NameServerConfig>, times: Times) -> Dnssec {
         Dnssec {
             source: Box::new(move || Ok((servers.clone(), options()))),
+            reach: Arc::new(|_| None),
             anchors: self.anchors(),
             signed: (name("tld."), RecordType::SOA),
             unsigned: (name("plain.tld."), RecordType::MX),
@@ -324,7 +335,8 @@ impl Zone {
         let mut zone = Zone { origin: origin.clone(), kind, signer, records: BTreeMap::new() };
         let ns = name("ns.").append_domain(&origin).unwrap();
         zone.add(&origin, RData::SOA(SOA::new(ns.clone(), ns.clone(), 1, 3600, 600, 86_400, TTL)));
-        zone.add(&origin, RData::NS(NS(ns)));
+        zone.add(&origin, RData::NS(NS(ns.clone())));
+        zone.add(&ns, RData::A(Ipv4Addr::new(198, 51, 100, 53).into()));
         if let Some(key) = zone.signer.as_ref().map(|s| s.to_dnskey()) {
             zone.add(&origin, RData::DNSSEC(DNSSECRData::DNSKEY(key)));
         }

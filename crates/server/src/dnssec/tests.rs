@@ -495,6 +495,51 @@ async fn asked_again() {
     assert_eq!(why(&[&good], "signed.tld.", MX).await, "DNSSEC check of signed.tld. (MX): the signature is wrong");
 }
 
+/// What the DNS servers of this machine don't pass on, the zones' own know.
+#[tokio::test]
+async fn at_first_hand() {
+    use RecordType::{A, AAAA, CNAME, DNSKEY, DS, MX, TLSA};
+    let dns = world();
+    let (passed_on, own) = (dns.serve().await, dns.twin().serve().await);
+    let lookups = |own: Option<NameServerConfig>| {
+        let l = Lookups::new(vec![passed_on.clone()], options(), dns.anchors()).unwrap();
+        l.and_at_first_hand(Arc::new(move |ip| own.clone().filter(|_| ip.to_string() == "198.51.100.53")))
+    };
+    let refused = |cases: &[(&'static str, RecordType, &str)]| cases.iter().map(|(n, k, _)| (*n, *k, "refused")).collect::<Vec<_>>();
+    // Proofs beside an answer are missing: that nothing else is there when a
+    // wildcard stands in for a name. Some questions are too much for it.
+    dns.lie(|_, asked, m| {
+        if !m.answers.is_empty() {
+            m.authorities.clear();
+        }
+        if asked.query_type() == DS && asked.name().iter().any(|l| l.starts_with(b"_")) {
+            m.metadata.response_code = ResponseCode::ServFail;
+        }
+    });
+    let cases = [("x.wild.signed.tld.", CNAME, "signed nothing"), ("_25._tcp.x.wild.signed.tld.", TLSA, "signed nothing"), ("_25._tcp.x.wild.hashed.tld.", TLSA, "signed nothing")];
+    check(&lookups(Some(own.clone())), &cases).await;
+    check(&lookups(None), &refused(&cases)).await;
+    // Where mail goes isn't asked elsewhere.
+    check(&lookups(Some(own.clone())), &[("x.wild.signed.tld.", A, "refused"), ("x.any.hashed.tld.", A, "refused"), ("signed.tld.", MX, "signed 10 mx.signed.tld.")]).await;
+    // Keys and their hashes are missing.
+    for lost in [DS, DNSKEY] {
+        dns.lie(move |_, asked, m| {
+            if asked.query_type() == lost {
+                without_signatures(m);
+            }
+        });
+        let cases = [("signed.tld.", MX, "signed 10 mx.signed.tld."), ("mx.hashed.tld.", TLSA, "signed nothing"), ("alias.signed.tld.", AAAA, "signed nothing"), ("plain.tld.", MX, "open 10 mx.plain.tld.")];
+        check(&lookups(Some(own.clone())), &cases).await;
+        check(&lookups(None), &refused(&cases)).await;
+    }
+    // Who owns a domain says where its DNS servers are, but not that this one
+    // should ask around in its own network.
+    let reach = Dnssec::system().reach;
+    for (ip, asked) in [("127.0.0.1", false), ("10.0.0.1", false), ("::1", false), ("fd00::1", false), ("9.9.9.9", true), ("2620:fe::fe", true)] {
+        assert_eq!(reach(ip.parse().unwrap()).is_some(), asked, "{ip}");
+    }
+}
+
 /// Whether signatures come through is found out by trying: with every DNS
 /// server, and again when that changes.
 #[tokio::test]

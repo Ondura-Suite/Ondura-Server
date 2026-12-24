@@ -117,6 +117,16 @@ async fn mail_of(domain: &str, lookups: &Lookups, judge: SocketAddr, notes: &Mut
     }
 }
 
+/// With the DNS servers of this machine, or the one in `DNS_SERVER`.
+pub fn dnssec() -> Dnssec {
+    let mut dnssec = Dnssec::system();
+    if let Ok(server) = std::env::var("DNS_SERVER") {
+        let server = NameServerConfig::udp_and_tcp(server.parse().unwrap());
+        dnssec.source = Box::new(move || Ok((vec![server.clone()], ResolverOpts::default())));
+    }
+    dnssec
+}
+
 /// Shows where a reply didn't hold and somebody had to be asked again.
 fn show_doubts() {
     let _ = tracing_subscriber::fmt().with_env_filter("ondura_server::dnssec=debug").with_test_writer().try_init();
@@ -142,12 +152,12 @@ async fn live_like_unbound() {
     assert_eq!(different, 0);
 }
 
-/// What the command says about them, with the DNS servers of this machine.
+/// What the command says about them.
 #[tokio::test]
 #[ignore = "needs the internet"]
 async fn live_report() {
     show_doubts();
-    let (domains, dnssec): (Vec<String>, _) = (domains().map(String::from).collect(), Dnssec::system());
+    let (domains, dnssec): (Vec<String>, _) = (domains().map(String::from).collect(), dnssec());
     if let Err(e) = dnssec.open().await {
         return println!("no signatures here: {e:#}");
     }
