@@ -175,9 +175,9 @@ impl Lookups {
     /// has beyond an alias is left aside: that name is asked by itself.
     async fn step(&self, name: &Name, wanted: RecordType) -> Result<(Said, bool)> {
         let mut replies = self.replies(name, wanted);
-        let mut within = None;
+        let mut within: Option<Arc<Zone>> = None;
         loop {
-            let reply = replies.next(within.as_deref().map(|z: &Zone| &z.name)).await?;
+            let reply = replies.next(within.as_ref().map(|z| &z.name)).await?;
             let mut zones = Vec::new();
             for signer in reply.signers() {
                 // One that is out of reach doesn't count. If it would have
@@ -199,7 +199,11 @@ impl Lookups {
                 // Where nothing is signed, nothing can be wrong with it.
                 Ok(None) => return Ok((reply.unchecked(wanted), false)),
                 Err(e) if e.is::<NetError>() => return Err(e),
-                Err(e) => replies.reject(&reply, e),
+                Err(e) => {
+                    replies.reject(&reply, e);
+                    // Whoever has signed something there knows more.
+                    within = zones.into_iter().filter(|z| z.name.zone_of(name)).max_by_key(|z| z.name.iter().len());
+                }
                 Ok(zone) => {
                     replies.reject(&reply, wrong);
                     within = zone;
@@ -329,7 +333,7 @@ impl Replies<'_> {
                 Ok(reply) => return Ok(reply),
                 // If nobody answers, that has been tried a few times already.
                 Err(e) if self.wrong.is_none() && e.is::<NetError>() => return Err(e),
-                Err(e) => _ = self.wrong.get_or_insert(e),
+                Err(e) => self.none(e),
             }
         }
         // Where mail goes is only for the DNS servers of this machine to say:
@@ -337,13 +341,19 @@ impl Replies<'_> {
         let anywhere = matches!(self.wanted, RecordType::DS | RecordType::DNSKEY | RecordType::CNAME | RecordType::TLSA);
         if let Some(zone) = zone.filter(|_| anywhere && self.asked == self.servers.ask.len()) {
             self.asked += 1;
-            if let Some(ask) = self.servers.of_zone(zone).await
-                && let Ok(reply) = self.reply(&ask).await
-            {
-                return Ok(reply);
+            if let Some(ask) = self.servers.of_zone(zone).await {
+                match self.reply(&ask).await {
+                    Ok(reply) => return Ok(reply),
+                    Err(e) => self.none(e),
+                }
             }
         }
         Err(self.wrong.take().unwrap_or_else(|| anyhow!("no DNS server")))
+    }
+
+    fn none(&mut self, why: anyhow::Error) {
+        debug!("DNSSEC: {} {} has no reply at try {}: {why:#}", self.name, self.wanted, self.asked);
+        self.wrong.get_or_insert(why);
     }
 
     fn reject(&mut self, reply: &Reply, why: anyhow::Error) {

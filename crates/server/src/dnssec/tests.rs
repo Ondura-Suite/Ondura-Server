@@ -500,7 +500,8 @@ async fn asked_again() {
 async fn at_first_hand() {
     use RecordType::{A, AAAA, CNAME, DNSKEY, DS, MX, TLSA};
     let dns = world();
-    let (passed_on, own) = (dns.serve().await, dns.twin().serve().await);
+    let twin = dns.twin();
+    let (passed_on, own) = (dns.serve().await, twin.serve().await);
     let lookups = |own: Option<NameServerConfig>| {
         let l = Lookups::new(vec![passed_on.clone()], options(), dns.anchors()).unwrap();
         l.and_at_first_hand(Arc::new(move |ip| own.clone().filter(|_| ip.to_string() == "198.51.100.53")))
@@ -508,17 +509,24 @@ async fn at_first_hand() {
     let refused = |cases: &[(&'static str, RecordType, &str)]| cases.iter().map(|(n, k, _)| (*n, *k, "refused")).collect::<Vec<_>>();
     // Proofs beside an answer are missing: that nothing else is there when a
     // wildcard stands in for a name. Some questions are too much for it.
-    dns.lie(|_, asked, m| {
-        if !m.answers.is_empty() {
-            m.authorities.clear();
-        }
+    let too_much = |asked: &Asked, m: &mut Message| {
         if asked.query_type() == DS && asked.name().iter().any(|l| l.starts_with(b"_")) {
             m.metadata.response_code = ResponseCode::ServFail;
         }
+    };
+    dns.lie(move |_, asked, m| {
+        if !m.answers.is_empty() {
+            m.authorities.clear();
+        }
+        too_much(asked, m);
     });
     let cases = [("x.wild.signed.tld.", CNAME, "signed nothing"), ("_25._tcp.x.wild.signed.tld.", TLSA, "signed nothing"), ("_25._tcp.x.wild.hashed.tld.", TLSA, "signed nothing")];
     check(&lookups(Some(own.clone())), &cases).await;
     check(&lookups(None), &refused(&cases)).await;
+    // They may be too much for those of the zone as well. Then it counts who
+    // has signed what is there.
+    twin.lie(move |_, asked, m| too_much(asked, m));
+    check(&lookups(Some(own.clone())), &cases).await;
     // Where mail goes isn't asked elsewhere.
     check(&lookups(Some(own.clone())), &[("x.wild.signed.tld.", A, "refused"), ("x.any.hashed.tld.", A, "refused"), ("signed.tld.", MX, "signed 10 mx.signed.tld.")]).await;
     // Keys and their hashes are missing.
