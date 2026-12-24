@@ -86,9 +86,10 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     let hello = crate::clients::Hello::from_headers(headers, ip);
     if let Some(h) = &hello {
         crate::clients::seen(&app.store, user.id, h, ip);
+        crate::clients::signed_in_with(&app.store, user.id, &h.device, headers);
     }
     let uid = user.id;
-    let mut resp = route(app.clone(), user, method, rest, query, headers, body).await;
+    let mut resp = route(app.clone(), user, method, rest, query, headers, body, ip).await;
     // An update an admin asked this client for (only when it allowed it).
     if let Some(v) = hello.as_ref().and_then(|h| crate::clients::update_for(&app.store, uid, h))
         && let Ok(v) = axum::http::HeaderValue::from_str(&v)
@@ -98,7 +99,8 @@ pub async fn handle(app: Shared, method: Method, path: &str, query: &str, header
     resp
 }
 
-async fn route(app: Shared, user: User, method: Method, rest: &str, query: &str, headers: &HeaderMap, body: Bytes) -> Response {
+#[allow(clippy::too_many_arguments)]
+async fn route(app: Shared, user: User, method: Method, rest: &str, query: &str, headers: &HeaderMap, body: Bytes, ip: std::net::IpAddr) -> Response {
     let by_app_password = if rest.starts_with("/security/") || rest.starts_with("/passkeys/") {
         match own_app_password(&app, &user, headers) {
             Ok(p) => p.is_some(),
@@ -110,7 +112,9 @@ async fn route(app: Shared, user: User, method: Method, rest: &str, query: &str,
     match (&method, rest) {
         // Who would manage this client's updates, for the question the
         // client asks once (see `clients`).
-        (&Method::GET, "/client/updates") => axum::Json(json!({ "organization": crate::branding::org_name(&app), "host": app.cfg.hostname })).into_response(),
+        (&Method::GET, "/client/updates") => axum::Json(crate::agents::offer(&app)).into_response(),
+        // The computer as one this server manages (see `agents`).
+        (&Method::POST, path) if path.starts_with("/device/") => webmail::json_response(crate::agents::device_api(&app, &user, &path["/device/".len()..], headers, &body, ip)),
         // Trade the account password the client signed in with for an app
         // password of its own, so the client keeps working when the account
         // password changes or failed guesses lock it. `password` is null when
@@ -263,6 +267,7 @@ pub async fn ws_route(ws: WebSocketUpgrade, State(app): State<Shared>, Extension
     let hello = crate::clients::Hello::from_headers(&headers, ip);
     if let Some(h) = &hello {
         crate::clients::seen(&app.store, user.id, h, ip);
+        crate::clients::signed_in_with(&app.store, user.id, &h.device, &headers);
     }
     held.open(app.clone(), ws, 1 << 16, move |socket| async move {
         let device = hello.map(|h| h.device);

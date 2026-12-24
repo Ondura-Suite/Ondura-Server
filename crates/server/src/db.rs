@@ -675,6 +675,7 @@ pub(crate) const TAKEN_AWAY: &[&str] = &[
     "items",
     "mail_group_members",
     "mail_groups",
+    "managed_devices",
     "meta",
     "nc_notes",
     "passkeys",

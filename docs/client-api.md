@@ -54,12 +54,34 @@ Admin Center's list of clients (all optional; on every request and on the
 | `X-Ondura-Device-Name` | the computer's name, percent-encoded (UTF-8) |
 | `X-Ondura-Platform` | operating system and architecture, e.g. `windows x86_64` |
 | `X-Ondura-Main-Account` | `1` for the client's main (first) Ondura account, `0` for others; left out when the request doesn't know |
-| `X-Ondura-Updates` | `allow` / `deny`: whether the person let this server manage updates; `ask` (not answered yet), `store` (Microsoft Store app), `manual` (can't update itself) |
+| `X-Ondura-Updates` | `allow` / `deny`: whether the person let this server manage updates; `ask` (not answered yet, or an admin ended the management), `store` (Microsoft Store app), `manual` (can't update itself) |
 
 An answer may carry `X-Ondura-Update: <version>`: an admin asked this client
 to update to that release. It is only sent to a client that says `allow`;
 the client fetches the release from GitHub itself. `GET /api/v1/client/updates`
-returns `{ "organization", "host" }` for the client's one-time question.
+returns `{ "organization", "host", "agent": true }` for the client's one-time
+question; `agent` says that the server knows the Ondura agent.
+
+### The agent
+
+Where the person agreed, a service of the operating system (the Ondura agent)
+keeps a line of its own to the server. The client enrolls the computer with
+the account's sign-in and hands the agent an id and a secret, which reach
+nothing but the agent's WebSocket:
+
+| Request | |
+|---|---|
+| `POST /api/v1/device/enroll` | → `{ "id", "secret" }`; needs `X-Ondura-Device` |
+| `POST /api/v1/device/check` `{ "id" }` | → `{ "managed" }`: `false` after an admin removed the computer |
+| `POST /api/v1/device/withdraw` `{ "id" }` | the person took it back |
+| `GET /api/v1/agent/ws` | WebSocket with `Authorization: Bearer <id>.<secret>`; `410` with `X-Ondura-Agent: gone` when the computer isn't managed any more |
+
+The messages are JSON. From the server: `{"type":"update","version":"1.2.3"}`
+(empty: taken back), `{"type":"report"}` (send the data again) and
+`{"type":"gone"}`. From the agent: `{"type":"report","report":{…}}` with the
+computer's data and `{"type":"state","state":…}` about an update, `waiting`
+(an Ondura app is open and installs it), `loading`, `installing` or `failed`
+with a `text`. Unknown types are ignored.
 
 A refused sign-in is `401`, except when the password is right but the client
 can't go on with it: `403` with `"appPassword": true` when the account signs

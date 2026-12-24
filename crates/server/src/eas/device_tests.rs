@@ -383,38 +383,28 @@ async fn a_moved_message_is_left_alone() {
     assert_eq!((item.folder_id, item.flags), (kept, 0));
 }
 
-/// A phone that an administrator wants wiped gets nothing but that order,
-/// and nothing at all once it says it has done it.
+/// A blocked phone gets nothing. It is never told to wipe itself, and what
+/// it says about that changes nothing.
 #[tokio::test]
-async fn a_wiped_phone_stays_out() {
+async fn a_blocked_phone_stays_out() {
     let (app, user) = App::test();
     let dev = Device::new(&app, "dev1").await;
     let inbox = role(&app, "inbox").to_string();
     let key = dev.first_key(&inbox).await;
-    let wiped = || Element::new("Provision:Provision").with(Element::new("Provision:RemoteWipe").with_text("Provision:Status", "1"));
-    // It says so by itself: nobody asked.
-    dev.status("Provision", wiped()).await;
-    assert_eq!(app.store.device(user.id, "dev1").unwrap().unwrap().wipe, 0);
-    app.store.set_wipe(user.id, "dev1", 1).unwrap();
-    assert_eq!(dev.status("Ping", ping_req(&inbox)).await, "142");
-    assert_eq!(dev.status("Sync", sync_req(&key, &inbox, None)).await, "142");
-    let (_, r) = dev.call("GetAttachment&AttachmentName=1:0", None).await;
-    assert_eq!(r.unwrap().text_of("Status").as_deref(), Some("142"));
-    let (_, r) = dev.call("Provision", Some(Element::new("Provision:Provision"))).await;
-    assert!(r.unwrap().has("RemoteWipe"));
-    // Not by the account itself: it would be a new device then, that may sync.
+    let wiped = Element::new("Provision:Provision").with(Element::new("Provision:RemoteWipe").with_text("Provision:Status", "1"));
+    dev.status("Provision", wiped).await;
+    assert!(!app.store.device(user.id, "dev1").unwrap().unwrap().blocked);
+    app.store.set_blocked(user.id, "dev1", true).unwrap();
+    // Not removed by the account itself: it would be a new device then, that may sync.
     let remove = || {
         let session = app.store.create_session_from(user.id, 60, &crate::store::SessionOrigin { kind: "web".into(), ..Default::default() }).unwrap();
         let req = Request::post("/mail/api/security/device/remove").header("Cookie", format!("ondura_webmail={session}")).header("X-Ondura-Mail", "1").body(Body::from(r#"{"deviceId":"dev1"}"#)).unwrap();
         async { crate::http::router(app.clone()).oneshot(req).await.unwrap().status() }
     };
     assert_eq!(remove().await, StatusCode::FORBIDDEN);
-    assert_eq!(dev.status("Provision", wiped()).await, "1");
-    assert_eq!(app.store.device(user.id, "dev1").unwrap().unwrap().wipe, 2);
     for (cmd, body) in [("Provision", Element::new("Provision:Provision")), ("Sync", sync_req(&key, &inbox, None)), ("Ping", ping_req(&inbox))] {
         assert_eq!(dev.call(cmd, Some(body)).await.0, StatusCode::FORBIDDEN, "{cmd}");
     }
-    assert_eq!(remove().await, StatusCode::FORBIDDEN);
     app.store.remove_device(user.id, "dev1").unwrap();
     Device::new(&app, "dev1").await;
     assert_eq!(remove().await, StatusCode::OK);
@@ -427,9 +417,8 @@ async fn waiting_ends_with_the_right_to_it() {
     let (app, user) = App::test();
     let inbox = role(&app, "inbox").to_string();
     let block = |id: &str| app.store.set_blocked(user.id, id, true).unwrap();
-    let wipe = |id: &str| app.store.set_wipe(user.id, id, 1).unwrap();
     let password = |_: &str| app.store.set_password(user.id, "another").unwrap();
-    for (id, end) in [("dev1", &block as &dyn Fn(&str)), ("dev2", &wipe), ("dev3", &password)] {
+    for (id, end) in [("dev1", &block as &dyn Fn(&str)), ("dev2", &password)] {
         let dev = Device::new(&app, id).await;
         let key = dev.first_key(&inbox).await;
         let mut sync = sync_req(&key, &inbox, None);

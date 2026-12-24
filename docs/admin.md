@@ -20,7 +20,7 @@ Contents:
 12. [Command line](#command-line)
 13. [Clients](#clients)
 14. [Mail flow](#mail-flow)
-15. [Mobile devices](#mobile-devices)
+15. [Devices](#devices)
 16. [Spam filtering](#spam-filtering)
 17. [Virus scanning](#virus-scanning)
 18. [Behind a reverse proxy](#behind-a-reverse-proxy)
@@ -1041,30 +1041,9 @@ line it offers:
   from a trusted proxy (`behind_proxy`, `trusted_proxies`) that also sends
   `X-Forwarded-Proto: https`; and no spam blocklist refused the server's DNS
   resolver in the last day. *Check again* runs the checks once more,
-- the **Ondura clients** on the overview (`GET /admin/api/clients`, for admins
-  with access to devices; domain-limited roles see only their domains): one
-  row per installation of the Ondura desktop apps with the computer's name and
-  system, the **main account** (the first Ondura account signed in there; other
-  accounts of this server on the same computer are listed below it), the
-  version (marked "older" when another client already runs a newer one) and
-  whether it is **connected** (push connection open or a request in the last
-  5½ minutes; otherwise when it was last seen). Clients before 1.1.106 report
-  only their version and are shown by address. Clients not seen for 90 days
-  are dropped,
-- **pushed client updates** from the same card (*Push update …*): the admin
-  picks a release (listed from GitHub, or typed) and the clients; only
-  clients whose user allowed management by this server can be picked. Each
-  client is asked once, after the update that brought this, whether the
-  organisation (the brand name, else the host name) may manage its updates;
-  the *Updates* column shows the answer ("managed by the server",
-  "management declined", "not answered yet", "Microsoft Store" for the Store
-  app). The server only names the version (`X-Ondura-Update` on its answers
-  to that client); the client downloads it from GitHub, checks the signature
-  and installs it silently once no call runs and nothing is unsaved. A
-  client that declined is never asked to update. The request ends when the
-  client reports the version; *Take back* ends it before,
+- the **devices** of all accounts: computers with the Ondura apps, phones and
+  tablets, with updates sent to computers from here (see [Devices](#devices)),
 - mailbox details with folders and sizes, forwarding, automatic replies status and devices,
-- device actions (block, remote wipe),
 - an audit log (see below).
 
 Admin Center sessions end after eight hours without use; web app sessions after two weeks without use (each use moves the end on, so people who keep working stay signed in). The two are separate: a web app session (also one from single sign-on) does not open the Admin Center, which always asks for its own sign-in. Sign-ins are rate limited per user name and address. To turn the Admin Center off, set `admin_center = false`.
@@ -1077,7 +1056,7 @@ Under *Settings → Admin roles* organization admins give other accounts
 rights for single areas without making them organization admins. A role has
 
 - a **level per area** – none, read or change – for accounts, aliases,
-  groups, domains, mail traffic, queue, quarantine, mobile devices, transport
+  groups, domains, mail traffic, queue, quarantine, devices, transport
   rules, spam filter, sensitivity labels, S/MIME trust, settings (with
   services, directory sync and sign-in rules), audit log and eDiscovery,
 - optionally **domains**: then its members see and change only what belongs to
@@ -1446,19 +1425,40 @@ DANE needs DNS servers that pass on the signatures, also over TCP, because signe
 
 **Automatic replies** are sent at most once every four days per sender, never to mailing lists, bounces or other automatic messages. A reply has at most 128 KB.
 
-## Mobile devices
+## Devices
 
-Devices that sync with ActiveSync appear in the Admin Center under *Mobile devices* and in each mailbox. With `provisioning = true`, a device must accept the server's security policy before it syncs; `require_password = true` makes the policy demand a device PIN of `min_password_length`.
+*Devices* in the Admin Center lists the computers with the Ondura desktop apps and the phones and tablets that sync with ActiveSync, each with its user. An account can have several; its own are also in the account's *Devices* tab. The page needs access to the area devices, and roles limited to domains see the devices of their accounts only. A click opens a device with its details and actions.
 
+Nothing here deletes anything on a device. Signing out, blocking and removing concern this server and the account; mail, files and programs on the device stay as they are.
+
+### Computers
+
+One row per installation of the Ondura apps (`GET /admin/api/clients`): the computer's name and system, the main account (the first Ondura account signed in there; other accounts of this server on it are listed in the details), the version (marked "older" when another client already runs a newer one) and whether it is connected (push connection open or a request in the last 5½ minutes, otherwise when it was last seen). Clients before 1.1.106 report only their version and are shown by address. Computers not seen for 90 days are dropped.
+
+**Management.** The Ondura app asks once whether the organisation (the brand name, else the host name) may manage Ondura on the computer. Who agrees gets the **Ondura agent**, a small service of the operating system that keeps a direct line to this server, also while no Ondura app is open. People can take it back at any time in the account menu of the app (*Management of this computer*). Who had already agreed to updates by the server isn't asked again and gets no notice: the agent starts by itself after the update of the app.
+
+The agent reports the computer's name, operating system, manufacturer, model, serial number, mainboard, BIOS, processor, memory, drives, free space on the system drive and graphics card, and nothing about the person: no user names, files or installed programs. The agent is part of the Windows setup in `C:\Program Files` and of the `.deb` and `.rpm` packages. On macOS, with the AppImage and with the Microsoft Store app there is none; these computers are listed without serial number and hardware.
+
+- **Push update** (*Push update …* for several computers, or in the details of one): pick a release (listed from GitHub, or typed). Only computers whose user allowed management can be picked. The server only names the version; the computer downloads it from Ondura's releases, checks the signature and installs it. The agent does so while no Ondura app is open; otherwise the app installs it as soon as no call runs and nothing is unsaved. The request ends when the computer reports the version; *Take back* ends it before.
+- **Query data again** has the agent send its data now. It does so by itself every 12 hours.
+- **Sign out** takes back the app passwords the computer signs in with. If it uses the account's own password, there is nothing to take back: change that password instead.
+- **Remove** ends the management, switches the agent off and takes the computer off the list, optionally signing it out as well. A computer that is still signed in shows up again with its next request, unmanaged.
+
+A reverse proxy has to pass on WebSockets for `/api/v1/agent/ws`, as for `/api/v1/ws`.
+
+### Phones and tablets
+
+With `provisioning = true`, a device must accept the server's security policy before it syncs; `require_password = true` makes the policy demand a device PIN of `min_password_length`. What a phone tells about itself (model, system, language, operator) depends on its mail app. Outlook for iOS and Android syncs through Microsoft's servers and reports neither the model nor the system.
+
+- **Sign out** takes back the app password the phone was set up with, as for computers.
 - **Block** stops a device from syncing until unblocked.
-- **Remote wipe** resets the device to factory settings the next time it connects – use it for lost phones. From then on the device gets nothing but that order. The status changes to *Wiped* when the device confirms; it is refused completely after that, also if it only claimed to have done it.
-- **Remove** forgets the device; it sets up its sync again on the next connection. A phone that was wiped and is used again (or was found again) has to be removed here first.
+- **Remove** forgets the device; it sets up its sync again on the next connection unless it was signed out.
 
-Only administrators can remove a device that is blocked, or is to be wiped or was: in their own list in the web app people can remove the others.
+Only administrators can remove a device that is blocked: in their own list in the web app people can remove the others.
 
-All of this goes by the id a device names itself, as ActiveSync has it. Someone who has the phone *and* gets at the password in it can sign in with another device, so for a stolen phone also change the account's password, or remove the app password the phone was set up with.
+All of this goes by the id a device names itself, as ActiveSync has it. Someone who has the phone *and* gets at the password in it can sign in with another device, so for a stolen phone also change the account's password, or remove the app password the phone was set up with. Use the maker's own service (Find My, Find Hub) to erase a lost phone.
 
-An account can have 100 devices. When there are more, the one that hasn't synced for the longest time is forgotten (never a blocked or wiped one).
+An account can have 100 phones and tablets. When there are more, the one that hasn't synced for the longest time is forgotten (never a blocked one).
 
 ## Spam filtering
 
@@ -1718,7 +1718,7 @@ Install the new package over the old one (`apt install ./ondura-server_<new>.deb
 | --- | --- |
 | Ondura client API | Native JSON/REST + WebSocket API at `/api/v1` for the Ondura client only (HTTP Basic auth, `X-Ondura-Client` header). Reuses the mailbox handlers (folders, messages, send, flag, move, delete, calendar, contacts, tasks, notes) plus incremental sync by modseq (`/sync`) and a push WebSocket (`/ws`). Other clients use EWS/ActiveSync instead. |
 | SMTP | Receiving (port 25), submission with STARTTLS (587) and implicit TLS (465), AUTH PLAIN/LOGIN, SIZE, 8BITMIME, PIPELINING, SMTPUTF8 |
-| Exchange ActiveSync | Versions 12.0–14.1: Provision (security policy, remote wipe), FolderSync and folder commands, Sync (mail, calendar, contacts, tasks, notes; windowing, filters, long polling), Ping (push), GetItemEstimate, SendMail, SmartReply, SmartForward, MoveItems, ItemOperations (fetch, attachments, empty folder), MeetingResponse, Settings (automatic replies, device and user information), ResolveRecipients (with free/busy), Search (address book and mailbox), ValidateCert |
+| Exchange ActiveSync | Versions 12.0–14.1: Provision (security policy), FolderSync and folder commands, Sync (mail, calendar, contacts, tasks, notes; windowing, filters, long polling), Ping (push), GetItemEstimate, SendMail, SmartReply, SmartForward, MoveItems, ItemOperations (fetch, attachments, empty folder), MeetingResponse, Settings (automatic replies, device and user information), ResolveRecipients (with free/busy), Search (address book and mailbox), ValidateCert |
 | Exchange Web Services | Folders (get, find, create, update, move, delete, empty, hierarchy sync), items (find with paging, restrictions, sorting and search; calendar view with recurring series; get with MIME content; create, update, delete, move, copy, send; item sync), meeting requests, replies and cancellations, attachments, ResolveNames, automatic replies, free/busy (GetUserAvailability), room lists, streaming and pull notifications, mail tips |
 | Autodiscover | POX (`/autodiscover/autodiscover.xml`, Outlook and mobile schema) and JSON (`/autodiscover/autodiscover.json`) |
 | iCalendar (iTIP) | Invitations, replies and cancellations by mail with other systems. A message brings at most 100 meetings into the calendar (a room answers 10); calendars with more events are imported as a file |

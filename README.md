@@ -50,7 +50,7 @@ Everything runs as one program with one database: no separate mail transfer agen
 **Phones and tablets**
 
 - Push e-mail and calendar updates
-- Device overview, blocking and remote wipe
+- Device overview: computers with their hardware, phones and tablets; push updates, sign out, block, remove
 - Automatic setup through Autodiscover
 
 **Cloud storage**
@@ -139,7 +139,7 @@ Everything runs as one program with one database: no separate mail transfer agen
 
 **Administration**
 
-- **Admin Center** in the browser: accounts and mailboxes, aliases, permissions, quotas, domains with the DNS records to enter, DKIM keys, rooms, the delivery queue, mobile devices, S/MIME trust, single sign-on – in German and English, light and dark
+- **Admin Center** in the browser: accounts and mailboxes, aliases, permissions, quotas, domains with the DNS records to enter, DKIM keys, rooms, the delivery queue, devices, S/MIME trust, single sign-on – in German and English, light and dark
 - **Transport rules** for the whole organization (conditions on sender, recipient, subject, text, attachments, size, headers and sensitive data such as IBANs and card numbers; subject tags, disclaimers, copies, redirects, rejecting)
 - **Directory sync** from LDAP / Active Directory and **SCIM provisioning** (Entra ID, Okta, authentik)
 - **Online archive**, **litigation hold** and **eDiscovery** search across mailboxes

@@ -12,7 +12,7 @@ use axum::response::{IntoResponse, Response};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as B64;
 use ondura_wbxml::Element;
-use tracing::{info, warn};
+use tracing::warn;
 
 use super::convert::{self, BodyPrefs};
 use super::sync::render;
@@ -124,21 +124,7 @@ fn device_info(d: &Element) -> serde_json::Value {
 
 pub fn provision(ctx: &Ctx, doc: Option<&Element>) -> Result<Response> {
     let store = &ctx.app.store;
-    let wipe = store.device(ctx.user.id, &ctx.device_id)?.is_some_and(|d| d.wipe == 1);
     let Some(d) = doc else { return Ok(wbxml(&Element::new("Provision:Provision").with_text("Provision:Status", "2"))) };
-    // The phone wipes itself, or says so: it gets nothing any more (see
-    // `handle`).
-    if let Some(w) = d.child("Provision:RemoteWipe") {
-        if wipe && w.text_of("Provision:Status").is_some_and(|s| s.trim() == "1") {
-            store.set_wipe(ctx.user.id, &ctx.device_id, 2)?;
-            store.audit(&ctx.user.email, "device.wiped", &ctx.device_id);
-        }
-        return Ok(wbxml(&Element::new("Provision:Provision").with_text("Provision:Status", "1")));
-    }
-    if wipe {
-        info!(user = %ctx.user.email, device = %ctx.device_id, "sending remote wipe");
-        return Ok(wbxml(&Element::new("Provision:Provision").with_text("Provision:Status", "1").with(Element::new("Provision:RemoteWipe"))));
-    }
     let policy = d.path("Policies/Policy");
     let mut root = Element::new("Provision:Provision");
     if d.has("Settings:DeviceInformation") {

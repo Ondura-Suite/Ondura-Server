@@ -294,7 +294,7 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   allowance of what it may read and be told, counted in the same pool as
   uploads, and the rest comes with the next one. Requests that wait for
   news end when the password changes, access to the mailbox is withdrawn or
-  the phone is blocked or to be wiped.
+  the phone is blocked.
 - **The document archive.** The database finds, sorts and counts, and an
   answer describes one page of what it found. A document has three seconds
   for all rules of its archive, whatever expressions people write (they are
@@ -405,13 +405,19 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   request data. Read connections are read-only, so a read path can never write.
   The id of a deleted account, conversation or file is never given to a new
   one, with either database, so nothing left behind opens the wrong thing.
+- **Managed computers.** The Ondura agent runs only where the person agreed.
+  It has an id and a secret of its own (stored as a hash), never a password,
+  and reaches nothing but its WebSocket. The server can ask for two things: a
+  version of Ondura, which comes from Ondura's releases and is installed only
+  with a valid signature, and the computer's data. There is no way to run
+  programs, read files or delete anything on a device, and phones are never
+  sent the order to wipe themselves. What a computer reports is untrusted
+  text with fixed limits.
 - **Access control.** Mailbox isolation is enforced at the store layer: EWS
   checks access before touching an item or folder, every ActiveSync lookup is
   filtered by the signed-in user, so a guessed id of someone else's item is
-  rejected (no IDOR). A phone that is to be wiped gets nothing but that
-  order, and one that says it has done it gets nothing at all; only an
-  administrator can take back a block or a wipe, also for the person's own
-  phone. When a phone asks whether an S/MIME certificate is valid, the
+  rejected (no IDOR). Only an administrator can take back a block, also for
+  the person's own phone. When a phone asks whether an S/MIME certificate is valid, the
   answer is that of a real check, with revocation, and never a courtesy. Admin endpoints require an administrator. A typed
   address gives access only to the account it belongs to, never to the one
   that takes mail for addresses nobody has. A library folder with its own

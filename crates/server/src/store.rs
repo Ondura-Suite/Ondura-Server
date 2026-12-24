@@ -135,6 +135,8 @@ CREATE TABLE IF NOT EXISTS devices (
     device_type TEXT NOT NULL DEFAULT '',
     user_agent TEXT NOT NULL DEFAULT '',
     info TEXT NOT NULL DEFAULT '{}',
+    ip TEXT NOT NULL DEFAULT '',
+    protocol TEXT NOT NULL DEFAULT '',
     policy_key INTEGER NOT NULL DEFAULT 0,
     wipe INTEGER NOT NULL DEFAULT 0,
     blocked INTEGER NOT NULL DEFAULT 0,
@@ -1529,8 +1531,31 @@ CREATE TABLE IF NOT EXISTS client_devices (
     push_version TEXT NOT NULL DEFAULT '',
     push_at INTEGER NOT NULL DEFAULT 0,
     push_by TEXT NOT NULL DEFAULT '',
+    signed_out INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, device_id)
 );
+CREATE TABLE IF NOT EXISTS device_sign_ins (
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL,
+    token TEXT NOT NULL REFERENCES app_passwords(token) ON DELETE CASCADE,
+    PRIMARY KEY (user_id, device_id, token)
+);
+CREATE INDEX IF NOT EXISTS device_sign_ins_token ON device_sign_ins(token);
+CREATE TABLE IF NOT EXISTS managed_devices (
+    id TEXT PRIMARY KEY,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    installation TEXT NOT NULL,
+    secret TEXT NOT NULL,
+    created INTEGER NOT NULL,
+    last_seen INTEGER NOT NULL,
+    version TEXT NOT NULL DEFAULT '',
+    report TEXT NOT NULL DEFAULT '{}',
+    reported INTEGER NOT NULL DEFAULT 0,
+    state TEXT NOT NULL DEFAULT '',
+    state_text TEXT NOT NULL DEFAULT '',
+    state_at INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS managed_devices_user ON managed_devices(user_id, installation);
 -- When a row is deleted, the database looks for what hangs on it in every
 -- table that refers to it. Without an index it reads all of such a table for
 -- each row: deleting a list with thousands of entries took minutes, and
@@ -2355,10 +2380,12 @@ pub struct Device {
     pub user_agent: String,
     pub info: serde_json::Value,
     pub policy_key: i64,
-    pub wipe: i64,
     pub blocked: bool,
     pub first_seen: i64,
     pub last_seen: i64,
+    /// Where it last came from and the ActiveSync version it speaks.
+    pub ip: String,
+    pub protocol: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -2680,6 +2707,10 @@ impl Store {
         // App passwords on their way to an app were kept readable here up to
         // 1.1.100; now they are only in memory (see `login_flows`).
         store.db().execute_batch("DROP TABLE IF EXISTS login_flows")?;
+        // Releases up to 1.1.102 could have a phone wipe itself. The server
+        // deletes nothing on devices any more: one that was to do so, or has
+        // done it, is blocked instead.
+        store.db().execute_batch("UPDATE devices SET blocked = 1, wipe = 0 WHERE wipe <> 0")?;
         // Session tokens and app passwords from before they were kept hashed.
         store.hash_kept_tokens().context("hash stored session tokens and app passwords")?;
         // Data from before managers were linked by account: link them now.
@@ -4579,7 +4610,7 @@ impl Store {
     /// The device a request comes from, noted with when it was last seen (to
     /// the minute, as writing holds up everybody else). When an account has
     /// [`MAX_DEVICES`], a new one takes the place of the one not seen for the
-    /// longest; `None` when an administrator has blocked or wiped them all.
+    /// longest; `None` when an administrator has blocked them all.
     pub fn touch_device(&self, user_id: i64, device: &str, device_type: &str, user_agent: &str) -> Result<Option<Device>> {
         let t = now();
         let device_type: String = device_type.chars().take(100).collect();
@@ -4592,7 +4623,7 @@ impl Store {
             let mut db = self.db();
             let tx = db.transaction()?;
             if known.is_none() && tx.query_row("SELECT COUNT(*) FROM devices WHERE user_id = ?1", [user_id], |r| r.get::<_, i64>(0))? >= MAX_DEVICES {
-                let longest = tx.query_opt("SELECT device_id FROM devices WHERE user_id = ?1 AND blocked = 0 AND wipe = 0 ORDER BY last_seen, device_id LIMIT 1", [user_id], |r| r.get::<_, String>(0))?;
+                let longest = tx.query_opt("SELECT device_id FROM devices WHERE user_id = ?1 AND blocked = 0 ORDER BY last_seen, device_id LIMIT 1", [user_id], |r| r.get::<_, String>(0))?;
                 let Some(longest) = longest else { return Ok(None) };
                 Self::forget_device(&tx, user_id, &longest)?;
             }
@@ -4610,7 +4641,7 @@ impl Store {
         self
             .db_read()
             .query_row(
-                "SELECT user_id, device_id, device_type, user_agent, info, policy_key, wipe, blocked, first_seen, last_seen FROM devices WHERE user_id = ?1 AND device_id = ?2",
+                "SELECT user_id, device_id, device_type, user_agent, info, policy_key, blocked, first_seen, last_seen, ip, protocol FROM devices WHERE user_id = ?1 AND device_id = ?2",
                 params![user_id, device],
                 device_from_row,
             )
@@ -4622,7 +4653,7 @@ impl Store {
         let st = db.prepare(
             // CAST so PostgreSQL can infer the parameter type (a bare `?1 IS
             // NULL` leaves it undetermined); harmless under SQLite.
-            "SELECT user_id, device_id, device_type, user_agent, info, policy_key, wipe, blocked, first_seen, last_seen FROM devices WHERE CAST(?1 AS BIGINT) IS NULL OR user_id = CAST(?1 AS BIGINT) ORDER BY last_seen DESC",
+            "SELECT user_id, device_id, device_type, user_agent, info, policy_key, blocked, first_seen, last_seen, ip, protocol FROM devices WHERE CAST(?1 AS BIGINT) IS NULL OR user_id = CAST(?1 AS BIGINT) ORDER BY last_seen DESC",
         )?;
         let rows = st.query_map([user_id], device_from_row)?;
         Ok(rows)
@@ -4638,14 +4669,18 @@ impl Store {
         Ok(())
     }
 
-    /// 0 = none, 1 = wipe requested, 2 = wipe acknowledged.
-    pub fn set_wipe(&self, user_id: i64, device: &str, wipe: i64) -> Result<()> {
-        self.db().execute("UPDATE devices SET wipe = ?1 WHERE user_id = ?2 AND device_id = ?3", params![wipe, user_id, device])?;
+    pub fn set_blocked(&self, user_id: i64, device: &str, blocked: bool) -> Result<()> {
+        self.db().execute("UPDATE devices SET blocked = ?1 WHERE user_id = ?2 AND device_id = ?3", params![blocked as i64, user_id, device])?;
         Ok(())
     }
 
-    pub fn set_blocked(&self, user_id: i64, device: &str, blocked: bool) -> Result<()> {
-        self.db().execute("UPDATE devices SET blocked = ?1 WHERE user_id = ?2 AND device_id = ?3", params![blocked as i64, user_id, device])?;
+    /// Where a device comes from and what it speaks, noted when it changes.
+    pub fn device_comes_from(&self, d: &Device, ip: &str, protocol: &str) -> Result<()> {
+        if d.ip == ip && d.protocol == protocol {
+            return Ok(());
+        }
+        let protocol: String = protocol.chars().take(20).collect();
+        self.db().execute("UPDATE devices SET ip = ?1, protocol = ?2 WHERE user_id = ?3 AND device_id = ?4", params![ip, protocol, d.user_id, &d.device_id])?;
         Ok(())
     }
 
@@ -4657,7 +4692,7 @@ impl Store {
     }
 
     fn forget_device(tx: &crate::db::Tx<'_>, user_id: i64, device: &str) -> Result<()> {
-        for table in ["devices", "sync_keys", "device_state"] {
+        for table in ["devices", "sync_keys", "device_state", "device_sign_ins"] {
             tx.execute(&format!("DELETE FROM {table} WHERE user_id = ?1 AND device_id = ?2"), params![user_id, device])?;
         }
         Ok(())
@@ -4941,10 +4976,11 @@ fn device_from_row(r: &Row) -> Result<Device> {
         user_agent: r.get(3)?,
         info: serde_json::from_str(&info).unwrap_or(serde_json::Value::Null),
         policy_key: r.get(5)?,
-        wipe: r.get(6)?,
-        blocked: r.get::<_, i64>(7)? != 0,
-        first_seen: r.get(8)?,
-        last_seen: r.get(9)?,
+        blocked: r.get::<_, i64>(6)? != 0,
+        first_seen: r.get(7)?,
+        last_seen: r.get(8)?,
+        ip: r.get(9)?,
+        protocol: r.get(10)?,
     })
 }
 
@@ -5795,7 +5831,7 @@ mod tests {
         }
         // An administrator doesn't want the two that were quiet for longest.
         s.set_blocked(u.id, "d0", true).unwrap();
-        s.set_wipe(u.id, "d1", 2).unwrap();
+        s.set_blocked(u.id, "d1", true).unwrap();
         s.set_device_state(u.id, "d2", "ping", "x").unwrap();
         assert!(s.touch_device(u.id, "new", "iPhone", "").unwrap().is_some());
         assert_eq!(s.devices(Some(u.id)).unwrap().len(), MAX_DEVICES as usize);

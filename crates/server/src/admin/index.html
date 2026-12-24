@@ -222,6 +222,16 @@ td .sub, .muted { color: var(--muted); font-size: 12.5px; }
 .badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
 .clacc { display: flex; gap: 10px; align-items: center; }
 .clacc .avatar { cursor: default; }
+.dvicon { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 9px; background: var(--tint-soft); color: var(--tint); }
+.dvicon svg { width: 18px; height: 18px; }
+.devacts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
+.devacts:empty { display: none; }
+.devcard { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 0; cursor: pointer; padding: 10px 12px; margin-bottom: 10px; border-radius: 12px; background: var(--surface-solid); box-shadow: var(--chip); }
+.devcard:hover { background: var(--surface-hover); }
+.devcard .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.panel .kv { grid-template-columns: minmax(120px, 170px) minmax(0, 1fr); }
+.panel .kv > div { overflow-wrap: anywhere; }
+.panel .kv > div:nth-child(odd) { margin-top: 0; }
 .uptarget { display: flex; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--border); font-weight: 400; }
 .cldot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 6px; vertical-align: 1px; }
 .badge.bad { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 40%, transparent); }
@@ -731,9 +741,9 @@ const T = {
     adminCenter: "Admin Center", signInLead: "Melde dich mit einem Ondura-Konto mit Administratorrechten an.", email: "E-Mail-Adresse", loginName: "Benutzername", password: "Kennwort",
     profileSettings: "Profil und Einstellungen",
     themeSystem: "System", themeLight: "Hell", themeDark: "Dunkel", le_badCredentials: "E-Mail-Adresse oder Passwort ist falsch.", le_locked: "Zu viele fehlgeschlagene Anmeldungen. Versuche es später noch einmal.", le_network: "Dieses Konto kann sich aus diesem Netzwerk nicht anmelden.", le_noAdmin: "Dieses Konto hat keine Administratorrechte.", le_needsTwoStep: "Dieses Konto braucht die Zwei-Faktor-Anmeldung. Richte sie zuerst in der Web-App ein.", le_codeNeeded: "Gib den Code aus deiner Authenticator-App ein.", le_codeWrong: "Der Code ist nicht richtig.", le_codeLocked: "Zu viele falsche Codes. Versuche es später noch einmal.", le_codeUsed: "Dieser Code wurde schon verwendet. Warte auf den nächsten Code in deiner App.", le_codeLockedFor: "Zu viele falsche Codes. Versuche es in {n} Min. noch einmal.", signingIn: "Anmelden …", pkSignIn: "Mit Passkey anmelden", le_passkeyFailed: "Die Anmeldung mit dem Passkey hat nicht geklappt.", le_passkeyNeeded: "Dieses Konto braucht die zweistufige Anmeldung: Melde dich mit deinem Passkey an oder richte zuerst in der Web-App eine Authenticator-App ein.", signIn: "Anmelden", signOut: "Abmelden", home: "Übersicht", recipients: "Empfänger", mailboxes: "Konten", aliases: "Aliase",
-    mailflow: "Nachrichtenfluss", queue: "Warteschlange", domains: "Domänen", devices: "Mobile Geräte", settings: "Einstellungen", audit: "Überwachungsprotokoll",
+    mailflow: "Nachrichtenfluss", queue: "Warteschlange", domains: "Domänen", devices: "Geräte", settings: "Einstellungen", audit: "Überwachungsprotokoll",
     settingsPage: "Einstellungen", settingsLead: "Betriebseinstellungen des Servers. Änderungen wirken sofort.", settingsSaved: "Einstellungen gespeichert",
-    secActivesync: "Exchange ActiveSync", optProvisioning: "Geräte-Richtlinien (Provisioning)", optProvisioningHint: "Erzwingt Sicherheitsrichtlinien und erlaubt Remote-Wipe auf Mobilgeräten.",
+    secActivesync: "Exchange ActiveSync", optProvisioning: "Geräte-Richtlinien (Provisioning)", optProvisioningHint: "Geräte müssen die Sicherheitsrichtlinien annehmen, bevor sie synchronisieren.",
     optRequirePw: "Gerätekennwort verlangen", optRequirePwHint: "Mobilgeräte müssen ein Entsperrkennwort gesetzt haben.",
     featuresPage: "Apps", featuresLead: "Welche Apps es in deiner Organisation gibt. Eine ausgeschaltete App verschwindet aus der Web-App und den Ondura-Apps, ihre Schnittstellen antworten nicht mehr. Daten werden nicht gelöscht: schaltest du sie wieder ein, ist alles wieder da. Mail mit Kalender und Kontakten ist immer an.",
     feat_files: "Dateien", featHint_files: "Persönlicher Speicher, Office-Dokumente, Freigabelinks und Datei-Sync",
@@ -752,7 +762,7 @@ const T = {
     secInfra: "Infrastruktur", infraHint: "In /etc/ondura-server/config.toml festgelegt. Zum Ändern die Datei bearbeiten und den Dienst neu starten.",
     infHostname: "Hostname", infMailHost: "Mailserver", infMailHostSame: "wie Hostname", infBackend: "Datenbank", infTimezone: "Zeitzone", infMaxSize: "Max. Nachrichtengröße", infRelay: "Relay-Server", infSpam: "Spam-Filter", infVerify: "Eingehende Prüfung (SPF/DKIM/DMARC)", infWebmail: "Webmail", infAdmin: "Admin Center", yes: "ja", no: "nein",
     avatarTab: "Profilbild", avatarHint: "PNG, JPEG, WebP oder GIF.", notAPicture: "Diese Datei ist kein Bild.", cropTitle: "Bild anpassen", cropHint: "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.", cropSize: "Größe", cropLarger: "Größer", cropSmaller: "Kleiner", cropTurn: "Nach rechts drehen", cropUse: "Übernehmen", avatarUpload: "Bild hochladen", avatarRemove: "Entfernen",
-    overviewLead: "Zustand des Servers und die wichtigsten Kennzahlen.", clTitle: "Ondura-Clients", clLead: "Desktop-Apps von Ondura, die diesen Server nutzen: welche gerade verbunden sind, in welcher Version und mit welchem Hauptkonto.", clSummary: "{n} verbunden · {m} Geräte in den letzten 90 Tagen", clDevice: "Gerät", clMain: "Hauptkonto", clVersion: "Version", clConnected: "Verbunden", clLastSeen: "Zuletzt {t}", clOlder: "älter", clAlso: "Auch angemeldet: {l}", clUnknown: "Gerät an {ip}", clOldClient: "Ältere Version, meldet keinen Gerätenamen", clNone: "Noch kein Ondura-Client hat sich mit diesem Server verbunden.", clMore: "Alle {n} anzeigen", clUpdates: "Updates", up_allow: "Vom Server verwaltet", up_deny: "Verwaltung abgelehnt", up_ask: "Noch nicht beantwortet", up_store: "Microsoft Store", up_manual: "Kein Selbst-Update", up_none: "Version meldet das nicht", upPending: "Update auf {v} angefordert", upCancel: "Zurücknehmen", upPush: "Update verteilen …", upPushTitle: "Update an Clients verteilen", upPushLead: "Die ausgewählten Clients laden die Version wie gewohnt von Ondura (GitHub), prüfen die Signatur und installieren sie im Hintergrund, sobald gerade kein Anruf läuft und nichts ungespeichert ist. Nur Clients, deren Benutzer der Verwaltung zugestimmt haben, lassen sich auswählen.", upVersion: "Version", upTargets: "Clients", upSend: "Update anfordern", upSent: "{n} Clients werden aktualisiert.", upNoTargets: "Kein Client hat der Verwaltung durch den Server zugestimmt.", upNoReleases: "Die Versionen konnten nicht von GitHub geladen werden. Gib die Version selbst ein, zum Beispiel 1.1.107.", upIsCurrent: "hat diese Version schon", users: "Benutzerkonten", shared: "Freigegebene Postfächer", rooms: "Raumpostfächer",
+    overviewLead: "Zustand des Servers und die wichtigsten Kennzahlen.", clMain: "Hauptkonto", clVersion: "Version", clConnected: "Verbunden", clLastSeen: "Zuletzt {t}", clOlder: "älter", clAlso: "Auch angemeldet: {l}", clUnknown: "Gerät an {ip}", clOldClient: "Ältere Version, meldet keinen Gerätenamen", clUpdates: "Updates", up_allow: "Vom Server verwaltet", up_deny: "Verwaltung abgelehnt", up_ask: "Noch nicht beantwortet", up_store: "Microsoft Store", up_manual: "Kein Selbst-Update", up_none: "Version meldet das nicht", upPending: "Update auf {v} angefordert", upCancel: "Zurücknehmen", upPush: "Update verteilen …", upPushTitle: "Update an Clients verteilen", upPushLead: "Die ausgewählten Clients laden die Version wie gewohnt von Ondura (GitHub), prüfen die Signatur und installieren sie im Hintergrund, sobald gerade kein Anruf läuft und nichts ungespeichert ist. Nur Clients, deren Benutzer der Verwaltung zugestimmt haben, lassen sich auswählen.", upVersion: "Version", upTargets: "Clients", upSend: "Update anfordern", upSent: "{n} Clients werden aktualisiert.", upNoTargets: "Kein Client hat der Verwaltung durch den Server zugestimmt.", upNoReleases: "Die Versionen konnten nicht von GitHub geladen werden. Gib die Version selbst ein, zum Beispiel 1.1.107.", upIsCurrent: "hat diese Version schon", users: "Benutzerkonten", shared: "Freigegebene Postfächer", rooms: "Raumpostfächer",
     storage: "Belegter Speicher", activeDevices: "Aktive Geräte (7 Tage)", queued: "In der Warteschlange", deferred: "davon verzögert", endpoints: "Verbindungsdaten",
     endpointsLead: "Diese Adressen tragen Clients ein, wenn Autodiscover nicht verfügbar ist.", server: "Server", version: "Version", uptime: "Laufzeit", tls: "TLS",
     spam: "Spamfilter", on: "aktiv", off: "aus", mailboxesLead: "Ondura-Konten für Personen – mit Mail, Dateien, Office, Chat und Meet –, dazu freigegebene Postfächer und Räume.", add: "Hinzufügen", addMailbox: "Konto hinzufügen",
@@ -774,9 +784,11 @@ const T = {
     addDomain: "Domäne hinzufügen", domainsLead: "Domänen, für die der Server E-Mail annimmt. Trage die DNS-Einträge bei deinem DNS-Anbieter ein.",
     domainName: "Domänenname", dnsRecords: "DNS-Einträge", record: "Eintrag", value: "Wert", purpose: "Zweck", regenerateDkim: "DKIM-Schlüssel neu erzeugen",
     deleteDomain: "Domäne löschen", queueLead: "Nachrichten an externe Empfänger, die noch zugestellt werden.", sender: "Absender", recipientsCol: "Empfänger",
-    subject: "Betreff", attempts: "Versuche", nextAttempt: "Nächster Versuch", lastError: "Letzter Fehler", retry: "Erneut versuchen", devicesLead: "Smartphones und Tablets, die per Exchange ActiveSync synchronisieren.",
-    user: "Benutzer", device: "Gerät", lastSync: "Letzte Synchronisierung", wipe: "Remote löschen", block: "Sperren", unblock: "Entsperren", remove: "Entfernen",
-    confirmWipe: "Das Gerät wird bei der nächsten Verbindung auf Werkseinstellungen zurückgesetzt. Fortfahren?", wipePending: "Löschung ausstehend", wiped: "Gelöscht", blocked: "Gesperrt",
+    subject: "Betreff", attempts: "Versuche", nextAttempt: "Nächster Versuch", lastError: "Letzter Fehler", retry: "Erneut versuchen", devicesLead: "Computer mit den Ondura-Apps sowie Handys und Tablets, die sich mit diesem Server synchronisieren, mit ihren Benutzern.",
+    dvComputers: "Computer", dvMobile: "Mobile Geräte", dvOnline: "{n} gerade verbunden", dvActive: "{n} in den letzten 7 Tagen aktiv", dvAgents: "{n} mit direkter Verbindung", dvOutdated: "Ältere Version", dvNewest: "Neueste hier: {v}", dvSearch: "Gerät, Benutzer, Seriennummer …", dvModel: "Modell", dvSerial: "Seriennummer", dvApp: "App", dvManagement: "Verwaltung", dvLast: "Letzter Kontakt", dvNone: "Kein passendes Gerät.", dvHardware: "Hardware", dvSystem: "Betriebssystem", dvLanguage: "Sprache", dvOperator: "Mobilfunkanbieter", dvIp: "IP-Adresse", dvFirst: "Zuerst gesehen", dvOutlook: "Outlook synchronisiert über Server von Microsoft und meldet weder Modell noch Betriebssystem des Handys.", dvSame: "Auf demselben Computer auch: {l}", dvAgent: "Hintergrunddienst", dvNoAgent: "Nicht aktiv", dvEnrolled: "Verwaltet seit", dvUpdate: "Angefordertes Update", dvAgentName: "Kennung der App", dvId: "Geräte-ID", dvMaker: "Hersteller", dvBoard: "Mainboard", dvCpu: "Prozessor", dvCores: "{n} logische Kerne", dvMemory: "Arbeitsspeicher", dvGraphics: "Grafikkarte", dvDisks: "Laufwerke", dvSpace: "Systemlaufwerk", dvFree: "{f} von {t} frei", dvReported: "Stand: {t}", dvHwUnmanaged: "Seriennummer und Hardware zeigen nur Computer mit Windows oder Linux, deren Benutzer der Verwaltung zugestimmt hat und auf denen der Hintergrunddienst läuft.", dvHwSoon: "Der Computer hat noch keine Daten geschickt.", dvHwNotice: "Hardware und Seriennummer erscheinen, sobald der Benutzer den Hinweis darauf in Ondura gesehen hat.", dvAsk: "Daten neu abfragen", dvAsked: "Der Computer schickt seine Daten.", dvOffline: "Der Computer ist gerade nicht verbunden.", dvSignedOut: "Abgemeldet", dvSignOutAsk: "Das Gerät wird vom Konto abgemeldet und bekommt keine Daten mehr vom Server, bis sich der Benutzer dort neu anmeldet. Auf dem Gerät wird nichts gelöscht.", dvSignOutPw: "Das Gerät ist mit dem Kontopasswort angemeldet und lässt sich deshalb nicht von hier abmelden. Ändere dafür das Passwort des Kontos.", dvRemoveAsk: "Der Computer verschwindet aus der Liste, die Verwaltung endet und der Hintergrunddienst schaltet sich dort aus. Auf dem Gerät wird nichts gelöscht.", dvRemovePhone: "Das Gerät verschwindet aus der Liste. Synchronisiert es sich wieder, erscheint es erneut. Auf dem Gerät wird nichts gelöscht.", dvRemoveOut: "Gerät zugleich vom Konto abmelden", dvState_waiting: "Ondura ist dort geöffnet und installiert es selbst", dvState_loading: "wird geladen", dvState_installing: "wird installiert", dvState_failed: "fehlgeschlagen: {e}",
+
+    user: "Benutzer", device: "Gerät", lastSync: "Letzte Synchronisierung", block: "Sperren", unblock: "Entsperren", remove: "Entfernen",
+    blocked: "Gesperrt",
     auditLead: "Änderungen im Admin Center, An- und Fehlanmeldungen, Freigaben und Arbeit in fremden Postfächern.", time: "Zeit", actor: "Benutzer", action: "Aktion", details: "Details", copied: "Kopiert",
     copy: "Kopieren", mailboxCreated: "Postfach erstellt", refresh: "Aktualisieren", kind: "Art", hostHint: "Hinweis zum Server", outOfOffice: "Abwesenheit",
     oofOn: "Automatische Antworten aktiv", oofOff: "Keine automatischen Antworten", timeZone: "Zeitzone (leer = Server-Standard)", unlimited: "unbegrenzt",
@@ -948,9 +960,9 @@ const T = {
     adminCenter: "Admin Center", signInLead: "Sign in with an Ondura account that has administrator rights.", email: "E-mail address", loginName: "User name", password: "Password",
     profileSettings: "Profile and settings",
     themeSystem: "System", themeLight: "Light", themeDark: "Dark", le_badCredentials: "The e-mail address or password is incorrect.", le_locked: "Too many failed sign-ins. Try again later.", le_network: "This account can't sign in from this network.", le_noAdmin: "This account has no administrator rights.", le_needsTwoStep: "This account needs two-step sign-in. Set it up in the web app first.", le_codeNeeded: "Enter the code from your authenticator app.", le_codeWrong: "The code is not correct.", le_codeLocked: "Too many wrong codes. Try again later.", le_codeUsed: "This code was used already. Wait for the next code in your app.", le_codeLockedFor: "Too many wrong codes. Try again in {n} min.", signingIn: "Signing in…", pkSignIn: "Sign in with a passkey", le_passkeyFailed: "Sign-in with the passkey didn't work.", le_passkeyNeeded: "This account needs two-step sign-in: sign in with your passkey, or add an authenticator app in the web app first.", signIn: "Sign in", signOut: "Sign out", home: "Home", recipients: "Recipients", mailboxes: "Accounts", aliases: "Aliases",
-    mailflow: "Mail flow", queue: "Queue", domains: "Domains", devices: "Mobile devices", settings: "Settings", audit: "Audit log",
+    mailflow: "Mail flow", queue: "Queue", domains: "Domains", devices: "Devices", settings: "Settings", audit: "Audit log",
     settingsPage: "Settings", settingsLead: "Operational settings of the server. Changes take effect immediately.", settingsSaved: "Settings saved",
-    secActivesync: "Exchange ActiveSync", optProvisioning: "Device policies (provisioning)", optProvisioningHint: "Enforces security policies and enables remote wipe on mobile devices.",
+    secActivesync: "Exchange ActiveSync", optProvisioning: "Device policies (provisioning)", optProvisioningHint: "Devices have to accept the security policies before they sync.",
     optRequirePw: "Require device password", optRequirePwHint: "Mobile devices must have an unlock password set.",
     featuresPage: "Apps", featuresLead: "Which apps your organization has. An app that is off disappears from the web app and the Ondura apps, and its interfaces stop answering. No data is deleted: switch it on again and everything is back. Mail with calendar and contacts is always on.",
     feat_files: "Files", featHint_files: "Personal storage, Office documents, share links and file sync",
@@ -969,7 +981,7 @@ const T = {
     secInfra: "Infrastructure", infraHint: "Set in /etc/ondura-server/config.toml. To change, edit the file and restart the service.",
     infHostname: "Hostname", infMailHost: "Mail server", infMailHostSame: "same as hostname", infBackend: "Database", infTimezone: "Time zone", infMaxSize: "Max message size", infRelay: "Relay server", infSpam: "Spam filter", infVerify: "Inbound checks (SPF/DKIM/DMARC)", infWebmail: "Webmail", infAdmin: "Admin Center", yes: "yes", no: "no",
     avatarTab: "Avatar", avatarHint: "PNG, JPEG, WebP or GIF.", notAPicture: "That file is not a picture.", cropTitle: "Adjust picture", cropHint: "Drag to move, use the mouse wheel or the slider to resize.", cropSize: "Size", cropLarger: "Larger", cropSmaller: "Smaller", cropTurn: "Rotate right", cropUse: "Apply", avatarUpload: "Upload image", avatarRemove: "Remove",
-    overviewLead: "Server health and key figures.", clTitle: "Ondura clients", clLead: "Ondura desktop apps using this server: which are connected right now, which version they run and which main account they are signed in with.", clSummary: "{n} connected · {m} devices in the last 90 days", clDevice: "Device", clMain: "Main account", clVersion: "Version", clConnected: "Connected", clLastSeen: "Last seen {t}", clOlder: "older", clAlso: "Also signed in: {l}", clUnknown: "Device at {ip}", clOldClient: "Older version, doesn't report a device name", clNone: "No Ondura client has connected to this server yet.", clMore: "Show all {n}", clUpdates: "Updates", up_allow: "Managed by the server", up_deny: "Management declined", up_ask: "Not answered yet", up_store: "Microsoft Store", up_manual: "Can't update itself", up_none: "Version doesn't report this", upPending: "Update to {v} requested", upCancel: "Take back", upPush: "Push update …", upPushTitle: "Push an update to clients", upPushLead: "The selected clients download the version from Ondura (GitHub) as usual, check its signature and install it in the background once no call is running and nothing is unsaved. Only clients whose users agreed to management by the server can be selected.", upVersion: "Version", upTargets: "Clients", upSend: "Request update", upSent: "{n} clients will update.", upNoTargets: "No client has agreed to management by the server.", upNoReleases: "The versions couldn't be loaded from GitHub. Enter the version yourself, for example 1.1.107.", upIsCurrent: "already has this version", users: "User accounts", shared: "Shared mailboxes", rooms: "Room mailboxes",
+    overviewLead: "Server health and key figures.", clMain: "Main account", clVersion: "Version", clConnected: "Connected", clLastSeen: "Last seen {t}", clOlder: "older", clAlso: "Also signed in: {l}", clUnknown: "Device at {ip}", clOldClient: "Older version, doesn't report a device name", clUpdates: "Updates", up_allow: "Managed by the server", up_deny: "Management declined", up_ask: "Not answered yet", up_store: "Microsoft Store", up_manual: "Can't update itself", up_none: "Version doesn't report this", upPending: "Update to {v} requested", upCancel: "Take back", upPush: "Push update …", upPushTitle: "Push an update to clients", upPushLead: "The selected clients download the version from Ondura (GitHub) as usual, check its signature and install it in the background once no call is running and nothing is unsaved. Only clients whose users agreed to management by the server can be selected.", upVersion: "Version", upTargets: "Clients", upSend: "Request update", upSent: "{n} clients will update.", upNoTargets: "No client has agreed to management by the server.", upNoReleases: "The versions couldn't be loaded from GitHub. Enter the version yourself, for example 1.1.107.", upIsCurrent: "already has this version", users: "User accounts", shared: "Shared mailboxes", rooms: "Room mailboxes",
     storage: "Storage used", activeDevices: "Active devices (7 days)", queued: "Queued messages", deferred: "deferred", endpoints: "Connection details",
     endpointsLead: "Clients use these addresses when Autodiscover is not available.", server: "Server", version: "Version", uptime: "Uptime", tls: "TLS",
     spam: "Spam filter", on: "on", off: "off", mailboxesLead: "Ondura accounts for people – with mail, files, Office, chat and Meet – plus shared mailboxes and rooms.", add: "Add", addMailbox: "Add account",
@@ -991,9 +1003,11 @@ const T = {
     addDomain: "Add domain", domainsLead: "Domains the server accepts mail for. Add the DNS records at your DNS provider.",
     domainName: "Domain name", dnsRecords: "DNS records", record: "Record", value: "Value", purpose: "Purpose", regenerateDkim: "Regenerate DKIM key",
     deleteDomain: "Delete domain", queueLead: "Messages to external recipients that are still being delivered.", sender: "Sender", recipientsCol: "Recipients",
-    subject: "Subject", attempts: "Attempts", nextAttempt: "Next attempt", lastError: "Last error", retry: "Retry now", devicesLead: "Phones and tablets that sync with Exchange ActiveSync.",
-    user: "User", device: "Device", lastSync: "Last sync", wipe: "Remote wipe", block: "Block", unblock: "Unblock", remove: "Remove",
-    confirmWipe: "The device will be reset to factory settings the next time it connects. Continue?", wipePending: "Wipe pending", wiped: "Wiped", blocked: "Blocked",
+    subject: "Subject", attempts: "Attempts", nextAttempt: "Next attempt", lastError: "Last error", retry: "Retry now", devicesLead: "Computers with the Ondura apps, and phones and tablets that sync with this server, with their users.",
+    dvComputers: "Computers", dvMobile: "Mobile devices", dvOnline: "{n} connected right now", dvActive: "{n} active in the last 7 days", dvAgents: "{n} with a direct connection", dvOutdated: "Older version", dvNewest: "Newest here: {v}", dvSearch: "Device, user, serial number …", dvModel: "Model", dvSerial: "Serial number", dvApp: "App", dvManagement: "Management", dvLast: "Last contact", dvNone: "No matching device.", dvHardware: "Hardware", dvSystem: "Operating system", dvLanguage: "Language", dvOperator: "Mobile operator", dvIp: "IP address", dvFirst: "First seen", dvOutlook: "Outlook syncs through Microsoft's servers and reports neither the phone's model nor its operating system.", dvSame: "Also on this computer: {l}", dvAgent: "Background service", dvNoAgent: "Not active", dvEnrolled: "Managed since", dvUpdate: "Requested update", dvAgentName: "App identifier", dvId: "Device ID", dvMaker: "Manufacturer", dvBoard: "Mainboard", dvCpu: "Processor", dvCores: "{n} logical cores", dvMemory: "Memory", dvGraphics: "Graphics card", dvDisks: "Drives", dvSpace: "System drive", dvFree: "{f} of {t} free", dvReported: "As of {t}", dvHwUnmanaged: "Serial number and hardware are only shown for computers with Windows or Linux whose user agreed to management and where the background service runs.", dvHwSoon: "The computer hasn't sent any data yet.", dvHwNotice: "Hardware and serial number appear once the user has seen the notice about them in Ondura.", dvAsk: "Refresh data", dvAsked: "The computer is sending its data.", dvOffline: "The computer isn't connected right now.", dvSignedOut: "Signed out", dvSignOutAsk: "The device is signed out of the account and gets no more data from the server until the user signs in there again. Nothing is deleted on the device.", dvSignOutPw: "The device is signed in with the account's password, so it can't be signed out from here. Change the account's password instead.", dvRemoveAsk: "The computer disappears from the list, management ends and the background service there switches itself off. Nothing is deleted on the device.", dvRemovePhone: "The device disappears from the list. If it syncs again, it comes back. Nothing is deleted on the device.", dvRemoveOut: "Also sign the device out of the account", dvState_waiting: "Ondura is open there and installs it itself", dvState_loading: "downloading", dvState_installing: "installing", dvState_failed: "failed: {e}",
+
+    user: "User", device: "Device", lastSync: "Last sync", block: "Block", unblock: "Unblock", remove: "Remove",
+    blocked: "Blocked",
     auditLead: "Admin Center changes, sign-ins and failed sign-ins, sharing, and work in other people\u2019s mailboxes.", time: "Time", actor: "User", action: "Action", details: "Details", copied: "Copied",
     copy: "Copy", mailboxCreated: "Mailbox created", refresh: "Refresh", kind: "Kind", hostHint: "Server note", outOfOffice: "Automatic replies",
     oofOn: "Automatic replies are on", oofOff: "No automatic replies", timeZone: "Time zone (empty = server default)", unlimited: "unlimited",
@@ -1137,6 +1151,7 @@ $("#pkSignIn").addEventListener("click", async (e) => {
 // ------------------------------------------------------------ shell
 const PAGES = [
   { id: "home", icon: "home", label: "home" },
+  { id: "devices", icon: "monitor", label: "devices" },
   { group: "recipients" },
   { id: "mailboxes", icon: "person", label: "mailboxes" },
   { id: "aliases", icon: "at", label: "aliases" },
@@ -1151,7 +1166,6 @@ const PAGES = [
   { group: "settings" },
   { id: "services", icon: "queue", label: "servicesPage" },
   { id: "features", icon: "gear", label: "featuresPage" },
-  { id: "devices", icon: "mobile", label: "devices" },
   { id: "smime", icon: "shield", label: "smimeTrust" },
   { id: "labels", icon: "shield", label: "labels" },
   { id: "settings", icon: "gear", label: "settingsPage" },
@@ -1298,7 +1312,6 @@ async function pageHome() {
     "<div>" + esc(t("spam")) + "</div><div>" + (o.spamFilter ? '<span class="badge ok">rspamd</span>' : o.spamBuiltin ? '<span class="badge ok">' + esc(t("spamBuiltinOn")) + "</span>" : '<span class="badge">' + esc(t("off")) + "</span>") +
       ((o.refusedLists || []).length ? ' <a href="#spam" class="badge warn" style="text-decoration:none" title="' + esc(t("spamRefused").replace("{l}", o.refusedLists.join(", "))) + '">' + esc(t("spamRefusedShort")) + "</a>" : "") + "</div>" +
     "</div></div>" +
-    '<div class="card glass" id="clients" hidden></div>' +
     '<div class="card glass" id="health" hidden><h2>' + esc(t("hcTitle")) + ' <button class="btn" id="hcAgain" style="float:right;font-size:12px">' + esc(t("hcRecheck")) + '</button></h2><p class="muted" style="margin-top:0">' + esc(t("hcLead")) + '</p><div id="hcList"></div></div>' +
     '<div class="card glass"><h2>' + esc(t("endpoints")) + '</h2><p class="muted" style="margin-top:0">' + esc(t("endpointsLead")) + '</p><div class="kv">' +
     "<div>Exchange ActiveSync</div><div>" + copyable(o.endpoints.activesync) + "</div>" +
@@ -1309,105 +1322,7 @@ async function pageHome() {
     '<div class="card glass"><h2>' + esc(t("setupTitle")) + '</h2><p style="margin:0">' + esc(t("setupText")) + "</p></div>";
   drawLoad();
   drawHealth();
-  drawClients();
   $("#hcAgain").onclick = drawHealth;
-}
-
-// The Ondura clients card: one row per installation of the desktop apps,
-// with its main account (the first Ondura account signed in there), the
-// version and whether it is connected. Hidden without access to devices.
-const clVer = (v) => (v || "").split(/[.-]/).map((x) => parseInt(x, 10) || 0);
-function clNewer(a, b) {
-  const x = clVer(a), y = clVer(b);
-  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
-  return false;
-}
-function clPlatform(p) {
-  const [os, arch] = (p || "").split(" ");
-  const o = { windows: "Windows", macos: "macOS", linux: "Linux" }[os] || os || "";
-  const a = { x86_64: "x64", aarch64: "ARM64", x86: "x86" }[arch] || arch || "";
-  return [o, a].filter(Boolean).join(" · ");
-}
-function avatarFor(c) {
-  return '<span class="avatar">' + (c.avatar ? '<img src="/admin/api/mailboxes/' + c.userId + '/avatar?v=' + c.avatar + '" alt="">' : esc(initialsOf(c.userName || c.email))) + "</span>";
-}
-let clShowAll = false;
-async function drawClients() {
-  let r;
-  try { r = await api("GET", "/clients"); } catch (e) { return; }
-  const card = $("#clients");
-  if (!card) return;
-  card.hidden = false;
-  // Group the accounts by installation.
-  const by = new Map();
-  for (const c of r.items) {
-    const d = by.get(c.device) || { device: c.device, accounts: [], name: "", platform: "", version: "", ip: "", last: 0, connected: false, updates: "", push: "" };
-    d.accounts.push(c);
-    if (c.lastSeen >= d.last) { d.last = c.lastSeen; d.version = c.version; d.ip = c.ip; d.name = c.name || d.name; d.platform = c.platform || d.platform; d.updates = c.updates || d.updates; }
-    d.push = c.pushVersion || d.push;
-    d.connected = d.connected || c.connected;
-    by.set(c.device, d);
-  }
-  const list = [...by.values()].sort((a, b) => (b.connected - a.connected) || (b.last - a.last));
-  const latest = list.reduce((m, d) => clNewer(d.version, m) ? d.version : m, "");
-  const online = list.filter((d) => d.connected).length;
-  const shown = clShowAll ? list : list.slice(0, Math.max(8, online));
-  const row = (d) => {
-    const main = d.accounts.find((a) => a.main) || d.accounts[0];
-    const others = d.accounts.filter((a) => a !== main).map((a) => a.email);
-    const old = !d.device.indexOf("ip:");
-    const up = d.updates || "none";
-    const upCls = { allow: "ok", deny: "bad" }[up] || "";
-    return "<tr><td><div class=\"name\">" + esc(d.name || t("clUnknown").replace("{ip}", d.ip)) + '</div><div class="sub">' + esc(old ? t("clOldClient") : clPlatform(d.platform)) + "</div></td>" +
-      '<td><div class="clacc">' + avatarFor(main) + '<div><div class="name">' + esc(main.userName || main.email) + '</div><div class="sub">' + esc(main.email) + "</div>" +
-      (others.length ? '<div class="sub">' + esc(t("clAlso").replace("{l}", others.join(", "))) + "</div>" : "") + "</div></div></td>" +
-      '<td><span class="mono">' + esc(d.version || "–") + "</span>" + (latest && clNewer(latest, d.version) ? ' <span class="badge warn" style="margin-left:6px">' + esc(t("clOlder")) + "</span>" : "") + "</td>" +
-      '<td><span class="badge ' + upCls + '">' + esc(t("up_" + up)) + "</span>" +
-      (d.push ? '<div class="sub">' + esc(t("upPending").replace("{v}", d.push)) + ' · <a href="#" class="upCancel" data-dev="' + esc(d.device) + '">' + esc(t("upCancel")) + "</a></div>" : "") + "</td>" +
-      "<td>" + (d.connected ? '<span class="badge ok"><span class="cldot"></span>' + esc(t("clConnected")) + "</span>" : '<span class="muted">' + esc(t("clLastSeen").replace("{t}", fmtTime(d.last))) + "</span>") + "</td></tr>";
-  };
-  const canPush = list.some((d) => d.updates === "allow");
-  card.innerHTML = "<h2>" + esc(t("clTitle")) + (canPush ? ' <button class="btn primary" id="upPush" style="float:right;font-size:12px">' + esc(t("upPush")) + "</button>" : "") + '</h2><p class="muted" style="margin-top:0">' + esc(t("clLead")) + "</p>" +
-    (list.length ? '<p style="margin:0 0 10px"><b>' + esc(t("clSummary").replace("{n}", online).replace("{m}", list.length)) + "</b></p>" +
-      '<table class="list"><thead><tr><th>' + esc(t("clDevice")) + "</th><th>" + esc(t("clMain")) + "</th><th>" + esc(t("clVersion")) + "</th><th>" + esc(t("clUpdates")) + "</th><th>" + esc(t("status")) + "</th></tr></thead><tbody>" +
-      shown.map(row).join("") + "</tbody></table>" +
-      (shown.length < list.length ? '<p style="margin:10px 0 0"><button class="btn ghost" id="clAll">' + esc(t("clMore").replace("{n}", list.length)) + "</button></p>" : "")
-    : '<p class="muted" style="margin:0">' + esc(t("clNone")) + "</p>");
-  const more = $("#clAll");
-  if (more) more.onclick = () => { clShowAll = true; drawClients(); };
-  if ($("#upPush")) $("#upPush").onclick = guard(() => openPushUpdate(list, latest));
-  card.querySelectorAll(".upCancel").forEach((a) => a.onclick = guard(async (e) => {
-    e.preventDefault();
-    await api("POST", "/clients/update/cancel", { devices: [a.dataset.dev] });
-    drawClients();
-  }));
-}
-
-// Asks clients that agreed to management by the server to update to a
-// version. The client fetches it from Ondura's releases itself.
-async function openPushUpdate(list, latest) {
-  const targets = list.filter((d) => d.updates === "allow");
-  const r = await api("GET", "/client-releases").catch(() => ({ versions: [] }));
-  const versions = r.versions || [];
-  const c = openPanel(t("upPushTitle"), "", null, '<button class="btn primary" id="upSend">' + esc(t("upSend")) + '</button><button class="btn" id="upClose">' + esc(t("cancel")) + "</button>");
-  const label = (d) => (d.name || t("clUnknown").replace("{ip}", d.ip)) + " · " + ((d.accounts.find((a) => a.main) || d.accounts[0]).email);
-  c.innerHTML = '<p class="hint" style="margin-top:0">' + esc(t("upPushLead")) + "</p>" +
-    '<div class="field"><label for="upVer">' + esc(t("upVersion")) + "</label>" +
-    (versions.length ? '<select id="upVer">' + versions.map((v) => "<option>" + esc(v) + "</option>").join("") + "</select>"
-      : '<input id="upVer" placeholder="1.1.107" value="' + esc(latest || "") + '"><p class="hint">' + esc(t("upNoReleases")) + "</p>") + "</div>" +
-    '<div class="field"><label>' + esc(t("upTargets")) + "</label>" +
-    (targets.length ? targets.map((d, i) => '<label class="uptarget"><input type="checkbox" checked data-i="' + i + '"> <span>' + esc(label(d)) + '</span> <span class="mono muted">' + esc(d.version) + '</span><span class="muted upcur" data-v="' + esc(d.version) + '"></span></label>').join("")
-      : '<p class="muted">' + esc(t("upNoTargets")) + "</p>") + "</div>";
-  const mark = () => c.querySelectorAll(".upcur").forEach((el) => { el.textContent = clNewer($("#upVer").value.trim(), el.dataset.v) ? "" : " · " + t("upIsCurrent"); });
-  $("#upVer").oninput = mark; $("#upVer").onchange = mark; mark();
-  $("#upClose").onclick = closePanel;
-  $("#upSend").onclick = guard(async () => {
-    const devices = [...c.querySelectorAll(".uptarget input:checked")].map((x) => targets[+x.dataset.i].device);
-    const res = await api("POST", "/clients/update", { devices, version: $("#upVer").value.trim() });
-    closePanel();
-    toast(t("upSent").replace("{n}", res.asked));
-    drawClients();
-  });
 }
 
 // The status card: one line per check from /health, with a fix where one
@@ -1865,30 +1780,6 @@ async function tabCompliance(c, m) {
   $("#heQ").oninput = () => { clearTimeout(timer); timer = setTimeout(list, 250); };
   list();
 }
-function tabDevices(c, m) {
-  c.innerHTML = m.devices.length ? m.devices.map(deviceCard).join("") : '<p class="empty">' + esc(t("none")) + "</p>";
-  bindDeviceActions(c, () => openMailbox(m.id));
-}
-function deviceLabel(d) { const i = d.info || {}; return i.FriendlyName || i.Model || d.device_type || d.device_id; }
-function deviceState(d) { return d.wipe === 1 ? '<span class="badge warn">' + esc(t("wipePending")) + "</span>" : d.wipe === 2 ? '<span class="badge bad">' + esc(t("wiped")) + "</span>" : d.blocked ? '<span class="badge bad">' + esc(t("blocked")) + "</span>" : '<span class="badge ok">' + esc(t("enabled")) + "</span>"; }
-function deviceCard(d) {
-  const i = d.info || {};
-  return '<div class="card glass"><div class="row"><div style="flex:1"><b>' + esc(deviceLabel(d)) + '</b><div class="sub muted">' + esc([i.OS, d.device_type, d.user_agent].filter(Boolean).join(" · ")) + "</div></div>" + deviceState(d) + "</div>" +
-    '<div class="muted" style="margin:6px 0 10px">' + esc(t("lastSync")) + ": " + esc(fmtTime(d.last_seen)) + " · ID " + esc(d.device_id) + "</div>" + deviceButtons(d) + "</div>";
-}
-function deviceButtons(d) {
-  const a = 'data-u="' + d.user_id + '" data-d="' + esc(d.device_id) + '"';
-  return '<div class="row"><button class="btn" data-act="block" ' + a + ">" + esc(t(d.blocked ? "unblock" : "block")) + '</button><button class="btn danger" data-act="wipe" ' + a + ">" + esc(t("wipe")) + '</button><button class="btn ghost" data-act="remove" ' + a + ">" + esc(t("remove")) + "</button></div>";
-}
-function bindDeviceActions(root, reload) {
-  root.querySelectorAll("[data-act]").forEach((b) => b.onclick = guard(async () => {
-    const body = { userId: +b.dataset.u, deviceId: b.dataset.d };
-    if (b.dataset.act === "wipe" && !confirm(t("confirmWipe"))) return;
-    await api("POST", "/devices/" + b.dataset.act, body);
-    toast(t("saved")); reload();
-  }));
-}
-
 // ------------------------------------------------------------ aliases
 async function pageAliases() {
   const [list, boxes] = await Promise.all([api("GET", "/aliases"), api("GET", "/mailboxes")]);
@@ -2454,13 +2345,250 @@ async function pageQueue() {
 }
 
 // ------------------------------------------------------------ devices
+// Computers with the Ondura apps and phones and tablets that sync with
+// ActiveSync, in one list, each with its users. What an administrator can do
+// concerns this server and the account; nothing on a device is ever deleted.
+const clVer = (v) => (v || "").split(/[.-]/).map((x) => parseInt(x, 10) || 0);
+function clNewer(a, b) {
+  const x = clVer(a), y = clVer(b);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0);
+  return false;
+}
+function clPlatform(p) {
+  const [os, arch] = (p || "").split(" ");
+  const o = { windows: "Windows", macos: "macOS", linux: "Linux" }[os] || os || "";
+  const a = { x86_64: "x64", aarch64: "ARM64", x86: "x86" }[arch] || arch || "";
+  return [o, a].filter(Boolean).join(" · ");
+}
+function avatarFor(c) {
+  return '<span class="avatar">' + (c.avatar ? '<img src="/admin/api/mailboxes/' + c.userId + '/avatar?v=' + c.avatar + '" alt="">' : esc(initialsOf(c.userName || c.email))) + "</span>";
+}
+// The computers from the list of clients: one per installation, with the
+// accounts signed in there.
+function computersOf(items) {
+  const by = new Map();
+  for (const c of items) {
+    const d = by.get(c.device) || { kind: "computer", id: c.device, accounts: [], name: "", platform: "", version: "", ip: "", first: 0, last: 0, connected: false, updates: "", push: "", managed: null };
+    d.accounts.push(c);
+    if (c.lastSeen >= d.last) { d.last = c.lastSeen; d.version = c.version; d.ip = c.ip; d.name = c.name || d.name; d.platform = c.platform || d.platform; d.updates = c.updates || d.updates; }
+    d.first = d.first ? Math.min(d.first, c.firstSeen) : c.firstSeen;
+    d.push = c.pushVersion || d.push;
+    d.connected = d.connected || c.connected;
+    if (c.managed && (!d.managed || c.managed.lastSeen > d.managed.lastSeen)) d.managed = c.managed;
+    by.set(c.device, d);
+  }
+  for (const d of by.values()) {
+    const r = d.managed ? d.managed.report : {};
+    d.main = d.accounts.find((a) => a.main) || d.accounts.find((a) => a.managed) || d.accounts[0];
+    d.old = d.id.startsWith("ip:");
+    d.title = d.name || r.computer || t("clUnknown").replace("{ip}", d.ip);
+    d.system = [r.os, r.osVersion].filter(Boolean).join(" ") || clPlatform(d.platform);
+    d.os = r.os || d.system;
+    d.model = [r.manufacturer && !(r.model || "").toLowerCase().startsWith(r.manufacturer.toLowerCase()) ? r.manufacturer : "", r.model].filter(Boolean).join(" ");
+    d.serial = r.serial || "";
+    d.signedOut = d.accounts.every((a) => a.signedOut);
+    if (d.managed) { d.last = Math.max(d.last, d.managed.lastSeen); d.connected = d.connected || d.managed.online; }
+  }
+  return [...by.values()];
+}
+// The app on a phone, from what it says about itself.
+function phoneApp(d) {
+  const s = [d.user_agent, d.device_type, (d.info || {}).OS, (d.info || {}).Model].join(" ").toLowerCase();
+  const known = [["outlook", "Outlook"], ["ondura", "Ondura Mail"], ["apple", "Apple Mail"], ["iphone", "Apple Mail"], ["ipad", "Apple Mail"], ["samsung", "Samsung Email"], ["gmail", "Gmail"], ["android-mail", "Gmail"], ["nine", "Nine"], ["windowsmail", "Windows Mail"]].find(([k]) => s.includes(k));
+  return known ? known[1] : d.user_agent.split("/")[0] || d.device_type;
+}
+function phoneOf(d) {
+  const i = d.info || {}, app = phoneApp(d);
+  // Outlook syncs through Microsoft's servers and names itself, not the phone.
+  const outlook = app === "Outlook";
+  const who = { userId: d.user_id, email: d.user, userName: d.userName, avatar: d.avatar };
+  return { kind: "mobile", id: d.device_id, accounts: [who], main: who, title: outlook ? "Outlook" : i.FriendlyName || i.Model || d.device_type || d.device_id, app, outlook,
+    system: outlook ? "iOS / Android" : i.OS || d.device_type, model: outlook ? "" : i.Model || "", serial: "", info: i, version: "", ip: d.ip, protocol: d.protocol, agent: d.user_agent, first: d.first_seen, last: d.last_seen, blocked: d.blocked };
+}
+async function loadDevices() {
+  const [clients, phones] = await Promise.all([api("GET", "/clients"), api("GET", "/devices")]);
+  return [...computersOf(clients.items), ...phones.map(phoneOf)].sort((a, b) => (!!b.connected - !!a.connected) || (b.last - a.last));
+}
+const latestOf = (list) => list.reduce((m, d) => clNewer(d.version, m) ? d.version : m, "");
+const canUpdate = (d) => d.kind === "computer" && d.updates === "allow";
+const devEdit = () => pageLevel("devices") === "edit";
+function deviceStatus(d) {
+  if (d.blocked) return '<span class="badge bad">' + esc(t("blocked")) + "</span>";
+  if (d.signedOut) return '<span class="badge warn">' + esc(t("dvSignedOut")) + "</span>";
+  if (d.connected) return '<span class="badge ok"><span class="cldot"></span>' + esc(t("clConnected")) + "</span>";
+  return '<span class="muted" style="white-space:nowrap">' + esc(fmtTime(d.last)) + "</span>";
+}
+function deviceManagement(d) {
+  if (d.kind === "mobile") return '<span class="badge">ActiveSync</span>';
+  const up = d.updates || "none", cls = { allow: "ok", deny: "bad" }[up] || "";
+  return '<span class="badge ' + cls + '">' + esc(t("up_" + up)) + "</span>" + (d.push ? '<div class="sub">' + esc(updateState(d)) + "</div>" : "");
+}
+function updateState(d) {
+  const m = d.managed, asked = t("upPending").replace("{v}", d.push);
+  return m && m.state ? asked + " · " + t("dvState_" + m.state).replace("{e}", m.stateText) : asked;
+}
+function deviceRows(list, latest) {
+  return list.map((d, n) => {
+    const others = d.accounts.filter((a) => a !== d.main).map((a) => a.email);
+    return '<tr class="click" data-n="' + n + '" tabindex="0"><td><div class="clacc"><span class="dvicon">' + icon(d.kind === "mobile" ? "mobile" : "monitor") + '</span><div><div class="name">' + esc(d.title) + '</div><div class="sub">' + esc(d.old ? t("clOldClient") : d.os || d.system) + "</div></div></div></td>" +
+      '<td><div class="clacc">' + avatarFor(d.main) + '<div><div class="name">' + esc(d.main.userName || d.main.email) + '</div><div class="sub">' + esc(d.main.email) + (others.length ? " +" + others.length : "") + "</div></div></div></td>" +
+      '<td class="hide-sm">' + (d.model || d.serial ? esc(d.model || "–") + (d.serial ? '<div class="sub mono">' + esc(d.serial) + "</div>" : "") : '<span class="muted">–</span>') + "</td>" +
+      "<td>" + (d.kind === "mobile" ? esc(d.app) : '<span class="mono">' + esc(d.version || "–") + "</span>" + (latest && clNewer(latest, d.version) ? ' <span class="badge warn">' + esc(t("clOlder")) + "</span>" : "")) + "</td>" +
+      "<td>" + deviceManagement(d) + "</td><td>" + deviceStatus(d) + "</td></tr>";
+  }).join("");
+}
+const deviceHead = () => "<thead><tr><th>" + [t("device"), t("clMain")].map(esc).join("</th><th>") + '</th><th class="hide-sm">' + esc(t("dvModel")) + "</th><th>" + [t("dvApp"), t("dvManagement"), t("dvLast")].map(esc).join("</th><th>") + "</th></tr></thead>";
+function bindDeviceRows(root, list, all, reload) {
+  root.querySelectorAll("tr[data-n]").forEach((tr) => {
+    tr.onclick = () => openDevice(list[+tr.dataset.n], all, reload);
+    tr.onkeydown = (e) => { if (e.key === "Enter") tr.onclick(); };
+  });
+}
+let devFilter = "all", devSearch = "";
 async function pageDevices() {
-  const list = await api("GET", "/devices");
+  const all = await loadDevices();
+  const computers = all.filter((d) => d.kind === "computer"), phones = all.filter((d) => d.kind === "mobile"), managed = computers.filter((d) => d.updates === "allow"), latest = latestOf(computers);
+  const tile = (label, value, note) => '<div class="tile glass"><div class="label">' + esc(label) + '</div><div class="value">' + value + "</div>" + (note ? '<div class="note">' + esc(note) + "</div>" : "") + "</div>";
+  const week = Date.now() / 1000 - 7 * 86400;
   main().innerHTML = heading(t("devices"), t("devicesLead")) +
-    '<div class="glass tablecard"><table class="list"><thead><tr><th>' + esc(t("device")) + "</th><th>" + esc(t("user")) + '</th><th class="hide-sm">' + esc(t("lastSync")) + "</th><th>" + esc(t("status")) + "</th><th></th></tr></thead><tbody>" +
-    (list.length ? list.map((d) => "<tr><td><div class=\"name\">" + esc(deviceLabel(d)) + '</div><div class="sub">' + esc((d.info && d.info.OS) || d.device_type) + "</div></td><td>" + esc(d.user) + '</td><td class="hide-sm">' + esc(fmtTime(d.last_seen)) + "</td><td>" + deviceState(d) + '</td><td style="text-align:right">' + deviceButtons(d) + "</td></tr>").join("") :
-      '<tr><td colspan="5" class="empty">' + esc(t("none")) + "</td></tr>") + "</tbody></table></div>";
-  bindDeviceActions(main(), pageDevices);
+    '<div class="tiles">' + tile(t("dvComputers"), computers.length, t("dvOnline").replace("{n}", computers.filter((d) => d.connected).length)) +
+    tile(t("dvMobile"), phones.length, t("dvActive").replace("{n}", phones.filter((d) => d.last > week).length)) +
+    tile(t("up_allow"), managed.length, t("dvAgents").replace("{n}", managed.filter((d) => d.managed && d.managed.online).length)) +
+    tile(t("dvOutdated"), computers.filter((d) => clNewer(latest, d.version)).length, latest ? t("dvNewest").replace("{v}", latest) : "") + "</div>" +
+    '<div class="toolbar">' + (devEdit() && computers.some(canUpdate) ? '<button class="btn primary" id="upPush">' + esc(t("upPush")) + "</button>" : "") +
+    '<button class="btn ghost" id="dvRefresh">' + icon("refresh") + esc(t("refresh")) + "</button>" +
+    '<div class="pills">' + [["all", "all"], ["computer", "dvComputers"], ["mobile", "dvMobile"], ["managed", "up_allow"]].map(([f, k]) => '<button class="pill' + (f === devFilter ? " on" : "") + '" data-f="' + f + '">' + esc(t(k)) + "</button>").join("") + "</div>" +
+    '<div class="search">' + icon("search") + '<input id="dvSearch" type="search" style="min-width:min(290px, 100%)" placeholder="' + esc(t("dvSearch")) + '" aria-label="' + esc(t("dvSearch")) + '" value="' + esc(devSearch) + '"></div></div>' +
+    '<div class="glass tablecard"><table class="list">' + deviceHead() + '<tbody id="dvRows"></tbody></table></div>';
+  const draw = () => {
+    const q = devSearch.trim().toLowerCase();
+    const list = all.filter((d) => (devFilter === "all" || (devFilter === "managed" ? d.updates === "allow" : d.kind === devFilter)) &&
+      (!q || [d.title, d.system, d.model, d.serial, d.version, d.app, ...d.accounts.flatMap((a) => [a.email, a.userName])].some((x) => (x || "").toLowerCase().includes(q))));
+    $("#dvRows").innerHTML = deviceRows(list, latest) || '<tr><td colspan="6" class="empty">' + esc(t(all.length ? "dvNone" : "none")) + "</td></tr>";
+    bindDeviceRows($("#dvRows"), list, all, pageDevices);
+  };
+  draw();
+  if ($("#upPush")) $("#upPush").onclick = guard(() => openPushUpdate(all, latest, pageDevices));
+  $("#dvRefresh").onclick = guard(pageDevices);
+  main().querySelectorAll(".pill").forEach((p) => p.onclick = () => { devFilter = p.dataset.f; main().querySelectorAll(".pill").forEach((x) => x.classList.toggle("on", x === p)); draw(); });
+  $("#dvSearch").oninput = (e) => { devSearch = e.target.value; draw(); };
+}
+// The devices of one account, in its panel.
+async function tabDevices(c, m) {
+  c.innerHTML = "";
+  const all = pageLevel("devices") === "none" ? m.devices.map((d) => phoneOf({ ...d, user: m.email, userName: m.name, avatar: m.avatar })) : await loadDevices();
+  const mine = all.filter((d) => d.accounts.some((a) => a.userId === m.id));
+  c.innerHTML = mine.length ? mine.map((d, n) => '<button class="devcard" data-n="' + n + '"><span class="dvicon">' + icon(d.kind === "mobile" ? "mobile" : "monitor") + '</span><span class="meta"><b>' + esc(d.title) + '</b><span class="muted">' + esc([d.system, d.model, d.kind === "mobile" ? d.app : d.version].filter(Boolean).join(" · ")) + "</span></span>" + deviceStatus(d) + "</button>").join("") : '<p class="empty">' + esc(t("none")) + "</p>";
+  c.querySelectorAll("[data-n]").forEach((b) => b.onclick = () => openDevice(mine[+b.dataset.n], all, () => openMailbox(m.id)));
+}
+// One device: what it is, whose it is and what can be done.
+function openDevice(d, all, reload) {
+  const m = d.managed, r = m ? m.report : {}, pc = d.kind === "computer", latest = latestOf(all.filter((x) => x.kind === "computer"));
+  const c = openPanel(d.title, [d.main.userName || d.main.email, d.system].filter(Boolean).join(" · "), pc ? [t("home"), t("dvHardware")] : null);
+  const kv = (rows) => '<div class="kv">' + rows.filter(([, v]) => v).map(([k, v]) => "<div>" + esc(k) + "</div><div>" + v + "</div>").join("") + "</div>";
+  const text = (v) => v ? esc(v) : "";
+  const acts = [];
+  if (devEdit()) {
+    if (canUpdate(d)) acts.push(["update", "download", t("upSend")]);
+    if (m) acts.push(["report", "refresh", t("dvAsk")]);
+    if (!d.signedOut) acts.push(["signout", "lock", t("signOut")]);
+    if (!pc) acts.push(["block", "shield", t(d.blocked ? "unblock" : "block")]);
+    acts.push(["remove", "close", t("remove")]);
+  }
+  const people = d.accounts.map((a) => '<div class="clacc" style="margin-bottom:6px">' + avatarFor(a) + '<div><div class="name">' + esc(a.userName || a.email) + (a.signedOut ? ' <span class="badge warn">' + esc(t("dvSignedOut")) + "</span>" : "") + '</div><div class="sub muted">' + esc(a.email) + "</div></div></div>").join("");
+  // Another Windows user of the same computer has an installation of their own.
+  const same = d.serial ? all.filter((x) => x !== d && x.serial === d.serial) : [];
+  const overview = () => {
+    c.innerHTML = '<div class="devacts">' + acts.map(([id, ic, label]) => '<button class="btn" data-act="' + id + '">' + icon(ic) + esc(label) + "</button>").join("") + '</div><div id="dvAsk"></div>' +
+      '<div class="section"><h3>' + esc(t("device")) + "</h3>" + kv([[t("status"), pc || d.blocked ? deviceStatus(d) : ""], [t("dvLast"), text(fmtTime(d.last))], [t("dvSystem"), text(d.system)], [t("dvModel"), text(d.model)], [t("dvSerial"), d.serial ? copyable(d.serial) : ""],
+        [t("dvLanguage"), text((d.info || {}).OSLanguage)], [t("dvOperator"), text((d.info || {}).MobileOperator)], ["IMEI", text((d.info || {}).IMEI)], [t("dvIp"), text(d.ip)], [t("dvFirst"), text(fmtTime(d.first))]]) +
+      (d.outlook ? '<p class="hint">' + esc(t("dvOutlook")) + "</p>" : "") + "</div>" +
+      '<div class="section"><h3>' + esc(t(d.accounts.length > 1 ? "mailboxes" : "user")) + "</h3>" + people +
+      (same.length ? '<p class="hint">' + esc(t("dvSame").replace("{l}", same.map((x) => x.main.email).join(", "))) + "</p>" : "") + "</div>" +
+      (pc ? '<div class="section"><h3>' + esc(t("dvManagement")) + "</h3>" + kv([[t("clUpdates"), deviceManagement({ ...d, push: "" })], [t("clVersion"), '<span class="mono">' + esc(d.version || "–") + "</span>" + (clNewer(latest, d.version) ? ' <span class="badge warn">' + esc(t("clOlder")) + "</span>" : "")],
+        [t("dvAgent"), m ? (m.online ? '<span class="badge ok"><span class="cldot"></span>' + esc(t("clConnected")) + "</span>" : esc(t("clLastSeen").replace("{t}", fmtTime(m.lastSeen)))) : esc(t("dvNoAgent"))], [t("dvEnrolled"), m ? text(fmtTime(m.enrolled)) : ""],
+        [t("dvUpdate"), d.push ? esc(updateState(d)) + (devEdit() ? ' · <a href="#" id="upCancel">' + esc(t("upCancel")) + "</a>" : "") : ""]]) + "</div>"
+      : '<div class="section"><h3>' + esc(t("dvApp")) + "</h3>" + kv([[t("dvApp"), text(d.app)], [t("dvAgentName"), text(d.agent)], ["ActiveSync", text(d.protocol)], [t("dvId"), '<span class="mono">' + esc(d.id) + "</span>"]]) + "</div>");
+    c.querySelectorAll("[data-act]").forEach((b) => b.onclick = guard(() => act(b.dataset.act)));
+    if ($("#upCancel")) $("#upCancel").onclick = guard(async (e) => { e.preventDefault(); await api("POST", "/clients/update/cancel", { devices: [d.id] }); done(); });
+  };
+  const hardware = () => {
+    const none = !m ? t("dvHwUnmanaged") : !m.reported ? t("dvHwSoon") : !r.cpu && !r.memory ? t("dvHwNotice") : "";
+    if (none) { c.innerHTML = '<p class="muted" style="margin-top:0">' + esc(none) + "</p>"; return; }
+    const used = r.systemTotal ? Math.round(100 * (r.systemTotal - r.systemFree) / r.systemTotal) : 0;
+    c.innerHTML = '<div class="section"><h3>' + esc(t("dvComputers")) + "</h3>" + kv([[t("dvMaker"), text(r.manufacturer)], [t("dvModel"), text(r.model)], [t("dvSerial"), r.serial ? copyable(r.serial) : "–"], [t("dvBoard"), text(r.board)], ["BIOS", text(r.bios)]]) + "</div>" +
+      '<div class="section"><h3>' + esc(t("dvHardware")) + "</h3>" + kv([[t("dvCpu"), text(r.cpu) + (r.cores ? '<div class="muted">' + esc(t("dvCores").replace("{n}", r.cores)) + "</div>" : "")], [t("dvMemory"), r.memory ? esc(fmtBytes(r.memory)) : ""], [t("dvGraphics"), r.graphics.map(esc).join("<br>")],
+        [t("dvDisks"), r.disks.map((x) => esc([x.model || "–", fmtBytes(x.size), x.kind.toUpperCase()].filter(Boolean).join(" · "))).join("<br>")],
+        [t("dvSpace"), r.systemTotal ? esc(t("dvFree").replace("{f}", fmtBytes(r.systemFree)).replace("{t}", fmtBytes(r.systemTotal))) + '<div class="bar' + (used > 90 ? " full" : "") + '" style="width:100%"><div style="width:' + used + '%"></div></div>' : ""]]) + "</div>" +
+      '<div class="section"><h3>' + esc(t("dvSystem")) + "</h3>" + kv([[t("dvSystem"), text(r.os)], [t("clVersion"), text(r.osVersion)], [t("type"), text({ x86_64: "x64", aarch64: "ARM64" }[r.arch] || r.arch)]]) + "</div>" +
+      '<p class="hint">' + esc(t("dvReported").replace("{t}", fmtTime(m.reported))) + "</p>";
+  };
+  const done = () => { closePanel(); toast(t("saved")); return reload(); };
+  // For every account on it; whether one couldn't be signed out: with the
+  // account's own password there is nothing on the server to take back.
+  const each = async (path, more) => {
+    let left = false;
+    for (const a of d.accounts) {
+      if (path === "signout" && a.signedOut) continue;
+      const x = await api("POST", (pc ? "/clients/" : "/devices/") + path, { userId: a.userId, deviceId: d.id, ...more });
+      if ((path === "signout" || more.signOut) && !a.signedOut && !x.signedOut) left = true;
+    }
+    closePanel();
+    toast(t(left ? "dvSignOutPw" : "saved"), left);
+    return reload();
+  };
+  // Asked in the panel, with what it means.
+  const ask = (lead, label, extra, go) => {
+    $("#dvAsk").innerHTML = '<div class="secret"><p style="margin:0 0 10px">' + esc(lead) + "</p>" + (extra || "") + '<div class="row"><button class="btn primary" id="dvGo">' + esc(label) + '</button><button class="btn" id="dvNo">' + esc(t("cancel")) + "</button></div></div>";
+    $("#dvNo").onclick = () => { $("#dvAsk").innerHTML = ""; };
+    $("#dvGo").onclick = guard(go);
+    $("#dvGo").focus();
+  };
+  const act = async (what) => {
+    if (what === "update") return openPushUpdate(all, latest, reload, d);
+    if (what === "report") {
+      const x = await api("POST", "/clients/report", { userId: d.accounts.find((a) => a.managed && a.managed.id === m.id).userId, deviceId: d.id });
+      toast(t(x.asked ? "dvAsked" : "dvOffline"), !x.asked);
+      if (x.asked) setTimeout(guard(async () => {
+        const fresh = await loadDevices(), now = fresh.find((y) => y.kind === d.kind && y.id === d.id);
+        if (now && document.contains(c)) openDevice(now, fresh, reload);
+      }), 1500);
+      return;
+    }
+    if (what === "block") { await api("POST", "/devices/block", { userId: d.main.userId, deviceId: d.id }); return done(); }
+    if (what === "signout") return ask(t("dvSignOutAsk"), t("signOut"), "", () => each("signout"));
+    return ask(t(pc ? "dvRemoveAsk" : "dvRemovePhone"), t("remove"), d.signedOut ? "" : '<label class="check"><input type="checkbox" id="dvOut" checked>' + esc(t("dvRemoveOut")) + "</label>", () => each("remove", { signOut: !!($("#dvOut") && $("#dvOut").checked) }));
+  };
+  const tabs = [overview, hardware];
+  document.querySelectorAll(".panel .tabs button").forEach((b) => b.onclick = () => { document.querySelectorAll(".panel .tabs button").forEach((x) => x.classList.toggle("on", x === b)); tabs[+b.dataset.tab](); });
+  overview();
+}
+
+// Asks computers that agreed to management by the server to update to a
+// version. They fetch it from Ondura's releases themselves.
+async function openPushUpdate(all, latest, reload, only) {
+  const targets = only ? [only] : all.filter(canUpdate);
+  const r = await api("GET", "/client-releases").catch(() => ({ versions: [] }));
+  const versions = r.versions || [];
+  const c = openPanel(t("upPushTitle"), "", null, '<button class="btn primary" id="upSend">' + esc(t("upSend")) + '</button><button class="btn" id="upClose">' + esc(t("cancel")) + "</button>");
+  const label = (d) => d.title + " · " + d.main.email;
+  c.innerHTML = '<p class="hint" style="margin-top:0">' + esc(t("upPushLead")) + "</p>" +
+    '<div class="field"><label for="upVer">' + esc(t("upVersion")) + "</label>" +
+    (versions.length ? '<select id="upVer">' + versions.map((v) => "<option>" + esc(v) + "</option>").join("") + "</select>"
+      : '<input id="upVer" placeholder="1.1.107" value="' + esc(latest || "") + '"><p class="hint">' + esc(t("upNoReleases")) + "</p>") + "</div>" +
+    '<div class="field"><label>' + esc(t("upTargets")) + "</label>" +
+    (targets.length ? targets.map((d, i) => '<label class="uptarget"><input type="checkbox" checked data-i="' + i + '"> <span>' + esc(label(d)) + '</span> <span class="mono muted">' + esc(d.version) + '</span><span class="muted upcur" data-v="' + esc(d.version) + '"></span></label>').join("")
+      : '<p class="muted">' + esc(t("upNoTargets")) + "</p>") + "</div>";
+  const mark = () => c.querySelectorAll(".upcur").forEach((el) => { el.textContent = clNewer($("#upVer").value.trim(), el.dataset.v) ? "" : " · " + t("upIsCurrent"); });
+  $("#upVer").oninput = mark; $("#upVer").onchange = mark; mark();
+  $("#upClose").onclick = closePanel;
+  $("#upSend").onclick = guard(async () => {
+    const devices = [...c.querySelectorAll(".uptarget input:checked")].map((x) => targets[+x.dataset.i].id);
+    const res = await api("POST", "/clients/update", { devices, version: $("#upVer").value.trim() });
+    closePanel();
+    toast(t("upSent").replace("{n}", res.asked));
+    reload();
+  });
 }
 
 // ------------------------------------------------------------ settings

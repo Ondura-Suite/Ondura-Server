@@ -74,6 +74,7 @@ pub fn router(app: Shared) -> Router {
     Router::new()
         .route("/collab/ws", axum::routing::get(crate::collab::server::ws_route))
         .route("/api/v1/ws", axum::routing::get(crate::api::ws_route))
+        .route("/api/v1/agent/ws", axum::routing::get(crate::agents::ws_route))
         .fallback(dispatch)
         .layer(axum::middleware::from_fn_with_state(app.clone(), known_host))
         .layer(axum::middleware::map_response(stamp_server))

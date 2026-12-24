@@ -569,6 +569,17 @@ struct ClientUpdateBody {
 struct DeviceBody {
     user_id: i64,
     device_id: String,
+    /// With `remove`: sign it out of the account as well.
+    #[serde(default)]
+    sign_out: bool,
+}
+
+fn sign_out_device(store: &crate::store::Store, req: &DeviceBody, admin: &str) -> Result<usize, (StatusCode, String)> {
+    let n = store.sign_out_device(req.user_id, &req.device_id).map_err(internal)?;
+    if n > 0 {
+        store.audit(admin, "device.signout", &req.device_id);
+    }
+    Ok(n)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1434,12 +1445,20 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             Ok(json!({ "asked": n }))
         }
         ("GET", ["client-releases"]) => Ok(json!({ "versions": crate::clients::releases().await })),
+        // Ask the computer's agent for its data again.
+        ("POST", ["clients", "report"]) => {
+            let req: DeviceBody = parse(body)?;
+            check_device_owner(store, access, req.user_id)?;
+            let managed = crate::agents::by_client(store).map_err(internal)?.remove(&(req.user_id, req.device_id)).ok_or_else(not_found)?;
+            Ok(json!({ "asked": crate::agents::ask_report(&managed.id) }))
+        }
         ("POST", ["clients", "remove"]) => {
             let req: DeviceBody = parse(body)?;
             check_device_owner(store, access, req.user_id)?;
+            let n = if req.sign_out { sign_out_device(store, &req, &admin.email)? } else { 0 };
             store.remove_client(req.user_id, &req.device_id).map_err(internal)?;
             audit("client.remove", &req.device_id);
-            Ok(json!({}))
+            Ok(json!({ "signedOut": n }))
         }
         ("GET", ["devices"]) => {
             let users = store.users().map_err(internal)?;
@@ -1451,18 +1470,24 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 .filter(|d| users.iter().find(|u| u.id == d.user_id).is_some_and(|u| in_scope(&scope, u.domain())))
                 .map(|d| {
                     let mut v = json!(d);
-                    v["user"] = json!(users.iter().find(|u| u.id == d.user_id).map(|u| u.email.clone()).unwrap_or_default());
+                    if let Some(u) = users.iter().find(|u| u.id == d.user_id) {
+                        v["user"] = json!(u.email);
+                        v["userName"] = json!(u.name);
+                        v["avatar"] = json!(store.avatar_updated(u.id).ok().flatten());
+                    }
                     v
                 })
                 .collect();
             Ok(json!(list))
         }
-        ("POST", ["devices", "wipe"]) => {
+        // Sign a computer or phone out of the account: the app passwords it
+        // signed in with stop working. Nothing on the device is touched.
+        ("POST", ["clients" | "devices", "signout"]) => {
             let req: DeviceBody = parse(body)?;
             check_device_owner(store, access, req.user_id)?;
-            store.set_wipe(req.user_id, &req.device_id, 1).map_err(internal)?;
-            audit("device.wipe", &req.device_id);
-            Ok(json!({}))
+            // None: it signs in with the account's own password.
+            let n = sign_out_device(store, &req, &admin.email)?;
+            Ok(json!({ "signedOut": n }))
         }
         ("POST", ["devices", "block"]) => {
             let req: DeviceBody = parse(body)?;
@@ -1475,9 +1500,10 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         ("POST", ["devices", "remove"]) => {
             let req: DeviceBody = parse(body)?;
             check_device_owner(store, access, req.user_id)?;
+            let n = if req.sign_out { sign_out_device(store, &req, &admin.email)? } else { 0 };
             store.remove_device(req.user_id, &req.device_id).map_err(internal)?;
             audit("device.remove", &req.device_id);
-            Ok(json!({}))
+            Ok(json!({ "signedOut": n }))
         }
 
         ("GET", ["settings"]) => Ok(app.settings_json()),

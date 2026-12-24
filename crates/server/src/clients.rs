@@ -26,7 +26,9 @@
 //! carry `X-Ondura-Update: <version>`; the client fetches that release from
 //! Ondura's own release feed (GitHub), checks its signature and installs it
 //! like an automatic update. The server never hands out files. The request
-//! ends once the client reports the version (or a newer one).
+//! ends once the client reports the version (or a newer one). Where the
+//! computer has an agent (`agents`), it is told at once and installs the
+//! version also while no Ondura app is open.
 //!
 //! The last request of each installation and account is kept in memory and
 //! written to the table `client_devices` at most every few minutes, so busy
@@ -34,7 +36,7 @@
 //! connected while it has the push WebSocket open or made a request in the
 //! last [`CONNECTED_FOR`] seconds.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
 
 use anyhow::Result;
@@ -55,6 +57,9 @@ const KEEP_FOR: i64 = 90 * 86_400;
 const MAX_LIVE: usize = 20_000;
 /// Most installations kept of one account: a client makes up its id itself.
 const MAX_PER_USER: usize = 50;
+
+/// An installation whose computer this server manages.
+const MANAGED: &str = "EXISTS (SELECT 1 FROM managed_devices m WHERE m.user_id = client_devices.user_id AND m.installation = client_devices.device_id)";
 
 /// What a client may say about updates managed by the server.
 pub const UPDATE_CHOICES: [&str; 5] = ["allow", "deny", "ask", "store", "manual"];
@@ -225,7 +230,45 @@ pub fn push(store: &Store, devices: &[String], version: &str, by: &str) -> Resul
             p.insert(key.clone(), version.to_string());
         }
     }
+    drop(p);
+    crate::agents::update_asked(store, devices)?;
     Ok(devices.iter().filter(|d| asked.iter().any(|(_, a)| a == *d)).count())
+}
+
+/// The account, the device and a hash of what it presents.
+type SignIn = (i64, String, [u8; 32]);
+
+/// Which app passwords installations and phones sign in with, noted once
+/// each, for as long as the server runs.
+fn sign_ins() -> std::sync::MutexGuard<'static, HashSet<SignIn>> {
+    static S: std::sync::OnceLock<Mutex<HashSet<SignIn>>> = std::sync::OnceLock::new();
+    S.get_or_init(Default::default).lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Notes the app password a request of this device came with, so that an
+/// administrator can sign the device out.
+pub fn signed_in_with(store: &Store, user: i64, device: &str, headers: &HeaderMap) {
+    use sha2::Digest;
+    let Some((_, password)) = headers.get(axum::http::header::AUTHORIZATION).and_then(|v| v.to_str().ok()).and_then(crate::auth::parse_basic) else { return };
+    let password = crate::auth::normalize_app_password(&password);
+    if device.starts_with("ip:") || password.len() < 16 {
+        return;
+    }
+    let key = (user, device.to_string(), sha2::Sha256::digest(password.as_bytes()).into());
+    if sign_ins().contains(&key) {
+        return;
+    }
+    match crate::blocking(|| store.note_sign_in(user, device, &password)) {
+        // The account's own password: asked again only after a restart.
+        Ok(_) => {
+            let mut known = sign_ins();
+            if known.len() >= MAX_LIVE {
+                known.clear();
+            }
+            known.insert(key);
+        }
+        Err(e) => tracing::warn!("noting how a device signs in failed: {e:#}"),
+    }
 }
 
 /// The push WebSocket of a client opened (`true`) or closed.
@@ -298,6 +341,10 @@ pub struct Client {
     pub first_seen: i64,
     pub last_seen: i64,
     pub connected: bool,
+    /// When an administrator signed it out of the account, 0: it is signed in.
+    pub signed_out: i64,
+    /// The computer's agent, when this server manages it (see `agents`).
+    pub managed: Option<crate::agents::Managed>,
 }
 
 /// The clients seen in the last [`KEEP_FOR`], with what memory knows on top.
@@ -308,6 +355,7 @@ pub fn list(store: &Store) -> Result<Vec<Client>> {
     // old process of it may still be running for a moment): shown once.
     let ids: Vec<(i64, String)> = out.iter().filter(|c| !c.device.starts_with("ip:")).map(|c| (c.user_id, c.ip.clone())).collect();
     out.retain(|c| !c.device.starts_with("ip:") || !ids.iter().any(|(u, ip)| *u == c.user_id && (*ip == c.ip || c.last_seen < now - CONNECTED_FOR)));
+    let mut managed = crate::agents::by_client(store)?;
     let m = live().lock().unwrap_or_else(|e| e.into_inner());
     for c in &mut out {
         if let Some(l) = m.get(&(c.user_id, c.device.clone())) {
@@ -317,6 +365,7 @@ pub fn list(store: &Store) -> Result<Vec<Client>> {
         } else {
             c.connected = c.last_seen >= now - CONNECTED_FOR;
         }
+        c.managed = managed.remove(&(c.user_id, c.device.clone()));
     }
     Ok(out)
 }
@@ -332,9 +381,10 @@ impl Store {
              updates = CASE WHEN excluded.updates = '' THEN client_devices.updates ELSE excluded.updates END",
             params![user, &h.device, &h.name, &h.platform, &h.version, main.map_or(-1, i64::from), ip, now, &h.updates],
         )?;
-        db.execute("DELETE FROM client_devices WHERE last_seen < ?1", params![now - KEEP_FOR])?;
+        // (Managed computers stay until somebody ends that.)
+        db.execute(&format!("DELETE FROM client_devices WHERE last_seen < ?1 AND NOT {MANAGED}"), params![now - KEEP_FOR])?;
         db.execute(
-            "DELETE FROM client_devices WHERE user_id = ?1 AND device_id NOT IN (SELECT device_id FROM client_devices WHERE user_id = ?1 ORDER BY last_seen DESC, device_id LIMIT ?2)",
+            &format!("DELETE FROM client_devices WHERE user_id = ?1 AND NOT {MANAGED} AND device_id NOT IN (SELECT device_id FROM client_devices WHERE user_id = ?1 ORDER BY last_seen DESC, device_id LIMIT ?2)"),
             params![user, MAX_PER_USER as i64],
         )?;
         // The account's entries from before its client reported an id (an
@@ -354,7 +404,7 @@ impl Store {
     /// Clients seen since `since`, newest first.
     pub fn clients(&self, since: i64) -> Result<Vec<Client>> {
         let db = self.db_read();
-        let st = db.prepare("SELECT user_id, device_id, name, platform, version, main, ip, first_seen, last_seen, updates, push_version, push_at, push_by FROM client_devices WHERE last_seen >= ?1 ORDER BY last_seen DESC")?;
+        let st = db.prepare(&format!("SELECT user_id, device_id, name, platform, version, main, ip, first_seen, last_seen, updates, push_version, push_at, push_by, signed_out FROM client_devices WHERE last_seen >= ?1 OR {MANAGED} ORDER BY last_seen DESC"))?;
         st.query_map([since], |r| {
             Ok(Client {
                 user_id: r.get(0)?,
@@ -370,7 +420,9 @@ impl Store {
                 push_version: r.get(10)?,
                 push_at: r.get(11)?,
                 push_by: r.get(12)?,
+                signed_out: r.get(13)?,
                 connected: false,
+                managed: None,
             })
         })
     }
@@ -393,9 +445,44 @@ impl Store {
         Ok(())
     }
 
-    /// Forget a client (the Admin Center's "remove").
+    fn note_sign_in(&self, user: i64, device: &str, password: &str) -> Result<()> {
+        if self.app_password_user(password)? != Some(user) {
+            return Ok(());
+        }
+        let db = self.db();
+        db.execute("INSERT INTO device_sign_ins (user_id, device_id, token) VALUES (?1, ?2, ?3) ON CONFLICT DO NOTHING", params![user, device, crate::store::kept_token(password)])?;
+        db.execute("UPDATE client_devices SET signed_out = 0 WHERE user_id = ?1 AND device_id = ?2 AND signed_out <> 0", params![user, device])?;
+        Ok(())
+    }
+
+    /// Signs a computer or phone out of the account: the app passwords it
+    /// signed in with stop working, and with them its open connections.
+    /// Nothing on the device is touched. The number of app passwords; none
+    /// when it signs in with the account's own password.
+    pub fn sign_out_device(&self, user: i64, device: &str) -> Result<usize> {
+        let tokens: Vec<String> = self.db_read().query_all("SELECT token FROM device_sign_ins WHERE user_id = ?1 AND device_id = ?2", params![user, device], |r| r.get(0))?;
+        {
+            let mut db = self.db();
+            let tx = db.transaction()?;
+            for t in &tokens {
+                tx.execute("DELETE FROM app_passwords WHERE user_id = ?1 AND token = ?2", params![user, t])?;
+            }
+            if !tokens.is_empty() {
+                tx.execute("UPDATE client_devices SET signed_out = ?1 WHERE user_id = ?2 AND device_id = ?3", params![crate::store::now(), user, device])?;
+            }
+            tx.commit()?;
+        }
+        crate::auth::forget(user);
+        Ok(tokens.len())
+    }
+
+    /// Forget a client (the Admin Center's "remove"); its computer is no
+    /// longer managed, and the agent there switches itself off.
     pub fn remove_client(&self, user: i64, device: &str) -> Result<()> {
+        self.end_management(user, device)?;
         self.db().execute("DELETE FROM client_devices WHERE user_id = ?1 AND device_id = ?2", params![user, device])?;
+        self.db().execute("DELETE FROM device_sign_ins WHERE user_id = ?1 AND device_id = ?2", params![user, device])?;
+        sign_ins().retain(|(u, d, _)| *u != user || d != device);
         live().lock().unwrap_or_else(|e| e.into_inner()).remove(&(user, device.to_string()));
         Ok(())
     }

@@ -48,10 +48,10 @@ impl Ctx {
 
     /// Whether the phone may still have what it waits for. Meanwhile the
     /// password can have been changed, or an administrator has blocked the
-    /// phone or wants it wiped.
+    /// phone.
     fn may_go_on(&self) -> bool {
         let store = &self.app.store;
-        self.standing.as_ref().is_none_or(|s| matches!(s.mailbox_user(store), Ok(Some(_)))) && store.device(self.user.id, &self.device_id).ok().flatten().is_some_and(|d| !d.blocked && d.wipe == 0)
+        self.standing.as_ref().is_none_or(|s| matches!(s.mailbox_user(store), Ok(Some(_)))) && store.device(self.user.id, &self.device_id).ok().flatten().is_some_and(|d| !d.blocked)
     }
 }
 
@@ -206,12 +206,8 @@ pub fn options_response() -> Response {
     with_server_headers(r)
 }
 
-/// Whether the device has to take the policy before it gets anything else
-/// (or the order to wipe itself: then there is nothing else any more).
+/// Whether the device has to take the policy before it gets anything else.
 fn must_provision(app: &Shared, device: &Device, cmd: &str, policy_key: Option<u32>) -> bool {
-    if device.wipe == 1 {
-        return cmd != "Provision";
-    }
     app.activesync_provisioning() && !matches!(cmd, "Provision" | "Ping" | "GetAttachment") && (device.policy_key == 0 || policy_key.is_none_or(|k| k as i64 != device.policy_key))
 }
 
@@ -236,15 +232,17 @@ pub async fn handle(app: Shared, user: User, method: Method, query: &str, header
     let policy_key = headers.get("X-MS-PolicyKey").and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<u32>().ok()).or(q.policy_key);
     let user_agent = headers.get(header::USER_AGENT).and_then(|v| v.to_str().ok()).unwrap_or_default();
     let device = match app.store.touch_device(user.id, &q.device_id, &q.device_type, user_agent) {
-        // One that says it has wiped itself is gone. If it comes back, it
-        // hasn't, or it is a new start; an administrator decides that.
-        Ok(Some(d)) if !d.blocked && d.wipe != 2 => d,
+        Ok(Some(d)) if !d.blocked => d,
         Ok(_) => return status(StatusCode::FORBIDDEN),
         Err(e) => {
             warn!("device registry: {e:#}");
             return status(StatusCode::INTERNAL_SERVER_ERROR);
         }
     };
+    if let Err(e) = app.store.device_comes_from(&device, &ip.to_canonical().to_string(), &version_str) {
+        warn!("device registry: {e:#}");
+    }
+    crate::clients::signed_in_with(&app.store, user.id, &q.device_id, headers);
     if must_provision(&app, &device, &q.cmd, policy_key) {
         debug!(device = %q.device_id, "device must provision");
         return with_server_headers(if version >= 14.0 { not_provisioned(&q.cmd) } else { status(StatusCode::from_u16(449).expect("valid status")) });
