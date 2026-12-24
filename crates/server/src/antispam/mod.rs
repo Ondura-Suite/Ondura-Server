@@ -298,6 +298,8 @@ pub struct Auth {
     pub spf_softfail: bool,
     pub dkim_fail: bool,
     pub dmarc_fail: bool,
+    /// It can't be told at the moment: the DNS has no answer.
+    pub dmarc_unknown: bool,
     /// DMARC passed and the domain's policy is quarantine or reject: what
     /// BIMI asks before a sender's logo is shown.
     pub dmarc_enforced_pass: bool,

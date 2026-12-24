@@ -1124,7 +1124,7 @@ zone:
 | Received | mail from other servers delivered to a mailbox (also into Junk Email or the [quarantine](#quarantine)) |
 | Sent | mail from the organization's accounts handed to the receiving server, or delivered to a mailbox of this server |
 | Rejected | refused for good: incoming mail at the SMTP dialogue (unknown or disabled mailbox, relay, blocklist, DMARC, spam score, virus, transport rule, size), sent mail by a policy (send-as, virus, transport rule, sensitivity label, group permission) |
-| Deferred | asked to try again later (greylisting, scanner or database briefly unavailable) |
+| Deferred | asked to try again later (greylisting, scanner, database or the sender's DNS records briefly unavailable) |
 | Undeliverable | sent mail the receiving server refused, or that the queue gave up on |
 
 Each tile draws a line — per day for the last 7 days (today, this week) or
@@ -1429,7 +1429,7 @@ Classic Outlook for Windows (MAPI) is not supported; use Ondura Mail on Windows.
 
 ## Mail flow
 
-**Incoming**: other servers deliver to port 25. Ondura Server accepts mail only for its domains, checks SPF, DKIM and DMARC (result in the `Authentication-Results` header; such a line that a message brings along under this server's name is removed), rejects mail that fails DMARC with `p=reject` and puts `p=quarantine` failures and spam into the junk folder. DMARC speaks for the one domain in `From` and says nothing about a message that names addresses of several domains there; such a message could show anyone's address next to one of its own, so it is rejected as well (with `enforce_dmarc = false` it goes to the junk folder). Mail from people here names exactly one sender, an address they may send from.
+**Incoming**: other servers deliver to port 25. Ondura Server accepts mail only for its domains, checks SPF, DKIM and DMARC (result in the `Authentication-Results` header; such a line that a message brings along under this server's name is removed), rejects mail that fails DMARC with `p=reject` and puts `p=quarantine` failures and spam into the junk folder. If the DNS has no answer for a record that this takes, mail from a `p=reject` domain has to come again later (`451`) and mail from a `p=quarantine` domain goes to the junk folder: whoever forges a sender could be counting on that. DMARC speaks for the one domain in `From` and says nothing about a message that names addresses of several domains there; such a message could show anyone's address next to one of its own, so it is rejected as well (with `enforce_dmarc = false` it goes to the junk folder). Mail from people here names exactly one sender, an address they may send from.
 
 **Outgoing**: messages to other domains are signed with the domain's DKIM key and delivered via the recipient's MX hosts, with opportunistic TLS. Up to 20 messages go out at once, at most three of them to the same domain (or in all, through a relay), so a slow mail server holds up only its own mail. Failed attempts are retried after 5, 10 and 30 minutes, then every few hours; after `queue_lifetime_days` the sender gets a non-delivery report. The queue is visible in the Admin Center and with `ondura-server queue list`. A message can go to 2,000 recipients; a distribution list counts as one of them.
 

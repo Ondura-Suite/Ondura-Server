@@ -80,7 +80,10 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   spoofed `From`, also a second address or a second `From` line next to an
   allowed one. SPF, DKIM and DMARC are evaluated on inbound mail (DMARC
   optionally enforced); a message whose `From` names several domains, which
-  DMARC doesn't cover, is refused like one that fails. Outbound mail is
+  DMARC doesn't cover, is refused like one that fails. One that can't be
+  checked, since the DNS has no answer for a record, isn't let through on
+  that account: with `p=reject` it has to come again later, with
+  `p=quarantine` it goes to Junk Email. Outbound mail is
   DKIM-signed, and every signed header name is covered once more than the
   message has it: whoever passes a message on can't put a second `Subject`,
   `From` or `Content-Type` in front of it under a signature that stays valid

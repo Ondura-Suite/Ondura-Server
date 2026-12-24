@@ -572,16 +572,17 @@ impl Session {
     }
 
     /// What a mailbox's lists say about the sender: its safe and blocked
-    /// senders, then its contacts (not when DMARC fails: the From may be
-    /// forged).
-    fn listed(&self, user_id: i64, sender: &str, dmarc_fail: bool) -> antispam::senders::Listed {
+    /// senders, then its contacts. Nobody is safe if the From may be forged,
+    /// by what DMARC says.
+    fn listed(&self, user_id: i64, sender: &str, forged: bool) -> antispam::senders::Listed {
         use antispam::senders::Listed;
         match self.app.store.junk_listed(user_id, sender) {
             Ok(Listed::No) => {}
+            Ok(Listed::Safe) if forged => return Listed::No,
             Ok(l) => return l,
             Err(e) => warn!("junk senders: {e:#}"),
         }
-        if dmarc_fail || !self.app.spam().trust_contacts || sender.is_empty() {
+        if forged || !self.app.spam().trust_contacts || sender.is_empty() {
             return Listed::No;
         }
         if delivery::is_known_contact(&self.app, user_id, sender) {
@@ -788,6 +789,10 @@ impl Session {
                 info!(from = %mail_from, peer = %self.peer, "rejected by DMARC policy");
                 return "550 5.7.1 Rejected by the DMARC policy of the sender domain".into();
             }
+            if verdict.later && self.app.cfg.smtp.enforce_dmarc {
+                info!(from = %mail_from, peer = %self.peer, "deferred: no answer from the DNS for DMARC");
+                return "451 4.7.1 The DNS records of the sender domain can't be read right now, try again later".into();
+            }
             junk |= verdict.quarantine;
             auth = verdict.auth;
         }
@@ -931,7 +936,7 @@ impl Session {
             }
             // The mailbox's safe and blocked senders (and contacts) decide
             // before the spam checks, not before a transport rule.
-            let listed = self.listed(*uid, &sender, auth.dmarc_fail);
+            let listed = self.listed(*uid, &sender, auth.dmarc_fail || auth.dmarc_unknown);
             let junk = ruled.junk || listed == antispam::senders::Listed::Blocked || (spam_junk && listed != antispam::senders::Listed::Safe);
             let held = held.as_ref().filter(|_| !(spam_held && listed == antispam::senders::Listed::Safe) && listed != antispam::senders::Listed::Blocked);
             if let Some(reason) = held {
@@ -1026,6 +1031,8 @@ pub fn resolver((config, options): (ResolverConfig, ResolverOpts)) -> Option<mai
 pub struct Verdict {
     pub header: String,
     pub reject: bool,
+    /// It would be refused if it is forged, and nobody can tell right now.
+    pub later: bool,
     pub quarantine: bool,
     /// From names addresses of several domains, so no check covers it.
     pub unclear_from: bool,
@@ -1081,7 +1088,7 @@ pub async fn verify_message(dns: &mail_auth::MessageAuthenticator, received: &[u
     use mail_auth::{AuthenticatedMessage, AuthenticationResults, DmarcResult, dmarc::verify::DmarcParameters, spf::verify::SpfParameters};
     let Some(mut msg) = AuthenticatedMessage::parse(received) else {
         let unclear_from = unclear_from(raw, &[]);
-        return Verdict { header: format!("{hostname}; none"), reject: false, quarantine: unclear_from, unclear_from, auth: Default::default() };
+        return Verdict { header: format!("{hostname}; none"), reject: false, later: false, quarantine: unclear_from, unclear_from, auth: Default::default() };
     };
     let unclear_from = unclear_from(raw, &msg.from);
     // Each signature asks a name server of the sender's choice for a key and
@@ -1102,14 +1109,25 @@ pub async fn verify_message(dns: &mail_auth::MessageAuthenticator, received: &[u
         .to_string();
     let header = header.trim_start_matches("Authentication-Results:").trim().trim_end_matches("\r\n").to_string();
     let failed = unclear_from || matches!(dmarc.result(), DmarcResult::Fail(_));
+    // Whoever forges a sender may pick names in its domain for which the DNS
+    // has no answer. That must not get the message through.
+    let unknown = matches!(dmarc.result(), DmarcResult::TempError(_));
     let auth = antispam::Auth {
         spf_fail: spf.result() == mail_auth::SpfResult::Fail,
         spf_softfail: spf.result() == mail_auth::SpfResult::SoftFail,
         dkim_fail: !dkim.is_empty() && dkim.iter().all(|d| matches!(d.result(), mail_auth::DkimResult::Fail(_) | mail_auth::DkimResult::PermError(_))),
         dmarc_fail: failed,
+        dmarc_unknown: unknown,
         dmarc_enforced_pass: !unclear_from && matches!(dmarc.result(), DmarcResult::Pass) && matches!(dmarc.policy(), Policy::Quarantine | Policy::Reject),
     };
-    Verdict { header, reject: failed && dmarc.policy() == Policy::Reject, quarantine: unclear_from || (failed && dmarc.policy() == Policy::Quarantine), unclear_from, auth }
+    Verdict {
+        header,
+        reject: failed && dmarc.policy() == Policy::Reject,
+        later: unknown && !failed && dmarc.policy() == Policy::Reject,
+        quarantine: unclear_from || ((failed || unknown) && dmarc.policy() == Policy::Quarantine),
+        unclear_from,
+        auth,
+    }
 }
 
 /// Whether it isn't clear which domain wrote a message: DMARC is about the
@@ -1142,6 +1160,71 @@ mod tests {
         for bad in ["TO:<a@x.de\rRSET>", "TO:<a b@x.de>", "FROM:<a@x.de\u{0}>", "TO:a@x.de\rRSET", "FROM:<a<b@x.de>"] {
             assert!(parse_path(bad, &bad[..bad.find(':').unwrap() + 1]).is_none(), "{bad:?}");
         }
+    }
+
+    /// Whom DMARC recognizes, also where the records of a domain are too long
+    /// for one packet or can't be read at the moment.
+    #[tokio::test]
+    async fn forged_senders() {
+        use crate::dnssec::testzone::{Dns, Kind, options};
+        use hickory_resolver::proto::{op::ResponseCode, rr::RecordType};
+        use sha2::{Digest, Sha256};
+        let many: String = (0..30).map(|n| format!("@ TXT \"some-verification={n:040}\"\n")).collect();
+        let zone = |policy: &str| format!("{many}@ TXT \"v=spf1 ip4:192.0.2.1 -all\"\n_dmarc TXT \"v=DMARC1; p={policy}\"");
+        let (bank, shop, club) = (zone("reject"), zone("quarantine"), zone("none"));
+        let near = bank.replace("192.0.2.1", "127.0.0.1");
+        let zones = [(".", Kind::Nsec, ""), ("tld.", Kind::Unsigned, ""), ("bank.tld.", Kind::Unsigned, &bank), ("shop.tld.", Kind::Unsigned, &shop), ("club.tld.", Kind::Unsigned, &club), ("near.tld.", Kind::Unsigned, &near)];
+        let dns = Dns::new(&zones);
+        let verdict = async |servers: usize, domain: &str, signed: bool, ip: [u8; 4]| {
+            let servers = futures::future::join_all((0..servers).map(|_| dns.serve())).await;
+            let resolver = resolver((ResolverConfig::from_parts(None, vec![], servers), options())).unwrap();
+            let body = "Hi\r\n";
+            let signature = format!("DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d={domain}; s=lost; h=from; bh={}; b=AAAA\r\n", B64.encode(Sha256::digest(body)));
+            let raw = format!("{}From: <service@{domain}>\r\n\r\n{body}", if signed { &signature } else { "" });
+            let v = verify_message(&resolver, raw.as_bytes(), raw.as_bytes(), ip.into(), "mail.evil.tld", &format!("service@{domain}"), "mx.us.tld").await;
+            let done = if v.reject { "refused" } else if v.later { "later" } else if v.quarantine { "junk" } else { "taken" };
+            (done, v.auth.dmarc_fail || v.auth.dmarc_unknown, v.header.contains("dmarc=pass"))
+        };
+        let (real, forger) = ([192, 0, 2, 1], [198, 51, 100, 7]);
+        for servers in 1..=3 {
+            for (domain, done) in [("bank.tld", "refused"), ("shop.tld", "junk"), ("club.tld", "taken")] {
+                assert_eq!(verdict(servers, domain, false, real).await, ("taken", false, true), "{domain}, {servers} DNS servers");
+                assert_eq!(verdict(servers, domain, true, forger).await, (done, true, false), "{domain}, {servers} DNS servers");
+            }
+        }
+        // The same all the way into a mailbox that calls the sender safe.
+        let (mut app, user) = crate::app::App::test();
+        let servers = futures::future::join_all((0..2).map(|_| dns.serve())).await;
+        Arc::get_mut(&mut app).unwrap().dns = resolver((ResolverConfig::from_parts(None, vec![], servers), options()));
+        for (domain, code, folder) in [("near.tld", "250", "inbox"), ("bank.tld", "550", ""), ("shop.tld", "250", "junkemail"), ("club.tld", "250", "junkemail")] {
+            app.store.junk_sender_set(user.id, domain, false).unwrap();
+            let count = || ["inbox", "junkemail"].map(|role| app.store.items(app.store.folder_by_role(user.id, role).unwrap().unwrap().id, 0, 50).unwrap().len());
+            let before = count();
+            let mut c = Talk::new(&app, Mode::Inbound).await;
+            c.answer().await;
+            c.expect("EHLO mail.evil.tld", "250").await;
+            c.expect(&format!("MAIL FROM:<service@{domain}>"), "250").await;
+            c.expect("RCPT TO:<niklas@example.com>", "250").await;
+            c.expect("DATA", "354").await;
+            c.expect(&format!("From: <service@{domain}>\r\nSubject: Hi\r\n\r\nHi\r\n."), code).await;
+            let after = count();
+            assert_eq!([after[0] - before[0], after[1] - before[1]], [usize::from(folder == "inbox"), usize::from(folder == "junkemail")], "{domain}");
+        }
+        // Nobody knows whether these are forged: the SPF record, or the key
+        // that a signature names, is out of reach.
+        for lost in ["", "lost._domainkey."] {
+            dns.lie(move |_, asked, m| {
+                let name = asked.name().to_string();
+                if asked.query_type() == RecordType::TXT && ["bank.tld.", "shop.tld.", "club.tld."].iter().any(|d| name == format!("{lost}{d}")) {
+                    m.answers.clear();
+                    m.metadata.response_code = ResponseCode::ServFail;
+                }
+            });
+            for (domain, done) in [("bank.tld", "later"), ("shop.tld", "junk"), ("club.tld", "taken")] {
+                assert_eq!(verdict(1, domain, true, forger).await, (done, true, false), "{domain} without {lost}");
+            }
+        }
+        assert_eq!(verdict(1, "bank.tld", true, real).await, ("taken", false, true));
     }
 
     #[tokio::test]
