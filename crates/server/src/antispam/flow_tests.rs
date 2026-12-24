@@ -73,6 +73,11 @@ async fn scored_listed_and_learned() {
     let tidy = "From: Shop <news@shop.example>\r\nTo: niklas@example.com\r\nDate: Mon, 7 Dec 2026 10:00:00 +0000\r\nMessage-ID: <n1@shop.example>\r\nSubject: Our offers\r\n\r\nHello.";
     send(&app, "news@shop.example", tidy).await;
     assert_eq!(folder_of(&app, "Our offers"), "junkemail");
+    // The same one, however it writes its address.
+    for (n, odd) in ["<news@ shop.example>", "<news@shop.example.>", "<News@SHOP.example >", "<news@\r\n shop.example>"].iter().enumerate() {
+        send(&app, "bounce@other.example", &tidy.replace("<news@shop.example>", odd).replace("Our offers", &format!("Our offers {n}"))).await;
+        assert_eq!(folder_of(&app, &format!("Our offers {n}")), "junkemail", "{odd:?}");
+    }
 
     // Out of Junk Email by the user: learned as wanted; back in: as spam.
     let inbox = app.store.ensure_folder(user.id, "inbox").unwrap();

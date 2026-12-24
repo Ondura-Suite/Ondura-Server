@@ -106,15 +106,13 @@ async fn send_checked(app: &Shared, user: &User, raw: Vec<u8>, opts: Options, su
             if !super::outbound::wire_safe(&f.email) {
                 bail!("The address {:?} is not valid.", f.email);
             }
-            // Written anew, so everyone reads from it the address checked here.
-            raw = mime::prepend_headers(&mime::remove_header(&raw, "From"), &[("From".into(), mime::format_person(f))]);
-            f.email.to_ascii_lowercase()
+            f.clone()
         }
-        None => {
-            raw = mime::prepend_headers(&raw, &[("From".into(), mime::format_person(&user.person()))]);
-            user.email.clone()
-        }
+        None => user.person(),
     };
+    // Written anew, so everyone reads from it the address checked here.
+    raw = mime::prepend_headers(&mime::remove_header(&raw, "From"), &[("From".into(), mime::format_person(&from))]);
+    let from = from.email.to_ascii_lowercase();
     let recipients: Vec<String> = match opts.recipients {
         Some(r) => r.into_iter().map(|a| a.to_ascii_lowercase()).collect(),
         None => mime::recipients(&raw),
@@ -250,6 +248,16 @@ mod tests {
         let text = String::from_utf8_lossy(&app.store.mime(last.id).unwrap().unwrap()).into_owned();
         assert_eq!(text.lines().filter(|l| l.to_ascii_lowercase().starts_with("from")).count(), 1, "{text}");
         assert_eq!(crate::mime::parse_meta(text.as_bytes()).from.unwrap(), crate::model::Person { name: "Jörg, M.".into(), email: "Niklas@example.com".into() });
+        // Nothing is left of a From that names nobody, or that only some read.
+        for from in ["From: The boss", "From\0: boss@example.com", "From\0: boss@example.com\r\nFrom: niklas@example.com"] {
+            let raw = format!("{from}\r\nTo: anna@example.com\r\nSubject: Hi\r\n\r\nx").into_bytes();
+            send(&app, &user, raw, Options::default()).await.unwrap();
+            let last = app.store.items(inbox.id, 0, 10).unwrap().into_iter().max_by_key(|i| i.id).unwrap();
+            let raw = app.store.mime(last.id).unwrap().unwrap();
+            assert_eq!(crate::mime::from_lines(&raw).len(), 1, "{from:?}");
+            assert_eq!(crate::smtp::author::author(&raw, &[]), crate::smtp::author::Author::Of("example.com".into()));
+            assert!(!String::from_utf8_lossy(&raw).to_lowercase().contains("boss"), "{from:?}");
+        }
     }
 
     #[tokio::test]

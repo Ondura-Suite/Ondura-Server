@@ -102,13 +102,40 @@ fn persons(addr: Option<&MpAddress<'_>>) -> Vec<Person> {
     let Some(addr) = addr else { return vec![] };
     addr.iter()
         .filter_map(|a| {
-            let email = no_controls(a.address()?);
+            let email = tidy_address(no_controls(a.address()?));
             if email.is_empty() {
                 return None;
             }
             Some(Person { name: a.name().map(one_line).unwrap_or_default(), email })
         })
         .collect()
+}
+
+/// An address the way it is meant: `eva@ example.com` and `eva@example.com.`
+/// are the same one, also for whoever has blocked it.
+fn tidy_address(address: String) -> String {
+    let Some((local, domain)) = address.rsplit_once('@') else { return address };
+    let plain = !domain.starts_with('.') && !domain.ends_with('.') && domain.chars().all(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_'));
+    match domain_name(domain) {
+        Some(d) if !plain => format!("{}@{d}", local.trim()),
+        _ => address,
+    }
+}
+
+/// The name of a domain in the DNS, or an IP address in brackets. `None` if
+/// there can't be a domain with this name.
+pub fn domain_name(text: &str) -> Option<String> {
+    use std::net::{Ipv4Addr, Ipv6Addr};
+    if let Some(ip) = text.strip_prefix('[').and_then(|t| t.strip_suffix(']')) {
+        let ip = ip.to_ascii_lowercase();
+        if ip.parse::<Ipv4Addr>().is_ok() || ip.strip_prefix("ipv6:").unwrap_or(&ip).parse::<Ipv6Addr>().is_ok() {
+            return Some(format!("[{ip}]"));
+        }
+    }
+    let name = text.trim_matches(|c: char| !c.is_alphanumeric() && !c.is_control());
+    let name = idna::domain_to_ascii(name).ok()?;
+    let fits = |l: &str| (1..=63).contains(&l.len()) && l.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'));
+    (name.len() <= 253 && name.split('.').all(fits)).then(|| name.to_ascii_lowercase())
 }
 
 fn text_list(v: &HeaderValue<'_>) -> Vec<String> {
@@ -272,6 +299,29 @@ fn search_text_of(msg: &mail_parser::Message<'_>) -> String {
 pub fn authors(raw: &[u8]) -> Vec<Person> {
     let Some(msg) = parse(raw) else { return vec![] };
     msg.header_values(mail_parser::HeaderName::From).flat_map(|v| persons(v.as_address())).collect()
+}
+
+/// What people are shown for authors without an address.
+pub fn author_names(raw: &[u8]) -> Vec<String> {
+    let Some(msg) = parse(raw) else { return vec![] };
+    let all = msg.header_values(mail_parser::HeaderName::From).filter_map(|v| v.as_address()).flat_map(|a| a.iter());
+    all.filter(|a| a.address().is_none_or(|a| !a.contains('@'))).filter_map(|a| a.name()).map(one_line).collect()
+}
+
+/// The unfolded lines that some program could take for From.
+pub fn from_lines(raw: &[u8]) -> Vec<String> {
+    let lines = fields(raw).into_iter().filter_map(|f| {
+        let field = String::from_utf8_lossy(&raw[f]);
+        field.split_once(':').filter(|(name, _)| is_name(name, "From")).map(|(_, value)| value.replace(['\r', '\n'], ""))
+    });
+    lines.collect()
+}
+
+/// Whether some program takes the name in front of a colon for this one:
+/// `From :` is the same header (RFC 5322, 4.5), and some leave out characters
+/// that no name can have.
+fn is_name(written: &str, name: &str) -> bool {
+    written.bytes().filter(u8::is_ascii_graphic).map(|b| b.to_ascii_lowercase()).eq(name.bytes().map(|b| b.to_ascii_lowercase()))
 }
 
 /// The Sender header (who sent the message on behalf of From), if any.
@@ -712,8 +762,7 @@ pub fn remove_header(raw: &[u8], name: &str) -> Vec<u8> {
         if skipping && (line.starts_with(' ') || line.starts_with('\t')) {
             continue;
         }
-        // `From :` is the same header (RFC 5322, 4.5).
-        skipping = line.split_once(':').is_some_and(|(n, _)| n.trim_end().eq_ignore_ascii_case(name));
+        skipping = line.split_once(':').is_some_and(|(n, _)| is_name(n, name));
         if !skipping {
             out.push_str(line);
         }
@@ -806,9 +855,8 @@ pub fn settle_lines(raw: &[u8]) -> Cow<'_, [u8]> {
     Cow::Owned(out)
 }
 
-/// Where each header field lies, and whether `test` picks it, asked with its
-/// name and unfolded value.
-fn picked_fields(raw: &[u8], test: impl Fn(&str, &str) -> bool) -> Vec<(std::ops::Range<usize>, bool)> {
+/// Where each header field lies.
+fn fields(raw: &[u8]) -> Vec<std::ops::Range<usize>> {
     let mut fields: Vec<std::ops::Range<usize>> = Vec::new();
     let mut at = 0;
     for line in raw[..find_header_end(raw)].split_inclusive(|b| *b == b'\n') {
@@ -818,11 +866,17 @@ fn picked_fields(raw: &[u8], test: impl Fn(&str, &str) -> bool) -> Vec<(std::ops
         }
         at += line.len();
     }
+    fields
+}
+
+/// Where each header field lies, and whether `test` picks it, asked with its
+/// name and unfolded value.
+fn picked_fields(raw: &[u8], test: impl Fn(&str, &str) -> bool) -> Vec<(std::ops::Range<usize>, bool)> {
     let picked = |f: &std::ops::Range<usize>| {
         let field = String::from_utf8_lossy(&raw[f.clone()]);
         field.split_once(':').is_some_and(|(n, v)| test(n.trim(), &v.split_whitespace().collect::<Vec<_>>().join(" ")))
     };
-    fields.into_iter().map(|f| (f.clone(), picked(&f))).collect()
+    fields(raw).into_iter().map(|f| (f.clone(), picked(&f))).collect()
 }
 
 /// Whether the message has a header field `test` picks.
@@ -931,6 +985,20 @@ fn orig_text_of(raw: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn addresses_are_tidied() {
+        for odd in ["<eva@example.com>", "<eva@ example.com>", "<eva@\r\n example.com>", "eva@ example.com", "<eva@example.com.>", "eva@example.com.", "<eva@.example.com>", "<eva@example.com >", "<eva@\"example.com\">", "Eva <eva@example.com..>"] {
+            let raw = format!("From: {odd}\r\nTo: {odd}\r\n\r\nx");
+            let meta = parse_meta(raw.as_bytes());
+            assert_eq!((meta.from.unwrap().email.as_str(), meta.to[0].email.as_str()), ("eva@example.com", "eva@example.com"), "{odd:?}");
+        }
+        // What isn't odd stays as it is written, and so does what is no domain.
+        for as_is in ["Eva@Example.COM", "eva@m\u{fc}ller.example", "eva@[192.0.2.1]", "eva@localhost", "eva@a..b", "eva@a b.example"] {
+            let raw = format!("From: <{as_is}>\r\n\r\nx");
+            assert_eq!(parse_meta(raw.as_bytes()).from.unwrap().email, as_is);
+        }
+    }
 
     #[test]
     fn display_name_cannot_inject_headers() {

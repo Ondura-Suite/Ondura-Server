@@ -168,6 +168,7 @@ fn mail() {
     holds("message", &[MAIL], |t| {
         let raw = t.as_bytes();
         let _ = (mime::parse_meta(raw), mime::authors(raw), mime::sender(raw), mime::bodies(raw), mime::files_of(raw), mime::recipients(raw));
+        let _ = (crate::smtp::author::author(raw, &[]), mime::author_names(raw));
         let _ = (mime::strip_bcc(raw), mime::remove_header(raw, "Subject"), mime::settle_lines(raw).len(), mime::complete_headers(raw, "h"));
         let _ = (mime::combine_with_original(raw, raw, true), mime::combine_with_original(raw, raw, false));
         let _ = (crate::mdn::requested(raw), crate::mdn::parse(raw));
@@ -330,6 +331,21 @@ fn large_invitations() {
     let written = quick("writing", || crate::ical::write(&e, &crate::ical::WriteOptions { method: "PUBLISH", reply_from: None, occurrence: None }));
     assert!(written.len() < 30_000_000, "{}", written.len());
     assert_eq!(written.matches("SUMMARY:Another title").count(), 2_000);
+}
+
+#[test]
+fn long_sender_lines() {
+    use crate::smtp::author::{Author, author};
+    for piece in ["@", "(", ")", "\"", "\\", "<", ">", "\"@", "\"a\"", "(a)", "@[", "(@", "@a .", "@ ", "<@", "<a@b.c>", "a@b.c,", "=?utf-8?q?=40?=", "\u{fc}", "@\u{fc}\u{3002} "] {
+        for times in [60_000 / piece.len(), 1_000_000 / piece.len()] {
+            let one = format!("From: {}\r\n\r\n", piece.repeat(times));
+            let many = format!("From: x\r\n{}\r\n", format!("From: {piece}\r\n").repeat(times.min(100_000)));
+            for raw in [one, many] {
+                let found = quick(piece, || author(raw.as_bytes(), &[]));
+                assert!(raw.len() < 100_000 || found == Author::Unclear, "{piece:?}: {found:?}");
+            }
+        }
+    }
 }
 
 /// What is read again for every row of a list of messages has an end, and

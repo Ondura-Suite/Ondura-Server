@@ -79,8 +79,10 @@ randomised smoke tests on every CI run and by coverage-guided fuzzers; see
   needs authentication on the submission ports, and submission refuses a
   spoofed `From`, also a second address or a second `From` line next to an
   allowed one. SPF, DKIM and DMARC are evaluated on inbound mail (DMARC
-  optionally enforced); a message whose `From` names several domains, which
-  DMARC doesn't cover, is refused like one that fails. One that can't be
+  optionally enforced). The domain in `From` is read in every way that a mail
+  program might read it, so an odd spelling doesn't get around its policy; a
+  message that names several domains there, or one that can't exist, is
+  refused like one that fails. One that can't be
   checked, since the DNS has no answer for a record, isn't let through on
   that account: with `p=reject` it has to come again later, with
   `p=quarantine` it goes to Junk Email. Outbound mail is

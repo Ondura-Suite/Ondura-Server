@@ -1761,6 +1761,7 @@ dependencies = [
  "hickory-resolver",
  "hyper",
  "hyper-util",
+ "idna",
  "image",
  "landlock",
  "libc",
