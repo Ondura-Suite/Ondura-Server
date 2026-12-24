@@ -389,7 +389,7 @@ impl Checked {
     }
 
     fn rate(&self, labels: usize) -> Rate {
-        Rate { labels, accuracy: (self.all >= 3).then(|| self.hits as f32 / self.all as f32), checked: self.all }
+        Rate { labels, accuracy: (self.all >= 3).then_some(self.hits as f32 / self.all as f32), checked: self.all }
     }
 }
 
