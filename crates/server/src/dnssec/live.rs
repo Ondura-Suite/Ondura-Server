@@ -41,10 +41,12 @@ impl Seen {
     }
 }
 
-/// `None` if nobody knows.
-async fn unbound(at: SocketAddr, name: &Name, kind: RecordType) -> Result<Option<Seen>> {
+/// What Unbound says, or what it has heard if it isn't to check that. `None`
+/// if it doesn't believe it, or has heard nothing.
+async fn unbound(at: SocketAddr, name: &Name, kind: RecordType, check: bool) -> Result<Option<Seen>> {
     let mut m = Message::query();
     m.metadata.recursion_desired = true;
+    m.metadata.checking_disabled = !check;
     m.add_query(Query::query(name.clone(), kind));
     m.edns.get_or_insert_with(Edns::new).set_dnssec_ok(true);
     let m = m.to_vec()?;
@@ -69,10 +71,10 @@ struct Notes {
 /// Looks something up both ways. A difference counts if it stays: one of the
 /// two may have waited in vain.
 async fn compare(lookups: &Lookups, judge: SocketAddr, name: &Name, kind: RecordType, notes: &Mutex<Notes>) -> Option<Answer> {
-    let mut last = String::new();
+    let unbound = async |check| tokio::time::timeout(Duration::from_secs(60), unbound(judge, name, kind, check)).await.ok().and_then(Result::ok).flatten();
+    let (mut last, mut alone) = (String::new(), false);
     for wait in [1, 3, 9, 0] {
-        let (ours, theirs) = tokio::join!(lookups.ask(name, kind), tokio::time::timeout(Duration::from_secs(60), unbound(judge, name, kind)));
-        let theirs = theirs.ok().and_then(Result::ok).flatten();
+        let (ours, theirs) = tokio::join!(lookups.ask(name, kind), unbound(true));
         let seen = ours.as_ref().ok().map(|a| Seen::new(kind, a.secure, a.exists, &a.records));
         if seen == theirs {
             let how = match &seen {
@@ -83,10 +85,17 @@ async fn compare(lookups: &Lookups, judge: SocketAddr, name: &Name, kind: Record
             *notes.lock().unwrap().counts.entry(format!("{kind} {how}")).or_default() += 1;
             return ours.ok();
         }
+        // Unbound has no say where it doesn't get through to anybody.
+        alone = seen.is_some() && theirs.is_none() && unbound(false).await.is_none();
         last = format!("{name} {kind}: {}, Unbound: {theirs:?}", ours.map_or_else(|e| format!("{e:#}"), |_| format!("{seen:?}")));
         tokio::time::sleep(Duration::from_secs(wait)).await;
     }
-    notes.lock().unwrap().different.push(last);
+    let mut notes = notes.lock().unwrap();
+    if alone {
+        *notes.counts.entry(format!("{kind} only here")).or_default() += 1;
+    } else {
+        notes.different.push(last);
+    }
     None
 }
 
@@ -139,6 +148,9 @@ async fn live_like_unbound() {
 async fn live_report() {
     show_doubts();
     let (domains, dnssec): (Vec<String>, _) = (domains().map(String::from).collect(), Dnssec::system());
+    if let Err(e) = dnssec.open().await {
+        return println!("no signatures here: {e:#}");
+    }
     let (mut published, start) = (0, Instant::now());
     for some in domains.chunks(40) {
         let said = crate::smtp::outbound::dane_report(&Default::default(), &dnssec, some).await.unwrap();

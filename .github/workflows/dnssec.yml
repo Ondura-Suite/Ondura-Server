@@ -28,8 +28,8 @@ jobs:
           save-if: false
       - name: Build
         run: cargo test -p ondura-server --lib --locked --no-run
+      # Some of GitHub's machines have ones that pass signatures on, others not.
       - name: With the DNS servers that are there
-        continue-on-error: true
         run: cargo test -p ondura-server --lib --locked -- --ignored --nocapture live_report
       - name: Unbound
         run: |
