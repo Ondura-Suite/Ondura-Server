@@ -975,6 +975,32 @@ pub fn download(app: &Shared, user: &User, item_id: &str) -> Response {
     serve_file(app, &it, inline_wanted(&it))
 }
 
+/// `GET /cloud/digest/{item}`: the SHA-256 of a file's contents, so that a
+/// computer that has a file already can tell whether it is this one without
+/// downloading it.
+pub fn digest(app: &Shared, user: &User, item: &str) -> ApiResult {
+    use sha2::Digest;
+    let it = item.parse().ok().map(|id| app.store.drive_item(id)).transpose().map_err(internal)?.flatten().filter(|it| it.kind == "file").ok_or_else(not_found)?;
+    if !visible(app, user, &it) {
+        return Err(not_found());
+    }
+    let mut hash = sha2::Sha256::new();
+    let read = std::fs::File::open(file_path(app, it.drive_id, it.id)).and_then(|mut f| {
+        let mut part = vec![0; 1 << 20];
+        loop {
+            match std::io::Read::read(&mut f, &mut part)? {
+                0 => return Ok(()),
+                n => hash.update(&part[..n]),
+            }
+        }
+    });
+    read.map_err(|e| {
+        tracing::error!("the contents of the file {} in the drive {} can't be read: {e}", it.id, it.drive_id);
+        (StatusCode::INTERNAL_SERVER_ERROR, "The contents of this file can't be read right now.".into())
+    })?;
+    Ok(json!({ "sha256": hex::encode(hash.finalize()), "contents": it.contents }))
+}
+
 /// Files that go into one zip archive.
 #[derive(Default)]
 struct Archive {

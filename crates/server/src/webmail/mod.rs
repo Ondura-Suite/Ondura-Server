@@ -839,6 +839,7 @@ async fn route(app: &Shared, user: &User, method: &Method, api: &str, query: &st
         (&Method::POST, "/cloud/favorite") => drive_api::set_favorite(app, user, body),
         (&Method::POST, "/cloud/profile-folder") => drive_api::set_profile_folder(app, user, body),
         (&Method::POST, "/cloud/dates") => crate::blocking(|| drive_api::date_items(app, user, body)),
+        (&Method::GET, p) if p.starts_with("/cloud/digest/") => crate::blocking(|| drive_api::digest(app, user, &p["/cloud/digest/".len()..])),
         (&Method::GET, "/cloud/favorites") => drive_api::favorites(app, user),
         (&Method::POST, "/cloud/library/settings") => drive_api::library_settings(app, user, body),
         (&Method::POST, "/cloud/review") => drive_api::review(app, user, body),

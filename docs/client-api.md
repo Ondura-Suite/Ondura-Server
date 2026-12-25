@@ -202,6 +202,7 @@ Sync clients don't poll folder by folder:
 | --- | --- |
 | `GET /api/v1/cloud/tree?drive=<id>` | Every item of the drive the caller can see (`items`, each with `parent`; trashed ones left out) and the drive's change number `seq` |
 | `POST /api/v1/cloud/dates` | Gives files and folders their original date: `{ "drive", "items": [[id, contents, time], …] }`, see [cloud.md](cloud.md) |
+| `GET /api/v1/cloud/digest/<item>` | The SHA-256 of a file's contents, see [cloud.md](cloud.md) |
 | `GET /api/v1/cloud/wait?drives=1,2&known=1:<seq>,2:<seq>` | Waits up to 50 s until one of the drives changes, then answers `{ "seq": { "1": n, "2": n } }`. A number that differs from the known one means: fetch the tree again |
 
 Every change to a drive item (upload, folder, rename, move, delete,

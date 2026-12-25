@@ -3328,6 +3328,10 @@ fn files_keep_the_date_they_have_on_the_computer() {
     let id = app.store.child_by_name(drive, None, "old.txt").unwrap().unwrap().id;
     let first = get(id);
     assert_eq!(first.updated, year);
+    let sum = drive_api::digest(&app, &user, &id.to_string()).unwrap();
+    assert_eq!(sum["sha256"], "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    assert_eq!(sum["contents"], first.contents);
+    assert_eq!(drive_api::digest(&app, &anna, &id.to_string()).unwrap_err().0, axum::http::StatusCode::NOT_FOUND);
     assert!(first.contents > 0);
     // A new name or place changes neither the date nor the contents.
     let folder = drive_api::create_folder(&app, &user, &body(serde_json::json!({ "drive": drive, "name": "Old", "modified": year }))).unwrap()["id"].as_i64().unwrap();
