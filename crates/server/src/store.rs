@@ -3432,10 +3432,15 @@ impl Store {
     /// What counts towards the mailbox quota: not copies for mail apps, not
     /// the online archive.
     pub fn used_bytes(&self, user_id: i64) -> Result<i64> {
+        Ok(self.used(user_id)?.1)
+    }
+
+    /// The number of items behind `used_bytes`, and their bytes.
+    pub fn used(&self, user_id: i64) -> Result<(i64, i64)> {
         self.db_read().query_row(
-            &format!("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM items WHERE user_id = ?1 AND folder_id NOT IN ({MIRROR_FOLDERS}) AND folder_id NOT IN ({})", crate::compliance::ARCHIVE_FOLDERS),
+            &format!("SELECT COUNT(*), CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM items WHERE user_id = ?1 AND folder_id NOT IN ({MIRROR_FOLDERS}) AND folder_id NOT IN ({})", crate::compliance::ARCHIVE_FOLDERS),
             [user_id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )
     }
 

@@ -421,7 +421,7 @@ fn parse<T: for<'de> Deserialize<'de>>(body: &Bytes) -> Result<T, (StatusCode, S
 }
 
 fn user_json(app: &Shared, u: &User, stats: Option<(i64, i64)>) -> Value {
-    let (items, bytes) = stats.unwrap_or_else(|| (0, app.store.used_bytes(u.id).unwrap_or(0)));
+    let (items, bytes) = stats.unwrap_or_else(|| app.store.used(u.id).unwrap_or_default());
     json!({
         "id": u.id, "email": u.email, "name": u.name, "kind": u.kind, "isAdmin": u.is_admin, "enabled": u.enabled,
         "mailbox": u.mailbox, "hidden": u.hidden,
@@ -2332,6 +2332,12 @@ mod tests {
         let (_, v, _) = req(&app, "GET", &format!("/admin/api/mailboxes/{id}"), Some(&c), Value::Null).await;
         assert_eq!(v["aliases"][0], "info@example.com");
         assert!(v["folders"].as_array().unwrap().len() >= 10);
+        // The released mail counts, as it does in the list.
+        assert_eq!(v["items"], 1);
+        assert!(v["used"].as_i64().unwrap() > 0);
+        let (_, all, _) = req(&app, "GET", "/admin/api/mailboxes", Some(&c), Value::Null).await;
+        let listed = all.as_array().unwrap().iter().find(|m| m["id"] == id).unwrap();
+        assert_eq!((&listed["items"], &listed["used"]), (&v["items"], &v["used"]));
         let (_, v, _) = req(&app, "GET", "/admin/api/domains", Some(&c), Value::Null).await;
         assert_eq!(v["domains"][0]["name"], "example.com");
         let (_, v, _) = req(&app, "GET", "/admin/api/overview", Some(&c), Value::Null).await;
