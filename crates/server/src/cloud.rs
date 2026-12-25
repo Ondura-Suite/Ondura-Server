@@ -102,6 +102,13 @@ pub struct Item {
     /// search) goes by this.
     #[serde(skip)]
     pub mark: i64,
+    /// Another number whenever a file gets new contents, and only then: a new
+    /// name, place or date leaves it. Sync clients see by it whether there is
+    /// something to download. 0 for files that didn't change since there are
+    /// such numbers. For a folder 1 when its date came from a computer
+    /// ([`Store::date_items`]), 0 when it is the time it was made here.
+    #[serde(skip)]
+    pub contents: i64,
 }
 
 /// Where an item is: from the top of its drive down to itself.
@@ -278,6 +285,7 @@ pub(crate) fn item_from_row(r: &crate::db::Row) -> Result<Item> {
             0 => r.get(8)?,
             stamp => stamp,
         },
+        contents: r.get(10)?,
     })
 }
 
@@ -346,7 +354,7 @@ mod type_tests {
     }
 }
 
-pub(crate) const ITEM_COLUMNS: &str = "id, drive_id, parent_id, kind, name, size, content_type, doc_id, updated, stamp";
+pub(crate) const ITEM_COLUMNS: &str = "id, drive_id, parent_id, kind, name, size, content_type, doc_id, updated, stamp, contents";
 
 /// Takes somebody out of a library, as part of `tx`. A folder with its own
 /// permissions has a list that began as a copy of the members: they are off
@@ -698,7 +706,7 @@ impl Store {
         let mut db = self.db();
         let tx = db.transaction()?;
         let n = tx.execute(
-            "UPDATE drive_items SET size = ?1, content_type = ?2, updated = ?3, updated_by = ?4, stamp = ?5 WHERE id = ?6",
+            "UPDATE drive_items SET size = ?1, content_type = ?2, updated = ?3, updated_by = ?4, stamp = ?5, contents = ?5 WHERE id = ?6",
             params![c.size, c.content_type, c.time.unwrap_or_else(now), c.by.account(), mark, id],
         )?;
         if n == 0 {
@@ -720,6 +728,30 @@ impl Store {
         self.db().execute("UPDATE drive_items SET updated = ?1, stamp = ?2 WHERE id = ?3", params![mtime, stamp(), id])?;
         self.item_changed(id);
         Ok(())
+    }
+
+    /// Gives files and folders back the date they have on the computer they
+    /// come from: `(id, contents, time)` each. Only an earlier date is taken,
+    /// and only while a file still has the contents the date belongs to. The
+    /// marks stay, since nothing has to be downloaded again. How many got one.
+    pub fn date_items(&self, drive_id: i64, items: &[(i64, i64, i64)]) -> Result<u64> {
+        let mut dated = 0;
+        {
+            let mut db = self.db();
+            let tx = db.transaction()?;
+            for (id, contents, time) in items {
+                dated += tx.execute(
+                    &format!("UPDATE drive_items SET stamp = {MARK}, updated = ?1, contents = CASE kind WHEN 'folder' THEN 1 ELSE contents END \
+                         WHERE id = ?2 AND drive_id = ?3 AND (kind = 'folder' OR (kind = 'file' AND contents = ?4)) AND updated > ?1"),
+                    params![time, id, drive_id, contents],
+                )?;
+            }
+            tx.commit()?;
+        }
+        if dated > 0 {
+            crate::drive_changes::bump(drive_id);
+        }
+        Ok(dated)
     }
 
     /// An item and the folders it is in, from the inside out.
@@ -779,6 +811,7 @@ impl Store {
     }
 
     /// Move an item to a new parent folder and name in one step (WebDAV MOVE).
+    /// Like on a computer, a new name or place leaves the date of a file.
     pub fn relocate_item(&self, id: i64, parent: Option<i64>, name: &str, by: i64) -> Result<()> {
         let name = sanitize_name(name)?;
         let drive_id = self.drive_of(id)?.ok_or(Refused("This isn't there any more."))?;
@@ -788,8 +821,8 @@ impl Store {
             Self::check_drive_place(&tx, Some(id), parent)?;
             Self::check_free(&tx, id, drive_id, parent, &name)?;
             tx.execute(
-                "UPDATE drive_items SET parent_id = ?1, name = ?2, updated = ?3, updated_by = ?4, stamp = ?5 WHERE id = ?6",
-                params![parent, name.as_str(), now(), by, stamp(), id],
+                "UPDATE drive_items SET parent_id = ?1, name = ?2, updated_by = ?3, stamp = ?4 WHERE id = ?5",
+                params![parent, name.as_str(), by, stamp(), id],
             )?;
             tx.commit()?;
         }
@@ -817,10 +850,18 @@ impl Store {
     }
 
     pub fn create_drive_folder(&self, drive_id: i64, parent: Option<i64>, name: &str, by: i64) -> Result<i64> {
+        self.create_dated_folder(drive_id, parent, name, by, None)
+    }
+
+    /// The same with the date the folder has where it comes from.
+    pub fn create_dated_folder(&self, drive_id: i64, parent: Option<i64>, name: &str, by: i64, time: Option<i64>) -> Result<i64> {
         let name = sanitize_name(name)?;
         let mut db = self.db();
         let tx = db.transaction()?;
         let id = Self::insert_folder(&tx, drive_id, parent, &name, by)?;
+        if let Some(time) = time {
+            tx.execute("UPDATE drive_items SET updated = ?1, contents = 1 WHERE id = ?2", [time, id])?;
+        }
         tx.commit()?;
         Self::touch_drive(&db, drive_id);
         Ok(id)
@@ -893,8 +934,8 @@ impl Store {
     fn insert_file(tx: &crate::db::Tx<'_>, drive_id: i64, parent: Option<i64>, name: &str, c: &Contents) -> Result<(i64, i64)> {
         let (ts, mark) = (now(), stamp());
         let id = tx.query_row(
-            "INSERT INTO drive_items (drive_id, parent_id, kind, name, size, content_type, created, created_by, updated, updated_by, stamp) \
-             VALUES (?1, ?2, 'file', ?3, ?4, ?5, ?6, ?7, ?8, ?7, ?9) RETURNING id",
+            "INSERT INTO drive_items (drive_id, parent_id, kind, name, size, content_type, created, created_by, updated, updated_by, stamp, contents) \
+             VALUES (?1, ?2, 'file', ?3, ?4, ?5, ?6, ?7, ?8, ?7, ?9, ?9) RETURNING id",
             params![drive_id, parent, name, c.size, c.content_type, ts, c.by.account(), c.time.unwrap_or(ts), mark],
             |r| r.get(0),
         )?;
@@ -916,7 +957,7 @@ impl Store {
     pub fn rename_drive_item(&self, id: i64, name: &str, by: i64) -> Result<()> {
         let name = sanitize_name(name)?;
         let db = self.db();
-        db.execute("UPDATE drive_items SET name = ?1, updated = ?2, updated_by = ?3, stamp = ?4 WHERE id = ?5", params![name.as_str(), now(), by, stamp(), id])?;
+        db.execute("UPDATE drive_items SET name = ?1, updated_by = ?2, stamp = ?3 WHERE id = ?4", params![name.as_str(), by, stamp(), id])?;
         // Keep a wrapped collab document's title in step with the item name.
         db.execute(
             "UPDATE collab_docs SET name = ?1 WHERE id = (SELECT doc_id FROM drive_items WHERE id = ?2)",
@@ -934,7 +975,7 @@ impl Store {
             let mut db = self.db();
             let tx = db.transaction()?;
             Self::check_drive_place(&tx, Some(id), parent)?;
-            tx.execute("UPDATE drive_items SET parent_id = ?1, updated = ?2, updated_by = ?3, stamp = ?4 WHERE id = ?5", params![parent, now(), by, stamp(), id])?;
+            tx.execute("UPDATE drive_items SET parent_id = ?1, updated_by = ?2, stamp = ?3 WHERE id = ?4", params![parent, by, stamp(), id])?;
             tx.commit()?;
         }
         self.item_changed(id);
@@ -968,8 +1009,8 @@ impl Store {
             tx.execute(&format!("{SUBTREE} DELETE FROM {table} WHERE item_id IN (SELECT id FROM sub)"), [id])?;
         }
         tx.execute(
-            "UPDATE drive_items SET parent_id = ?1, name = ?2, updated = ?3, updated_by = ?4, stamp = ?5 WHERE id = ?6",
-            params![parent, name.as_str(), now(), by, stamp(), id],
+            "UPDATE drive_items SET parent_id = ?1, name = ?2, updated_by = ?3, stamp = ?4 WHERE id = ?5",
+            params![parent, name.as_str(), by, stamp(), id],
         )?;
         tx.commit()?;
         Self::touch_drive(&db, drive_id);
@@ -1024,6 +1065,9 @@ impl Store {
     pub fn trash_item(&self, id: i64, by: i64) -> Result<()> {
         self.db().execute("UPDATE drive_items SET trashed = 1, trashed_at = ?1, updated_by = ?2, stamp = ?3 WHERE id = ?4", params![now(), by, stamp(), id])?;
         self.item_changed(id);
+        if let Ok(Some(drive)) = self.drive_of(id) {
+            crate::deletions::note(drive);
+        }
         Ok(())
     }
 
@@ -1081,9 +1125,9 @@ impl Store {
         st.query_map(params![user_id, limit], |r| {
             Ok(RecentItem {
                 item: item_from_row(r)?,
-                drive_id: r.get(10)?,
-                drive_name: r.get(11)?,
-                drive_kind: r.get(12)?,
+                drive_id: r.get(11)?,
+                drive_name: r.get(12)?,
+                drive_kind: r.get(13)?,
             })
         })
     }
@@ -1117,9 +1161,9 @@ impl Store {
         st.query_map(params![user_id, needle, limit, lower], |r| {
             Ok(RecentItem {
                 item: item_from_row(r)?,
-                drive_id: r.get(10)?,
-                drive_name: r.get(11)?,
-                drive_kind: r.get(12)?,
+                drive_id: r.get(11)?,
+                drive_name: r.get(12)?,
+                drive_kind: r.get(13)?,
             })
         })
     }

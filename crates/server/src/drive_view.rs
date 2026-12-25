@@ -493,7 +493,7 @@ impl Store {
         let items = self.db_read().query_all(
             &format!("SELECT {ITEM_COLUMNS}, trashed_at FROM drive_items WHERE drive_id = ?1 AND trashed = 1 ORDER BY COALESCE(trashed_at, updated) DESC, id DESC LIMIT ?2"),
             params![drive_id, most],
-            |r| Ok((item_from_row(r)?, r.get::<_, Option<i64>>(10)?)),
+            |r| Ok((item_from_row(r)?, r.get::<_, Option<i64>>(11)?)),
         )?;
         let mut ways = self.ways(&items.iter().map(|(it, _)| it.id).collect::<Vec<_>>())?;
         let access = self.access(user_id, drive_id)?;

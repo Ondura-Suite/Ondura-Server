@@ -3315,6 +3315,52 @@ fn uploads_grow_by_appending_to_ones_own_files() {
 }
 
 #[test]
+fn files_keep_the_date_they_have_on_the_computer() {
+    let (app, user) = App::test();
+    let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let mut h = axum::http::HeaderMap::new();
+    h.insert("content-type", axum::http::HeaderValue::from_static("text/plain"));
+    let up = |query: &str, text: &'static [u8]| assert!(drive_api::upload(&app, &user, &format!("drive={drive}&{query}"), &h, &Bytes::from_static(text)).status().is_success());
+    let get = |id: i64| app.store.drive_item(id).unwrap().unwrap();
+    let year = 1_600_000_000;
+    up(&format!("name=old.txt&modified={year}"), b"abc");
+    let id = app.store.child_by_name(drive, None, "old.txt").unwrap().unwrap().id;
+    let first = get(id);
+    assert_eq!(first.updated, year);
+    assert!(first.contents > 0);
+    // A new name or place changes neither the date nor the contents.
+    let folder = drive_api::create_folder(&app, &user, &body(serde_json::json!({ "drive": drive, "name": "Old", "modified": year }))).unwrap()["id"].as_i64().unwrap();
+    assert_eq!((get(folder).updated, get(folder).contents), (year, 1));
+    app.store.rename_drive_item(id, "older.txt", user.id).unwrap();
+    app.store.move_drive_item(id, Some(folder), user.id).unwrap();
+    let moved = get(id);
+    assert_eq!((moved.updated, moved.contents), (year, first.contents));
+    assert_ne!(moved.mark, first.mark);
+    // New contents do, and appending keeps what is told.
+    up(&format!("append={id}&modified={}", year + 5), b"def");
+    let grown = get(id);
+    assert_eq!(grown.updated, year + 5);
+    assert_ne!(grown.contents, first.contents);
+    // Nonsense is no date.
+    up("name=new.txt&modified=99999999999999", b"x");
+    let new = app.store.child_by_name(drive, None, "new.txt").unwrap().unwrap();
+    assert!(new.updated > year + 1000);
+
+    // Uploaded without a date: told later, for the contents it belongs to.
+    let date = |who, items: serde_json::Value| drive_api::date_items(&app, who, &body(serde_json::json!({ "drive": drive, "items": items })));
+    assert!(date(&anna, serde_json::json!([[new.id, new.contents, year]])).is_err());
+    assert_eq!(date(&user, serde_json::json!([[new.id, new.contents - 1, year]])).unwrap()["dated"], 0);
+    let plain = app.store.create_drive_folder(drive, None, "Plain", user.id).unwrap();
+    assert_eq!(date(&user, serde_json::json!([[new.id, new.contents, year], [plain, 0, year]])).unwrap()["dated"], 2);
+    let dated = get(new.id);
+    assert_eq!((dated.updated, dated.contents, dated.mark), (year, new.contents, new.mark));
+    assert_eq!((get(plain).updated, get(plain).contents), (year, 1));
+    // Never a later one.
+    assert_eq!(date(&user, serde_json::json!([[new.id, new.contents, year + 9]])).unwrap()["dated"], 0);
+}
+
+#[test]
 fn opendocument_files_are_copied_for_the_editors() {
     let (app, owner) = App::test();
     let anna = app.store.create_user("anna@example.com", "Anna", "pw", "user").unwrap();

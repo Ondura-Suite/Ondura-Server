@@ -339,6 +339,7 @@ pub(super) fn item_json(it: &crate::cloud::Item) -> Value {
         "contentType": it.content_type,
         "doc": it.doc_id,
         "updated": it.updated,
+        "contents": it.contents,
     })
 }
 
@@ -424,6 +425,7 @@ fn tree_text(app: &Shared, user: &User, query: &str) -> Result<Vec<u8>, (StatusC
         content_type: &'a str,
         doc: Option<i64>,
         updated: i64,
+        contents: i64,
     }
     let drive_id: i64 = query_param(query, "drive").and_then(|v| v.parse().ok()).ok_or_else(|| bad("drive required"))?;
     let role = role_at(app, user, drive_id, None)?;
@@ -441,7 +443,7 @@ fn tree_text(app: &Shared, user: &User, query: &str) -> Result<Vec<u8>, (StatusC
                 out.push(b',');
             }
             let it = &seen.item;
-            let line = Line { id: it.id, drive: it.drive_id, parent: it.parent_id, kind: &it.kind, name: &it.name, size: it.size, content_type: &it.content_type, doc: it.doc_id, updated: it.updated };
+            let line = Line { id: it.id, drive: it.drive_id, parent: it.parent_id, kind: &it.kind, name: &it.name, size: it.size, content_type: &it.content_type, doc: it.doc_id, updated: it.updated, contents: it.contents };
             serde_json::to_writer(&mut out, &line)?;
         }
         out.extend_from_slice(format!("],\"seq\":{seq}}}").as_bytes());
@@ -556,6 +558,9 @@ struct NewFolder {
     drive: i64,
     parent: Option<i64>,
     name: String,
+    /// The date the folder has on the computer it comes from.
+    #[serde(default)]
+    modified: Option<i64>,
 }
 
 pub fn create_folder(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
@@ -563,7 +568,8 @@ pub fn create_folder(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     if !role_at(app, user, b.drive, b.parent)?.can_write() {
         return Err(forbidden());
     }
-    let id = app.store.create_drive_folder(b.drive, b.parent, &b.name, user.id).map_err(internal)?;
+    let time = b.modified.and_then(crate::cloud::file_time);
+    let id = app.store.create_dated_folder(b.drive, b.parent, &b.name, user.id, time).map_err(internal)?;
     Ok(json!({ "id": id }))
 }
 
@@ -809,6 +815,8 @@ pub fn remove_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// they are made, such as call recordings); files grow to 4 GB this way.
 pub fn upload(app: &Shared, user: &User, query: &str, headers: &HeaderMap, body: &Bytes) -> Response {
     let json_err = |code: StatusCode, msg: &str| (code, axum::Json(json!({ "error": msg }))).into_response();
+    // The date the file has on the computer it comes from.
+    let time = query_param(query, "modified").and_then(|v| v.parse().ok()).and_then(crate::cloud::file_time);
     if let Some(item) = query_param(query, "append").and_then(|v| v.parse::<i64>().ok()) {
         let Ok(Some(it)) = app.store.drive_item(item) else { return json_err(StatusCode::NOT_FOUND, "not found") };
         if it.kind != "file" || app.store.item_creator(item).ok().flatten() != Some(user.id) || app.store.is_trashed(item).unwrap_or(true) {
@@ -835,11 +843,11 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &HeaderMap, body:
             let added = crate::filestore::append(&file_path(app, it.drive_id, item), body).map_err(anyhow::Error::from);
             added.and_then(|size| {
                 let size = i64::try_from(size)?;
-                app.store.set_contents(item, &Contents { size, content_type: &it.content_type, by: user.id.into(), time: None }, || Ok(())).map(|_| size)
+                app.store.set_contents(item, &Contents { size, content_type: &it.content_type, by: user.id.into(), time }, || Ok(())).map(|mark| (size, mark))
             })
         };
-        let size = match size {
-            Ok(size) => size,
+        let (size, contents) = match size {
+            Ok(stored) => stored,
             Err(e) => {
                 let (code, msg) = not_stored(e);
                 return json_err(code, &msg);
@@ -848,7 +856,7 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &HeaderMap, body:
         if !asked {
             ask_for_approval(app, it.drive_id, &[item], Some(user));
         }
-        return (StatusCode::OK, axum::Json(json!({ "id": item, "size": size }))).into_response();
+        return (StatusCode::OK, axum::Json(json!({ "id": item, "size": size, "contents": contents }))).into_response();
     }
     let Some(drive_id) = query_param(query, "drive").and_then(|v| v.parse::<i64>().ok()) else {
         return json_err(StatusCode::BAD_REQUEST, "drive required");
@@ -882,13 +890,39 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &HeaderMap, body:
         }
         Ok(())
     };
-    let stored = Upload::of(app, drive_id, body, content_type, user.id).and_then(|up| store_under(app, drive_id, parent, &name, up, may));
-    let item = match stored {
-        Ok(stored) => stored.id,
+    let stored = Upload::of(app, drive_id, body, content_type, user.id).and_then(|up| store_under(app, drive_id, parent, &name, Upload { time, ..up }, may));
+    let Stored { id: item, mark: contents, .. } = match stored {
+        Ok(stored) => stored,
         Err((code, msg)) => return json_err(code, &msg),
     };
     ask_for_approval(app, drive_id, &[item], Some(user));
-    (StatusCode::OK, axum::Json(json!({ "id": item }))).into_response()
+    (StatusCode::OK, axum::Json(json!({ "id": item, "contents": contents }))).into_response()
+}
+
+/// Files and folders dated in one request at most.
+const MOST_DATED: usize = 1000;
+
+#[derive(Deserialize)]
+struct DatesBody {
+    drive: i64,
+    /// `[id, contents, time]` each.
+    items: Vec<(i64, i64, i64)>,
+}
+
+/// POST /cloud/dates { drive, items: [[id, contents, time], …] } — Ondura
+/// Drive gives files and folders that were uploaded without it the date they
+/// have on the computer they come from. See
+/// [`crate::store::Store::date_items`].
+pub fn date_items(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
+    let b: DatesBody = parse(body)?;
+    if b.items.len() > MOST_DATED {
+        return Err(bad("too many items"));
+    }
+    let role = role_at(app, user, b.drive, None)?;
+    let writable: std::collections::HashSet<i64> = app.store.view(user.id, b.drive, None, role).map_err(internal)?.list.iter().filter(|s| s.role.can_write()).map(|s| s.item.id).collect();
+    let items: Vec<_> = b.items.into_iter().filter(|(id, _, time)| writable.contains(id) && crate::cloud::file_time(*time).is_some()).collect();
+    let dated = app.store.date_items(b.drive, &items).map_err(internal)?;
+    Ok(json!({ "dated": dated }))
 }
 
 /// Store a new file in a drive folder the caller can write to, under a name

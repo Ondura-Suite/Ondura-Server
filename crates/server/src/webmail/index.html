@@ -19523,7 +19523,7 @@ async function uploadFiles(files, parent, dirs) {
   for (const { file: f, dir } of list) {
     try {
       const target = dir ? await folderFor(dir) : into;
-      const q = `drive=${drive}` + (target ? `&parent=${target}` : "") + `&name=${encodeURIComponent(f.name)}`;
+      const q = `drive=${drive}` + (target ? `&parent=${target}` : "") + `&name=${encodeURIComponent(f.name)}` + (f.lastModified ? `&modified=${Math.floor(f.lastModified / 1000)}` : "");
       const res = await fetch("/mail/api/cloud/upload?" + q, { method: "POST", credentials: "same-origin", headers: { "X-Ondura-Mail": "1", "Content-Type": f.type || "application/octet-stream" }, body: f });
       if (!res.ok) { const d = await res.json().catch(() => null); throw new Error((d && d.error) || res.statusText); }
     } catch (e) { toast(e.message, true); }
@@ -21207,7 +21207,7 @@ async function drawChannelFiles(id, folder) {
   const up = $("#cfUp");
   if (up) up.onchange = guard(async () => {
     for (const f of up.files) {
-      const q = `drive=${r.drive}&parent=${at}&name=${encodeURIComponent(f.name)}`;
+      const q = `drive=${r.drive}&parent=${at}&name=${encodeURIComponent(f.name)}` + (f.lastModified ? `&modified=${Math.floor(f.lastModified / 1000)}` : "");
       const res = await fetch("/mail/api/cloud/upload?" + q, { method: "POST", credentials: "same-origin", headers: { "X-Ondura-Mail": "1", "Content-Type": f.type || "application/octet-stream" }, body: f });
       if (!res.ok) { let m = res.statusText; try { m = (await res.json()).error || m; } catch (x) {} throw new Error(m); }
     }

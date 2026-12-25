@@ -19,6 +19,7 @@ pub mod clients;
 pub mod chat;
 pub mod presence;
 pub mod polls;
+pub mod deletions;
 pub mod quarantine;
 pub mod recall;
 pub mod scim;
@@ -993,6 +994,9 @@ pub(crate) async fn jobs_loop(feeds: Arc<App>) -> Result<()> {
         // Mail held in the quarantine: tell the recipients.
         let app = feeds.clone();
         services::apart("the quarantine notices", async move { quarantine::notify(&app).await }).await;
+        // Many files deleted in a drive: tell its owner.
+        let app = feeds.clone();
+        services::apart("the notices about deleted files", async move { deletions::notify(&app).await }).await;
         // Directory sync from LDAP / AD when it is due.
         {
             let app = feeds.clone();

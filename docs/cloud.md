@@ -1218,12 +1218,13 @@ Items:
 | Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/mail/api/cloud/items?drive=&parent=` | List a folder's children (omit `parent` for the root); returns the breadcrumb, the caller's effective role, `requireApproval`, `canWrite`, `canManage` (may manage the folder's permissions), the library's `columns`, and per item `restricted`, `checkedOut`, `approval` and `fields` (values by column id). |
-| POST | `/mail/api/cloud/folder` | Create a folder (`{ "drive", "parent", "name" }`). |
+| POST | `/mail/api/cloud/folder` | Create a folder (`{ "drive", "parent", "name", "modified" }`; `modified`, optional, is the date it has on the computer it comes from, in Unix seconds). |
 | POST | `/mail/api/cloud/doc` | Create a document (`{ "drive", "parent", "name" }`); returns the item id and the collab `doc` id. |
 | POST | `/mail/api/cloud/rename` | Rename an item (`{ "item", "name" }`). |
 | POST | `/mail/api/cloud/move` | Move an item to another folder in the same drive (`{ "item", "parent" }`). |
 | POST | `/mail/api/cloud/delete` | Move an item (and its subtree) to the recycle bin (`{ "item" }`). |
-| POST | `/mail/api/cloud/upload?drive=&parent=&name=` | Upload a file; the body is the raw file content and `Content-Type` its type. Uploading over a same-name file overwrites it and keeps the previous contents as a version. |
+| POST | `/mail/api/cloud/upload?drive=&parent=&name=&modified=` | Upload a file; the body is the raw file content and `Content-Type` its type. `modified` (optional, Unix seconds) is the date the file has where it comes from; without it the file gets the time of the upload. Uploading over a same-name file overwrites it and keeps the previous contents as a version. A new name or place later leaves the date. |
+| POST | `/mail/api/cloud/dates` | Give files and folders back the date they have on the computer they come from: `{ "drive", "items": [[id, contents, time], …] }`, at most 1,000. Only an earlier date is taken, and only while the file has the contents the date belongs to (`contents` as listed). A folder with a date from a computer is listed with `contents` 1, otherwise with 0. |
 | GET | `/mail/api/cloud/download/{item}` | Download a file. Pictures (not SVG), PDFs and plain text, Markdown and CSV are served inline so they can be previewed; HTML, SVG and everything else always as a download. Every file response carries a sandbox Content-Security-Policy (PDFs one without script), so a stored file can never run script in the server's origin. |
 | GET | `/mail/api/cloud/zip?items=1,2,3` | Download several files (folders with everything in them) as one zip archive. Items the user can't see are left out; at most 1 GiB and 10,000 files in one archive. Above that there is none (`413`) rather than one with something missing. |
 

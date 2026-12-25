@@ -290,8 +290,16 @@ CREATE TABLE IF NOT EXISTS drive_items (
     updated_by INTEGER NOT NULL,
     trashed INTEGER NOT NULL DEFAULT 0,
     trashed_at INTEGER,
-    stamp INTEGER NOT NULL DEFAULT 0
+    stamp INTEGER NOT NULL DEFAULT 0,
+    contents INTEGER NOT NULL DEFAULT 0
 );
+CREATE TABLE IF NOT EXISTS drive_delete_notices (
+    drive_id INTEGER NOT NULL REFERENCES drives(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    last_sent INTEGER NOT NULL,
+    PRIMARY KEY (drive_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS drive_delete_notices_user ON drive_delete_notices(user_id);
 CREATE INDEX IF NOT EXISTS drive_items_loc ON drive_items(drive_id, parent_id);
 CREATE INDEX IF NOT EXISTS drive_items_parent ON drive_items(parent_id);
 CREATE INDEX IF NOT EXISTS drive_items_doc ON drive_items(doc_id);
