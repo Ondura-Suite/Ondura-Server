@@ -1022,12 +1022,15 @@ The Admin Center can be installed as an app of its own like the web app's
 apps (see *Installing the apps* in the web app guide). Beyond the command
 line it offers:
 
-- overview of storage, devices, the queue and the connection details for clients,
+- overview of storage (mailboxes, and files: personal drives and shared
+  libraries beside sites, with recycle bins and older versions), devices, the queue and the connection details for clients,
 - the **load** of the server on the overview: memory and CPU used by the Ondura
   process (CPU as a share of the whole machine, beside the machine's own), and
   the network throughput of the host (all interfaces but loopback; a process
-  can't be measured on its own here). Figures are sampled every 5 seconds from
-  `/proc` and the last 15 minutes are drawn as small charts that update while
+  can't be measured on its own here), and how full the disk with the data
+  directory is (and the one with the cloud files, when that is another).
+  Figures are sampled every 5 seconds from
+  `/proc` and the last 15 minutes of all but the disk are drawn as small charts that update while
   the overview is open (`GET /admin/api/system`). Only on Linux,
 - the **system status** on the overview (`GET /admin/api/health`, for admins
   with access to the settings), one line per check with a fix where one is

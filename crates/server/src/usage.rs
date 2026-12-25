@@ -1,5 +1,6 @@
 //! Storage usage of an account: how much its mail folders and its personal
-//! drive take up, for the overview in Settings and for the admin center.
+//! drive take up, for the overview in Settings and for the admin center, and
+//! what the files of the whole server do.
 
 use std::collections::HashMap;
 
@@ -55,7 +56,37 @@ pub struct StorageUsage {
     pub quota: i64,
 }
 
+/// What the files of the whole server take up, recycle bins and older
+/// versions included.
+#[derive(Debug, Clone, Serialize)]
+pub struct FilesUsage {
+    /// Personal drives and shared libraries that belong to no site.
+    pub drive: i64,
+    /// The libraries of sites and the files attached to their lists.
+    pub sites: i64,
+}
+
 impl Store {
+    /// The files of all accounts and sites, for the admin overview.
+    pub fn files_usage(&self) -> Result<FilesUsage> {
+        let db = self.db_read();
+        let sums = |size: &str, from: &str| -> Result<(i64, i64)> {
+            db.query_row(
+                &format!(
+                    "SELECT CAST(COALESCE(SUM(CASE WHEN s.drive_id IS NULL THEN {size} ELSE 0 END), 0) AS BIGINT), \
+                     CAST(COALESCE(SUM(CASE WHEN s.drive_id IS NULL THEN 0 ELSE {size} END), 0) AS BIGINT) \
+                     FROM {from} LEFT JOIN site_drives s ON s.drive_id = i.drive_id WHERE i.kind = 'file'"
+                ),
+                params![],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+        };
+        let now = sums("i.size", "drive_items i")?;
+        let versions = sums("v.size", "drive_items i JOIN drive_file_versions v ON v.item_id = i.id")?;
+        let attached: i64 = db.query_row("SELECT CAST(COALESCE(SUM(size), 0) AS BIGINT) FROM site_list_files", params![], |r| r.get(0))?;
+        Ok(FilesUsage { drive: now.0 + versions.0, sites: now.1 + versions.1 + attached })
+    }
+
     /// Drive usage of every account's personal drive, keyed by account id.
     pub fn drive_usage_by_owner(&self) -> Result<HashMap<i64, i64>> {
         let db = self.db_read();
@@ -143,5 +174,18 @@ mod tests {
         assert_eq!(usage.largest[0].name, "a.bin");
         assert!(usage.largest[1].trashed);
         assert_eq!(s.drive_usage_by_owner().unwrap().get(&user.id), Some(&400));
+
+        // The whole server: a library counts as files until a site has it.
+        let lib = s.create_library(user.id, "Marketing").unwrap();
+        let c = s.create_drive_file(lib, None, "c.bin", 1000, "application/octet-stream", user.id).unwrap();
+        s.db()
+            .execute("INSERT INTO drive_file_versions (item_id, size, content_type, created, created_by) VALUES (?1, 7, '', 0, ?2)", crate::db::params![c, user.id])
+            .unwrap();
+        let all = s.files_usage().unwrap();
+        assert_eq!((all.drive, all.sites), (1457, 0));
+        let site = s.create_site(user.id, "Marketing", "").unwrap();
+        s.add_site_drive(site, lib).unwrap();
+        let all = s.files_usage().unwrap();
+        assert_eq!((all.drive, all.sites), (450, 1007));
     }
 }

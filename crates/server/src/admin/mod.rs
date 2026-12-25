@@ -627,6 +627,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             let users = store.users().map_err(internal)?;
             let stats = store.user_stats().map_err(internal)?;
             let used: i64 = stats.values().map(|s| s.1).sum();
+            let files = if app.cfg.cloud.enabled { Some(store.files_usage().map_err(internal)?) } else { None };
             let devices = store.devices(None).map_err(internal)?;
             let (queued, deferred) = store.queue_length().map_err(internal)?;
             let active_devices = devices.iter().filter(|d| crate::store::now() - d.last_seen < 7 * 86_400).count();
@@ -641,6 +642,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 "rooms": users.iter().filter(|u| u.kind == "room").count(),
                 "domains": store.domains().map_err(internal)?.len(),
                 "storage": used,
+                "files": files,
                 "devices": devices.len(),
                 "activeDevices": active_devices,
                 "queue": queued,
@@ -657,7 +659,11 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             }))
         }
 
-        ("GET", ["system"]) => Ok(crate::sysmon::snapshot()),
+        ("GET", ["system"]) => {
+            let mut v = crate::sysmon::snapshot();
+            v["disks"] = json!(crate::health::disks(app));
+            Ok(v)
+        },
         ("GET", ["health"]) => Ok(json!({ "checks": crate::health::checks(app) })),
 
         // -------------------------------------------------------- mailboxes
@@ -2330,6 +2336,11 @@ mod tests {
         assert_eq!(v["domains"][0]["name"], "example.com");
         let (_, v, _) = req(&app, "GET", "/admin/api/overview", Some(&c), Value::Null).await;
         assert_eq!(v["mailboxes"], 2);
+        assert_eq!(v["files"], json!({ "drive": 0, "sites": 0 }));
+        std::fs::create_dir_all(&app.cfg.data_dir).unwrap();
+        let (_, v, _) = req(&app, "GET", "/admin/api/system", Some(&c), Value::Null).await;
+        assert_eq!(v["disks"][0]["id"], "data");
+        assert!(v["disks"][0]["total"].as_u64() > v["disks"][0]["free"].as_u64());
         let (s, _, _) = req(&app, "DELETE", &format!("/admin/api/mailboxes/{}", user.id), Some(&c), Value::Null).await;
         assert_eq!(s, StatusCode::BAD_REQUEST);
         let (s, _, _) = req(&app, "GET", "/admin/api/overview", None, Value::Null).await;

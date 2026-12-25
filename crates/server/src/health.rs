@@ -92,11 +92,42 @@ fn dir_check(id: &str, dir: &Path) -> Value {
         values["owner"] = json!(user_name(meta.uid()).unwrap_or_else(|| meta.uid().to_string()));
         return check(id, "warn", values);
     }
-    if total > 0 && (free < LOW_SPACE || (free as f64) < LOW_SHARE * total as f64) {
+    if low_space(free, total) {
         values["problem"] = json!("space");
         return check(id, "warn", values);
     }
     check(id, "ok", values)
+}
+
+/// Whether so little is free that the disk check warns.
+fn low_space(free: u64, total: u64) -> bool {
+    total > 0 && (free < LOW_SPACE || (free as f64) < LOW_SHARE * total as f64)
+}
+
+/// The disks the server stores on, for the load card: the one with the data
+/// directory, and the one with the files when that is another.
+pub fn disks(app: &App) -> Vec<Value> {
+    use std::os::unix::fs::MetadataExt;
+    let cfg = &app.cfg;
+    let mut dirs = vec![("data", cfg.data_dir.clone())];
+    if cfg.cloud.enabled {
+        dirs.push(("files", cfg.cloud.files_dir(&cfg.data_dir)));
+    }
+    let mut seen = Vec::new();
+    let mut out = Vec::new();
+    for (id, dir) in dirs {
+        // (The files directory is only made with the first file.)
+        let Ok(device) = std::fs::metadata(&dir).map(|m| m.dev()) else { continue };
+        if seen.contains(&device) {
+            continue;
+        }
+        seen.push(device);
+        // (Not every file system says how large it is.)
+        if let Some((free, total)) = disk_space(&dir).filter(|(_, total)| *total > 0) {
+            out.push(json!({ "id": id, "free": free, "total": total, "low": low_space(free, total) }));
+        }
+    }
+    out
 }
 
 /// Free and total bytes of the file system holding `dir`.
