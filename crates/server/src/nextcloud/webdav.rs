@@ -41,6 +41,9 @@ const MAX_ASKED: usize = 1024 * 1024;
 const MAX_LIST: usize = 64 * 1024 * 1024;
 /// The most items one COPY makes.
 const MOST_COPIED: usize = 10_000;
+/// The colour of the tag on the profile folders, as Nextcloud says it: the apps
+/// put the `#` in front.
+const PROFILE_COLOR: &str = "0F6CBD";
 /// The most properties one PROPPATCH changes.
 const MOST_PROPERTIES: usize = 100;
 
@@ -615,6 +618,20 @@ pub(super) enum What<'a> {
     Sites { tag: String },
 }
 
+/// The tag that marks a profile folder in the apps, in the language of the
+/// account. Nobody can take it off.
+fn profile_tag(c: &Ctx) -> anyhow::Result<String> {
+    let language = c.app.store.settings(c.user.id)?.language.unwrap_or_default();
+    let name = match language.as_str() {
+        l if l.starts_with("de") => "Profilordner".to_string(),
+        l => crate::i18n::text(crate::i18n::Ui::WebApp, l, "pfBadge").unwrap_or_else(|| "Profile folder".into()),
+    };
+    Ok(format!(
+        "<nc:system-tags><nc:system-tag oc:can-assign=\"false\" oc:id=\"1\" oc:user-assignable=\"false\" oc:user-visible=\"true\" nc:color=\"{PROFILE_COLOR}\">{}</nc:system-tag></nc:system-tags>",
+        escape(&name)
+    ))
+}
+
 /// An answer with an entry for each file and folder.
 pub(super) struct Listing<'a> {
     c: &'a Ctx<'a>,
@@ -627,6 +644,10 @@ pub(super) struct Listing<'a> {
     /// Nextcloud says it).
     free: Option<i64>,
     owner: String,
+    /// The backups of a computer's own folders, which stay where they are.
+    profiles: HashSet<i64>,
+    /// The tag they have in the apps.
+    profile_tag: String,
 }
 
 impl<'a> Listing<'a> {
@@ -635,7 +656,9 @@ impl<'a> Listing<'a> {
     pub fn new(c: &'a Ctx<'a>, wanted: Option<Vec<String>>) -> Answer<Listing<'a>> {
         let owner = format!("<oc:owner-id>{}</oc:owner-id><oc:owner-display-name>{}</oc:owner-display-name>", escape(&c.user.email), escape(&c.user.name));
         let favorites = c.app.store.favorite_ids(c.user.id)?.into_iter().collect();
-        Ok(Listing { c, list: List::new(), wanted, favorites, linked: HashMap::new(), free: None, owner })
+        let profiles: HashSet<i64> = c.app.store.profile_folders(c.personal)?.into_keys().collect();
+        let profile_tag = if profiles.is_empty() { String::new() } else { profile_tag(c)? };
+        Ok(Listing { c, list: List::new(), wanted, favorites, linked: HashMap::new(), free: None, owner, profiles, profile_tag })
     }
 
     fn is_linked(&mut self, it: &Item) -> Answer<bool> {
@@ -670,7 +693,11 @@ impl<'a> Listing<'a> {
             What::Folder(it, below) => folder_tag(it.id, *below),
             What::Top { tag, .. } | What::Sites { tag } => tag.clone(),
         };
+        let profile = folder && it.is_some_and(|i| self.profiles.contains(&i.id));
         let perms = match what {
+            // Without "delete", "rename" and "move" the apps don't offer them, and
+            // a sync client brings the folder back when it is gone on the device.
+            What::Folder(..) if profile && write => "RGCK",
             What::File(_) => if write { "RGDNVW" } else { "G" },
             What::Folder(..) => if write { "RGDNVCK" } else { "G" },
             What::Top { perms, .. } => perms,
@@ -730,6 +757,9 @@ impl<'a> Listing<'a> {
             None => false,
         };
         p.push_str(if linked { "<oc:share-types><oc:share-type>3</oc:share-type></oc:share-types>" } else { "<oc:share-types/>" });
+        if profile {
+            p.push_str(&self.profile_tag);
+        }
         p.push_str("</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>");
         self.list.push(&p)
     }
@@ -785,6 +815,13 @@ fn propfind(c: &Ctx, place: Place, headers: &HeaderMap, body: &Bytes) -> Answer 
             if t.is_home() {
                 let mut all = Tag::new("home");
                 all.add("", &tag);
+                // A folder that is locked or released is news as well: the
+                // clients look at its permissions only then.
+                let mut locked: Vec<i64> = out.profiles.iter().copied().collect();
+                locked.sort_unstable();
+                for id in locked {
+                    all.add("\nprofile", &id.to_string());
+                }
                 let (sites, dirs) = sites(c)?;
                 if let (What::Sites { tag }, false) = (&sites, dirs.is_empty()) {
                     all.add(LIBRARIES_DIR, tag);
@@ -1145,8 +1182,14 @@ fn delete(c: &Ctx, t: &Target) -> Answer {
 /// would be emptied there as well.
 fn may_go(c: &Ctx, it: &Item) -> Result<(), (StatusCode, String)> {
     ensure_unlocked(c.app, c.user, it.id)?;
-    drive_api::guard_profile(c.app, it, false)?;
+    stays(c, it)?;
     ensure_nothing_closed(c.app, c.user, it)
+}
+
+/// Refuses to delete, rename or move the backup of a computer's own folder: the
+/// apps are told that they may not (`403`).
+fn stays(c: &Ctx, it: &Item) -> Result<(), (StatusCode, String)> {
+    drive_api::guard_profile(c.app, it, false).map_err(|(code, why)| (if code == StatusCode::CONFLICT { StatusCode::FORBIDDEN } else { code }, why))
 }
 
 /// What a MOVE or COPY replaces. It goes to the recycle bin under the same rules
@@ -1196,7 +1239,7 @@ fn rename(c: &Ctx, src: &Target, headers: &HeaderMap) -> Answer {
     }
     let it = src.item()?;
     ensure_unlocked(c.app, c.user, it.id)?;
-    drive_api::guard_profile(c.app, it, false)?;
+    stays(c, it)?;
     let dst = c.destination(headers)?;
     if dst.is_in(it) {
         return Err(StatusCode::FORBIDDEN.into());

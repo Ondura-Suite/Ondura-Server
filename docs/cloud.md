@@ -1328,7 +1328,7 @@ when the backup ends; table `drive_profile_folders`, one row per computer).
 Listings of the top of the drive mark them with `profile: { kind, devices:
 [{ name, at }] }`; Files shows them with the icon of their kind and a "Profile
 folder" badge, always first in the list. The folder itself can't be deleted,
-renamed or moved (`409`, also through the API); what is inside it is changed
+renamed or moved (`409`, also through the API, `403` for the Nextcloud apps); what is inside it is changed
 as usual. The lock ends when the backup ends, when a computer that hasn't
 reported for a week is released in the web app (the folder's menu, "Profile
 folder"), or by itself after 30 days without a report (the app reports every

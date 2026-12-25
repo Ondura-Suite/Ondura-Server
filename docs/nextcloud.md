@@ -88,7 +88,8 @@ upload reliably.
     ones the apps read: `oc:id` and `oc:fileid`, `oc:permissions`, `oc:size`
     (for folders the size of everything in them), `oc:favorite`,
     `nc:has-preview`, `oc:owner-id`, `oc:owner-display-name`,
-    `oc:share-types`, `d:displayname`, and `d:quota-used-bytes` /
+    `oc:share-types`, `nc:system-tags` (only on profile folders, see *Folder
+    layout*), `d:displayname`, and `d:quota-used-bytes` /
     `d:quota-available-bytes` on folders (the free space of the personal
     drive, `-3` for no limit). Files a client stored without a type are
     reported with the type their name gives, so the apps know a photo is a
@@ -204,8 +205,16 @@ upload reliably.
 - Online documents have no contents a file could have and aren't listed. Of
   several items with one name in a folder, which the web app allows, the oldest
   is listed.
-- The backup of a computer's own folders (see `cloud.md`) can't be deleted or
-  moved: that would empty them on the computer.
+- The backup of a computer's own folders (*Profile folders* in `cloud.md`)
+  can't be deleted, renamed or moved (`403`): that would empty them on the
+  computer. What is inside is changed as usual. The apps see it: the folder's
+  `oc:permissions` are `RGCK`, so they don't offer those actions, and the
+  desktop client brings the folder back with everything in it when it was
+  deleted on the device. The folder also has a coloured tag, *Profile
+  folder* in the account's language (`nc:system-tags`), which the apps show in
+  their file lists and nobody can take off. The colour of the folder symbol
+  itself is a matter of each app, a server can't set it. Locking and
+  releasing changes the ETag of the home, so the clients notice.
 - Personal-drive uploads are checked against the account's quota; libraries are
   not metered.
 

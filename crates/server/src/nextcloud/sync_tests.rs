@@ -421,3 +421,64 @@ async fn the_recycle_bin_of_the_apps_has_the_rules_of_the_web_app() {
     assert_eq!(his.get("Ondura Sites/Team/a.txt").await.body, "new");
     assert_eq!(his.get("Ondura Sites/Team/a (2).txt").await.body, "1");
 }
+
+#[tokio::test]
+async fn profile_folders_are_marked_and_stay() {
+    let server = Server::new();
+    let store = &server.app.store;
+    let mine = Device::of(&server, &server.owner);
+    for folder in ["Desktop", "Photos"] {
+        assert_eq!(mine.send("MKCOL", &mine.address(folder), &[], "").await.status, CREATED);
+    }
+    assert_eq!(mine.put("Desktop/a.txt", "a").await, CREATED);
+    let entry = async |list: &str, name: &str| {
+        let list = mine.list(list).await.body;
+        list.split("<d:response>").find(|r| r.contains(&format!("<d:displayname>{name}</d:displayname>"))).unwrap().to_string()
+    };
+    let desktop = store.ensure_personal_drive(server.owner.id).and_then(|d| store.way_down(d, None, "Desktop")).unwrap()[0].id;
+    let before = mine.tag("").await;
+    assert!(entry("", "Desktop").await.contains("<oc:permissions>RGDNVCK<"));
+
+    store.set_profile_folder(desktop, "PC-1", "desktop", true).unwrap();
+    // The clients only look again when the folder above has another tag.
+    let locked = mine.tag("").await;
+    assert_ne!(locked, before);
+    let it = entry("", "Desktop").await;
+    assert!(it.contains("<oc:permissions>RGCK<") && it.contains(">Profile folder</nc:system-tag>"), "{it}");
+    assert_eq!(it.matches("oc:can-assign=\"false\"").count(), 1);
+    // The same when it is asked for alone, and nothing of it on the others.
+    assert!(entry("Desktop", "Desktop").await.contains("<oc:permissions>RGCK<"));
+    for other in [entry("", "Photos").await, entry("Desktop", "a.txt").await] {
+        assert!(other.contains("DNV") && !other.contains("system-tag"), "{other}");
+    }
+    // Another computer, or the next report, is no news.
+    store.set_profile_folder(desktop, "PC-2", "desktop", true).unwrap();
+    assert_eq!(mine.tag("").await, locked);
+    let mut st = store.settings(server.owner.id).unwrap();
+    for (language, name) in [("de", "Profilordner"), ("fr", "Dossier de profil")] {
+        st.language = Some(language.into());
+        store.set_settings(server.owner.id, &st).unwrap();
+        assert!(entry("", "Desktop").await.contains(&format!(">{name}</nc:system-tag>")));
+    }
+
+    // It stays, also under something that would take its place.
+    assert_eq!(mine.send("DELETE", &mine.address("Desktop"), &[], "").await.status, StatusCode::FORBIDDEN);
+    assert_eq!(mine.go("MOVE", "Desktop", "Old").await, StatusCode::FORBIDDEN);
+    assert_eq!(mine.go("MOVE", "Desktop", "Photos/Desktop").await, StatusCode::FORBIDDEN);
+    assert_eq!(mine.go("MOVE", "Photos", "Desktop").await, StatusCode::FORBIDDEN);
+    assert_eq!(mine.list("").await.names(), ["Desktop", "Photos"]);
+    assert_eq!(mine.get("Desktop/a.txt").await.body, "a");
+    // What is inside is changed as usual.
+    assert_eq!(mine.put("Desktop/b.txt", "b").await, CREATED);
+    assert_eq!(mine.go("MOVE", "Desktop/b.txt", "Desktop/c.txt").await, CREATED);
+    assert_eq!(mine.send("DELETE", &mine.address("Desktop/c.txt"), &[], "").await.status, REPLACED);
+
+    // Once the backup ends it is a folder like the others.
+    for device in ["PC-1", "PC-2"] {
+        store.set_profile_folder(desktop, device, "desktop", false).unwrap();
+    }
+    let it = entry("", "Desktop").await;
+    assert!(it.contains("<oc:permissions>RGDNVCK<") && !it.contains("system-tag"), "{it}");
+    assert_ne!(mine.tag("").await, locked);
+    assert_eq!(mine.send("DELETE", &mine.address("Desktop"), &[], "").await.status, REPLACED);
+}
