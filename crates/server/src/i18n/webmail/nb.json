@@ -1893,6 +1893,7 @@
 "pfK_pictures": "Bilder",
 "pfK_music": "Musikk",
 "pfK_videos": "Videoer",
+"pfK_downloads": "Nedlastinger",
 "pfLocked": "Profilmapper kan ikke slettes, gis nytt navn eller flyttes. Slå først av sikkerhetskopien i Ondura Drive.",
 "pfMenu": "Profilmappe",
 "pfSeen": "sist meldt {d}",

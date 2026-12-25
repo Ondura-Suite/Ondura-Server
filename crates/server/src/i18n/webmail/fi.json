@@ -1893,6 +1893,7 @@
 "pfK_pictures": "Kuvat",
 "pfK_music": "Musiikki",
 "pfK_videos": "Videot",
+"pfK_downloads": "Lataukset",
 "pfLocked": "Profiilikansioita ei voi poistaa, nimetä uudelleen tai siirtää. Poista niiden varmuuskopiointi ensin käytöstä Ondura Drivessa.",
 "pfMenu": "Profiilikansio",
 "pfSeen": "viimeksi ilmoitettu {d}",

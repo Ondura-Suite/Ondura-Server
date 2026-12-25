@@ -58,7 +58,7 @@ macro_rules! symbols {
     };
 }
 symbols!(
-    "board", "calendar", "code", "contacts", "desktop", "diagram", "doc", "documents", "file", "folder", "image", "mail", "music", "pdf", "pictures", "sheets", "sites",
+    "board", "calendar", "code", "contacts", "desktop", "diagram", "doc", "documents", "downloads", "file", "folder", "image", "mail", "music", "pdf", "pictures", "sheets", "sites",
     "slides", "sound", "text", "video", "videos", "zip"
 );
 pub(crate) const SERVICE_WORKER: &str = include_str!("sw.js");

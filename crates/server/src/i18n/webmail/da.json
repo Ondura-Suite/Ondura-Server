@@ -1893,6 +1893,7 @@
 "pfK_pictures": "Billeder",
 "pfK_music": "Musik",
 "pfK_videos": "Videoer",
+"pfK_downloads": "Overførsler",
 "pfLocked": "Profilmapper kan ikke slettes, omdøbes eller flyttes. Slå først deres sikkerhedskopi fra i Ondura Drive.",
 "pfMenu": "Profilmappe",
 "pfSeen": "sidst meldt {d}",

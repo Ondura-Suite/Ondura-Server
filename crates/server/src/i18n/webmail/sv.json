@@ -1893,6 +1893,7 @@
 "pfK_pictures": "Bilder",
 "pfK_music": "Musik",
 "pfK_videos": "Videoklipp",
+"pfK_downloads": "Hämtade filer",
 "pfLocked": "Profilmappar kan inte tas bort, byta namn eller flyttas. Stäng först av deras säkerhetskopiering i Ondura Drive.",
 "pfMenu": "Profilmapp",
 "pfSeen": "senast rapporterad {d}",

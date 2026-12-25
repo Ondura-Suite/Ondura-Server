@@ -1893,6 +1893,7 @@
 "pfK_pictures": "Obrázky",
 "pfK_music": "Hudba",
 "pfK_videos": "Videa",
+"pfK_downloads": "Stažené soubory",
 "pfLocked": "Složky profilu nelze smazat, přejmenovat ani přesunout. Nejprve vypněte jejich zálohu v Ondura Drive.",
 "pfMenu": "Složka profilu",
 "pfSeen": "naposledy hlášeno {d}",

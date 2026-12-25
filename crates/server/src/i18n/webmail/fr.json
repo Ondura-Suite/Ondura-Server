@@ -1893,6 +1893,7 @@
 "pfK_pictures": "Images",
 "pfK_music": "Musique",
 "pfK_videos": "Vidéos",
+"pfK_downloads": "Téléchargements",
 "pfLocked": "Les dossiers de profil ne peuvent pas être supprimés, renommés ou déplacés. Désactivez d’abord leur sauvegarde dans Ondura Drive.",
 "pfMenu": "Dossier de profil",
 "pfSeen": "dernier signalement {d}",

@@ -1893,6 +1893,7 @@
 "pfK_pictures": "Imágenes",
 "pfK_music": "Música",
 "pfK_videos": "Vídeos",
+"pfK_downloads": "Descargas",
 "pfLocked": "Las carpetas de perfil no se pueden eliminar, cambiar de nombre ni mover. Desactiva primero su copia en Ondura Drive.",
 "pfMenu": "Carpeta de perfil",
 "pfSeen": "último aviso {d}",

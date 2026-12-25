@@ -1893,6 +1893,7 @@
 "pfK_pictures": "Obrazy",
 "pfK_music": "Muzyka",
 "pfK_videos": "Wideo",
+"pfK_downloads": "Pobrane",
 "pfLocked": "Folderów profilu nie można usuwać, zmieniać ich nazw ani przenosić. Najpierw wyłącz ich kopię w Ondura Drive.",
 "pfMenu": "Folder profilu",
 "pfSeen": "ostatnio zgłoszony {d}",

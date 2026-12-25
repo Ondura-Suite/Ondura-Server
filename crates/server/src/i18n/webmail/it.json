@@ -1893,6 +1893,7 @@
 "pfK_pictures": "Immagini",
 "pfK_music": "Musica",
 "pfK_videos": "Video",
+"pfK_downloads": "Download",
 "pfLocked": "Le cartelle del profilo non si possono eliminare, rinominare o spostare. Disattiva prima il loro backup in Ondura Drive.",
 "pfMenu": "Cartella del profilo",
 "pfSeen": "ultima segnalazione {d}",

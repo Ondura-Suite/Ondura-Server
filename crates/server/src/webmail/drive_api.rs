@@ -2298,7 +2298,8 @@ struct FavBody {
 #[derive(Deserialize)]
 struct ProfileBody {
     item: i64,
-    /// `desktop`, `documents`, `pictures`, `music` or `videos`.
+    /// `desktop`, `documents`, `pictures`, `music`, `videos` or
+    /// `downloads`.
     #[serde(default)]
     kind: String,
     /// The computer's name.
@@ -2320,7 +2321,7 @@ pub fn set_profile_folder(app: &Shared, user: &User, body: &Bytes) -> ApiResult 
         return Err(bad("device required"));
     }
     if b.on {
-        if it.kind != "folder" || it.parent_id.is_some() || !matches!(b.kind.as_str(), "desktop" | "documents" | "pictures" | "music" | "videos") {
+        if it.kind != "folder" || it.parent_id.is_some() || !matches!(b.kind.as_str(), "desktop" | "documents" | "pictures" | "music" | "videos" | "downloads") {
             return Err(bad("not a profile folder"));
         }
         let personal = app.store.list_drives(user.id).map_err(internal)?.iter().any(|d| d.id == it.drive_id && d.kind == "personal");

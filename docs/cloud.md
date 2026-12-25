@@ -1319,10 +1319,11 @@ them under **Favorites** (`POST /mail/api/cloud/favorite` with
 `favorite`).
 
 **Profile folders**: the Ondura Drive desktop app backs up Desktop, Documents,
-Pictures, Music and Videos of a computer into folders of the same name at the
-top of the personal drive, and reports each of them
+Pictures, Music, Videos and Downloads of a computer into folders of the same
+name at the top of the personal drive, and reports each of them
 (`POST /mail/api/cloud/profile-folder` with `{ "item", "kind", "device", "on" }`,
-`kind` one of `desktop`, `documents`, `pictures`, `music`, `videos`; `on: false`
+`kind` one of `desktop`, `documents`, `pictures`, `music`, `videos`,
+`downloads`; `on: false`
 when the backup ends; table `drive_profile_folders`, one row per computer).
 Listings of the top of the drive mark them with `profile: { kind, devices:
 [{ name, at }] }`; Files shows them with the icon of their kind and a "Profile
