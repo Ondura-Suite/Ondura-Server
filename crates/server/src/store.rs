@@ -3192,6 +3192,12 @@ impl Store {
         self.db_read().query_row("SELECT updated FROM avatars WHERE user_id = ?1", [user_id], |r| r.get(0)).optional()
     }
 
+    /// The same for every account that has one.
+    pub fn avatars_updated(&self) -> Result<HashMap<i64, i64>> {
+        let list: Vec<(i64, i64)> = self.db_read().query_all("SELECT user_id, updated FROM avatars", params![], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(list.into_iter().collect())
+    }
+
     /// The same for all members of a library who have one.
     pub fn member_avatars(&self, drive_id: i64) -> Result<HashMap<i64, i64>> {
         let list = self.db_read().query_all("SELECT a.user_id, a.updated FROM drive_members m JOIN avatars a ON a.user_id = m.user_id WHERE m.drive_id = ?1", [drive_id], |r| Ok((r.get(0)?, r.get(1)?)))?;

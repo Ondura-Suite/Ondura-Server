@@ -412,6 +412,8 @@ Notes:
 
 The Admin Center lists them under *Accounts*. An Ondura account is the sign-in for the whole suite (mail, files, Office, chat, Meet), not only for mail; an account can exist without a mailbox. Its sign-in name has the form `name@domain`, like a user principal name (UPN) at Microsoft, and is usually also its primary mail address.
 
+The list shows each account with its picture. Click a column heading to sort. Tick accounts to enable, disable or delete several at once; what can't be changed (an account on litigation hold, say) is named afterwards, and your own account can't be ticked.
+
 For a fresh server, the quickest start is one command, which creates your mail domain (derived from the host name, or pass `--domain`) and an admin mailbox with a generated password:
 
 ```sh

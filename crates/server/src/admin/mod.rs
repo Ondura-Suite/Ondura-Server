@@ -673,6 +673,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             let stats = store.user_stats().map_err(internal)?;
             let drives = store.drive_usage_by_owner().map_err(internal)?;
             let rooms = store.room_infos().map_err(internal)?;
+            let avatars = store.avatars_updated().map_err(internal)?;
             let scope = scope("mailboxes");
             let list: Vec<Value> = store
                 .users()
@@ -682,6 +683,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
                 .map(|u| {
                     let mut v = user_json(app, u, Some(stats.get(&u.id).copied().unwrap_or((0, 0))));
                     v["driveUsed"] = json!(drives.get(&u.id).copied().unwrap_or(0));
+                    v["avatar"] = json!(avatars.get(&u.id).copied());
                     if let Some(r) = rooms.get(&u.id) {
                         v["room"] = json!(r);
                     }

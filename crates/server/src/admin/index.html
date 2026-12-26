@@ -224,6 +224,22 @@ td .sub, .muted { color: var(--muted); font-size: 12.5px; }
 .badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
 .clacc { display: flex; gap: 10px; align-items: center; }
 .clacc .avatar { cursor: default; }
+/* The list of accounts: commands above, then search and filters, then the table. */
+.cmdbar { gap: 2px; }
+.cmdbar .btn.primary { margin-right: 6px; }
+.toolbar .search.lead-search { margin-left: 0; }
+.listcount { margin: 0 0 8px 2px; }
+.colhead { display: flex; align-items: center; gap: 12px; }
+.sortbtn { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; }
+.sortbtn:hover { color: var(--text); }
+.sortbtn svg { width: 13px; height: 13px; display: block; }
+.colhead input, .pick { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--accent-solid); cursor: pointer; }
+.pick:disabled { cursor: default; opacity: .4; }
+.pick + .avatar { margin-left: 2px; }
+.rowlink { padding: 0; border: 0; background: none; font: inherit; color: var(--tint); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
+tr.click:hover .rowlink { text-decoration: underline; }
+table.list tbody tr.picked { background: var(--tint-soft); }
+.only-sm { display: none; }
 .dvicon { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 9px; background: var(--tint-soft); color: var(--tint); }
 .dvicon svg { width: 18px; height: 18px; }
 .devacts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
@@ -365,6 +381,7 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
   main { padding: 16px 14px calc(32px + env(safe-area-inset-bottom)); }
   main h1 { font-size: 21px; }
   .hide-sm { display: none; }
+  .only-sm { display: block; }
   .kv { grid-template-columns: 1fr; }
   .kv > div { min-width: 0; overflow-wrap: anywhere; }
   .kv div:nth-child(odd) { margin-top: 6px; }
@@ -784,6 +801,7 @@ const T = {
     newPassword: "Neues Kennwort", setPassword: "Kennwort festlegen", generatePassword: "Kennwort erzeugen", passwordShown: "Das Kennwort wird nur jetzt angezeigt:",
     forwardTo: "Weiterleiten an", keepCopy: "Kopie im Postfach behalten", fullAccess: "Vollzugriff", sendAs: "Senden als", grant: "Berechtigung erteilen",
     grantee: "Benutzer", permsLead: "Wer darf dieses Postfach öffnen oder in seinem Namen senden?", items: "Elemente", unread: "Ungelesen", size: "Größe",
+    accEnable: "Aktivieren", accDisable: "Deaktivieren", accSelectAll: "Alle auswählen", accCount: "Gefundene Konten: {n}", accSelected: "{n} ausgewählt", accDisableAsk: "Ausgewählte Konten deaktivieren ({n})? Diese Personen können sich dann nicht mehr anmelden.", accDeleteAsk: "Ausgewählte Konten wirklich löschen ({n})? Alle Inhalte gehen verloren.",
     confirmDelete: "Wirklich löschen? Alle Inhalte gehen verloren.", saved: "Gespeichert", deleted: "Gelöscht", passwordOptional: "Kennwort (leer = erzeugen)",
     addDomain: "Domäne hinzufügen", domainsLead: "Domänen, für die der Server E-Mail annimmt. Trage die DNS-Einträge bei deinem DNS-Anbieter ein.",
     domainName: "Domänenname", dnsRecords: "DNS-Einträge", record: "Eintrag", value: "Wert", purpose: "Zweck", regenerateDkim: "DKIM-Schlüssel neu erzeugen",
@@ -1004,6 +1022,7 @@ const T = {
     newPassword: "New password", setPassword: "Set password", generatePassword: "Generate password", passwordShown: "The password is only shown now:",
     forwardTo: "Forward to", keepCopy: "Keep a copy in the mailbox", fullAccess: "Full access", sendAs: "Send as", grant: "Grant permission",
     grantee: "User", permsLead: "Who may open this mailbox or send on its behalf?", items: "Items", unread: "Unread", size: "Size",
+    accEnable: "Enable", accDisable: "Disable", accSelectAll: "Select all", accCount: "Accounts found: {n}", accSelected: "{n} selected", accDisableAsk: "Disable the selected accounts ({n})? These people can then no longer sign in.", accDeleteAsk: "Delete the selected accounts for good ({n})? All content will be lost.",
     confirmDelete: "Delete for good? All content will be lost.", saved: "Saved", deleted: "Deleted", passwordOptional: "Password (empty = generate)",
     addDomain: "Add domain", domainsLead: "Domains the server accepts mail for. Add the DNS records at your DNS provider.",
     domainName: "Domain name", dnsRecords: "DNS records", record: "Record", value: "Value", purpose: "Purpose", regenerateDkim: "Regenerate DKIM key",
@@ -1458,34 +1477,112 @@ async function drawLoad() {
 let mailboxFilter = "all";
 let mailboxSearch = "";
 let mailboxCache = [];
+let mailboxSort = { by: "name", desc: false };
+// The ticked accounts. Only ones the list shows: nothing out of sight is changed.
+let mailboxPicked = new Set();
+const mailboxEdit = () => pageLevel("mailboxes") === "edit";
+const MAILBOX_COLUMNS = [
+  { by: "name", label: "name", key: (m) => m.name || m.email },
+  { by: "email", label: "email", key: (m) => m.email, cls: "hide-sm" },
+  { by: "type", label: "type", key: (m) => kindLabel(m.kind), cls: "hide-sm" },
+  { by: "used", label: "used", key: (m) => m.used + (m.driveUsed || 0) },
+  { by: "status", label: "status", key: (m) => m.enabled ? 0 : 1 },
+];
 async function pageMailboxes() {
   mailboxCache = await api("GET", "/mailboxes");
+  const edit = mailboxEdit();
   main().innerHTML = heading(t("mailboxes"), t("mailboxesLead")) +
-    '<div class="toolbar"><button class="btn primary" id="addMb">' + icon("plus") + esc(t("addMailbox")) + "</button>" +
-    '<button class="btn ghost" id="refreshMb">' + icon("refresh") + esc(t("refresh")) + "</button>" +
+    '<div class="toolbar cmdbar">' + (edit ? '<button class="btn primary" id="addMb">' + icon("plus") + esc(t("addMailbox")) + "</button>" +
+      '<button class="btn ghost" id="mbOn">' + icon("check") + esc(t("accEnable")) + "</button>" +
+      '<button class="btn ghost" id="mbOff">' + icon("ban") + esc(t("accDisable")) + "</button>" +
+      '<button class="btn ghost danger" id="mbDel">' + icon("trash") + esc(t("delete")) + "</button>" : "") +
+    '<button class="btn ghost" id="refreshMb">' + icon("refresh") + esc(t("refresh")) + "</button></div>" +
+    '<div class="toolbar"><div class="search lead-search">' + icon("search") + '<input id="mbSearch" type="search" placeholder="' + esc(t("search")) + '" aria-label="' + esc(t("search")) + '" value="' + esc(mailboxSearch) + '"></div>' +
     '<div class="pills">' + ["all", "user", "shared", "room", "hidden"].map((f) => '<button class="pill' + (f === mailboxFilter ? " on" : "") + '" data-f="' + f + '">' +
-      esc(t(f === "all" ? "all" : f === "user" ? "typeUser" : f === "shared" ? "typeShared" : f === "hidden" ? "hiddenFilter" : "typeRoom")) + "</button>").join("") + "</div>" +
-    '<div class="search">' + icon("search") + '<input id="mbSearch" type="search" placeholder="' + esc(t("search")) + '" value="' + esc(mailboxSearch) + '"></div></div>' +
-    '<div class="glass tablecard"><table class="list"><thead><tr><th>' + esc(t("name")) + '</th><th class="hide-sm">' + esc(t("type")) + "</th><th>" + esc(t("used")) + "</th><th>" + esc(t("status")) + '</th></tr></thead><tbody id="mbRows"></tbody></table></div>';
+      esc(t(f === "all" ? "all" : f === "user" ? "typeUser" : f === "shared" ? "typeShared" : f === "hidden" ? "hiddenFilter" : "typeRoom")) + "</button>").join("") + "</div></div>" +
+    '<div class="muted listcount" id="mbCount" role="status"></div>' +
+    '<div class="glass tablecard"><table class="list"><thead><tr>' + MAILBOX_COLUMNS.map((c, i) => "<th" + (c.cls ? ' class="' + c.cls + '"' : "") + ' data-by="' + c.by + '"><div class="colhead">' +
+      (i === 0 && edit ? '<input type="checkbox" id="mbAll" aria-label="' + esc(t("accSelectAll")) + '">' : "") +
+      '<button class="sortbtn">' + esc(t(c.label)) + "<span></span></button></div></th>").join("") + '</tr></thead><tbody id="mbRows"></tbody></table></div>';
   renderMailboxRows();
-  $("#addMb").onclick = openNewMailbox;
   $("#refreshMb").onclick = guard(pageMailboxes);
-  document.querySelectorAll(".pill").forEach((p) => p.onclick = () => { mailboxFilter = p.dataset.f; document.querySelectorAll(".pill").forEach((x) => x.classList.toggle("on", x === p)); renderMailboxRows(); });
+  main().querySelectorAll(".pill").forEach((p) => p.onclick = () => { mailboxFilter = p.dataset.f; main().querySelectorAll(".pill").forEach((x) => x.classList.toggle("on", x === p)); renderMailboxRows(); });
   $("#mbSearch").oninput = (e) => { mailboxSearch = e.target.value; renderMailboxRows(); };
+  main().querySelectorAll("th[data-by] .sortbtn").forEach((b) => b.onclick = () => {
+    const by = b.closest("th").dataset.by;
+    mailboxSort = { by, desc: mailboxSort.by === by && !mailboxSort.desc };
+    renderMailboxRows();
+  });
+  if (!edit) return;
+  $("#addMb").onclick = openNewMailbox;
+  $("#mbAll").onchange = (e) => { mailboxPicked = new Set(e.target.checked ? shownMailboxes().filter(canPickMailbox).map((m) => m.id) : []); renderMailboxRows(); };
+  $("#mbOn").onclick = guard(() => changeMailboxes((m) => !m.enabled, null, (m) => api("PATCH", "/mailboxes/" + m.id, { enabled: true }), "saved"));
+  $("#mbOff").onclick = guard(() => changeMailboxes((m) => m.enabled, "accDisableAsk", (m) => api("PATCH", "/mailboxes/" + m.id, { enabled: false }), "saved"));
+  $("#mbDel").onclick = guard(() => changeMailboxes(() => true, "accDeleteAsk", (m) => api("DELETE", "/mailboxes/" + m.id), "deleted"));
 }
 function kindLabel(k) { return t(k === "room" ? "typeRoom" : k === "shared" ? "typeShared" : "typeUser"); }
+// Nobody disables or deletes the account they are signed in with.
+const canPickMailbox = (m) => !me || m.id !== me.id;
+const pickedMailboxes = () => mailboxCache.filter((m) => mailboxPicked.has(m.id));
+function shownMailboxes() {
+  const q = mailboxSearch.trim().toLowerCase();
+  const key = (MAILBOX_COLUMNS.find((c) => c.by === mailboxSort.by) || MAILBOX_COLUMNS[0]).key, dir = mailboxSort.desc ? -1 : 1;
+  const cmp = (a, b) => typeof a === "number" ? a - b : a.localeCompare(b, locale(), { sensitivity: "base", numeric: true });
+  return mailboxCache.filter((m) => (mailboxFilter === "all" || m.kind === mailboxFilter || (mailboxFilter === "hidden" && m.hidden)) &&
+    (!q || (m.name + " " + m.email + " " + m.aliases.join(" ")).toLowerCase().includes(q)))
+    .sort((a, b) => dir * cmp(key(a), key(b)) || cmp(a.email, b.email));
+}
+// One change to all ticked accounts it applies to, each on its own: one that
+// is refused (on litigation hold, say) doesn't stop the others.
+async function changeMailboxes(applies, ask, change, done) {
+  const list = pickedMailboxes().filter(applies);
+  if (!list.length) return;
+  const names = list.slice(0, 10).map((m) => m.email).join("\n") + (list.length > 10 ? "\n…" : "");
+  if (ask && !confirm(t(ask).replace("{n}", list.length) + "\n\n" + names)) return;
+  const failed = [];
+  for (const m of list) {
+    try { await change(m); } catch (e) { if (e.message === "unauthorized" || e.stale) throw e; failed.push(m.email + ": " + e.message); }
+  }
+  await pageMailboxes();
+  if (failed.length) toast(failed.slice(0, 3).join("\n") + (failed.length > 3 ? "\n…" : ""), true); else toast(t(done));
+}
+function drawMailboxPick(rows) {
+  const n = mailboxPicked.size, picked = pickedMailboxes();
+  $("#mbCount").textContent = t("accCount").replace("{n}", rows.length) + (n ? " · " + t("accSelected").replace("{n}", n) : "");
+  if (!mailboxEdit()) return;
+  const can = rows.filter(canPickMailbox).length;
+  $("#mbAll").checked = can > 0 && n === can;
+  $("#mbAll").indeterminate = n > 0 && n < can;
+  $("#mbOn").disabled = !picked.some((m) => !m.enabled);
+  $("#mbOff").disabled = !picked.some((m) => m.enabled);
+  $("#mbDel").disabled = !n;
+}
 function renderMailboxRows() {
-  const q = mailboxSearch.toLowerCase();
-  const rows = mailboxCache.filter((m) => (mailboxFilter === "all" || m.kind === mailboxFilter || (mailboxFilter === "hidden" && m.hidden)) &&
-    (!q || (m.name + " " + m.email + " " + m.aliases.join(" ")).toLowerCase().includes(q)));
+  const rows = shownMailboxes(), edit = mailboxEdit();
+  const pickable = new Set(rows.filter(canPickMailbox).map((m) => m.id));
+  mailboxPicked = new Set([...mailboxPicked].filter((id) => pickable.has(id)));
   $("#mbRows").innerHTML = rows.length ? rows.map((m) => {
-    const pct = m.quota ? Math.min(100, Math.round(m.used / m.quota * 100)) : 0;
-    return '<tr class="click" data-id="' + m.id + '"><td><div class="name">' + esc(m.name || m.email) + '</div><div class="sub">' + esc(m.email) + "</div></td>" +
+    const pct = m.quota ? Math.min(100, Math.round(m.used / m.quota * 100)) : 0, on = mailboxPicked.has(m.id);
+    return '<tr class="click' + (on ? " picked" : "") + '" data-id="' + m.id + '"><td><div class="clacc">' +
+      (edit ? '<input type="checkbox" class="pick" aria-label="' + esc(m.email) + '"' + (on ? " checked" : "") + (canPickMailbox(m) ? "" : " disabled") + ">" : "") +
+      avatarFor({ userId: m.id, email: m.email, userName: m.name, avatar: m.avatar }) +
+      '<div><button class="name rowlink">' + esc(m.name || m.email) + '</button><div class="sub only-sm">' + esc(m.email) + "</div></div></div></td>" +
+      '<td class="hide-sm">' + esc(m.email) + "</td>" +
       '<td class="hide-sm">' + esc(kindLabel(m.kind)) + (m.room ? '<div class="sub">' + esc([m.room.building, m.room.capacity ? t("nSeats").replace("{n}", m.room.capacity) : ""].filter(Boolean).join(" · ")) + "</div>" : "") + (m.isAdmin ? ' <span class="badge tint">' + esc(t("admin")) + "</span>" : "") + (m.kind === "user" && m.mailbox === false ? ' <span class="badge warn">' + esc(t("noMailboxBadge")) + "</span>" : "") + (m.hidden ? ' <span class="badge">' + esc(t("hiddenBadge")) + "</span>" : "") + "</td>" +
       "<td>" + esc(fmtBytes(m.used)) + (m.driveUsed ? '<div class="sub">' + esc(t("filesUsed").replace("{n}", fmtBytes(m.driveUsed))) + "</div>" : "") + (m.quota ? " / " + esc(fmtBytes(m.quota)) + '<div class="bar' + (pct > 90 ? " full" : "") + '"><div style="width:' + pct + '%"></div></div>' : "") + "</td>" +
       "<td>" + (m.enabled ? '<span class="badge ok">' + esc(t("enabled")) + "</span>" : '<span class="badge bad">' + esc(t("disabled")) + "</span>") + "</td></tr>";
-  }).join("") : '<tr><td colspan="4" class="empty">' + esc(t("none")) + "</td></tr>";
-  document.querySelectorAll("#mbRows tr.click").forEach((r) => r.onclick = () => guard(openMailbox)(r.dataset.id));
+  }).join("") : '<tr><td colspan="' + MAILBOX_COLUMNS.length + '" class="empty">' + esc(t("none")) + "</td></tr>";
+  main().querySelectorAll("th[data-by]").forEach((th) => {
+    const on = th.dataset.by === mailboxSort.by;
+    th.setAttribute("aria-sort", on ? (mailboxSort.desc ? "descending" : "ascending") : "none");
+    $(".sortbtn span", th).innerHTML = on ? icon(mailboxSort.desc ? "arrowdown" : "arrowup") : "";
+  });
+  document.querySelectorAll("#mbRows tr.click").forEach((r) => {
+    const box = $(".pick", r), id = +r.dataset.id;
+    r.onclick = (e) => { if (e.target !== box) guard(openMailbox)(r.dataset.id); };
+    if (box) box.onchange = () => { if (box.checked) mailboxPicked.add(id); else mailboxPicked.delete(id); r.classList.toggle("picked", box.checked); drawMailboxPick(rows); };
+  });
+  drawMailboxPick(rows);
 }
 
 // ------------------------------------------------------------ panels
