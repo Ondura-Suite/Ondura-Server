@@ -22,7 +22,8 @@ on; with both off the whole surface answers `404`.
 ## Per-user, off by default
 
 The interface is **disabled per account by default**. A user turns it on under
-**Settings → Mobile app (Nextcloud)** in webmail; until then every WebDAV and
+**Settings → Apps and connections → Files in other apps (WebDAV, Nextcloud)**
+in the web app, which also shows the addresses; until then every WebDAV and
 OCS request for that account is rejected (the Notes API included) and the
 login flow refuses to grant an app password. The administrator can also turn
 the apps off for everyone (Files, Notes).
@@ -47,6 +48,32 @@ the apps off for everyone (Files, Notes).
 
 Auto-upload uses WebDAV, with chunked uploads for large media, so big videos
 upload reliably.
+
+## Other WebDAV programs
+
+Windows Explorer, Finder, file managers, `rclone`, `davfs2` and backup programs
+use the same files under
+
+    https://<host>/remote.php/webdav/
+
+with the account's address as user name and an app password (*Settings →
+Devices and sign-ins*); the account password works too unless the account may
+use only app passwords in apps. The switch above has to be on.
+
+These programs send a file in one piece. A file that is larger than what the
+server takes into memory (twice `max_message_size`, some 100 MB), or that
+comes without its size, is written to the disk while it arrives, so there is
+no limit but the account's storage and the disk. Sign-in, rights and storage
+are checked before the first byte is read, the storage of a file without a
+size also while it comes; what is being received counts as stored, and an
+account can have 16 of these uploads at a time (`503`). Broken off uploads
+leave nothing behind. A reverse proxy in front needs to let large requests
+through (see *Behind a reverse proxy* in `admin.md`).
+
+Windows sets limits of its own: Explorer opens files of up to 50 MB unless
+`FileSizeLimitInBytes` under
+`HKLM\SYSTEM\CurrentControlSet\Services\WebClient\Parameters` is raised (4 GB
+at most).
 
 ## What is implemented
 
@@ -106,7 +133,7 @@ upload reliably.
     have been replaced comes back.
   - `LOCK` is pretended, as Nextcloud does: the answer has a lock token, but
     nothing is held. It is there for clients that only write with a lock,
-    such as Finder. Ondura's own lock is the check-out in the web app.
+    such as Finder. A lock that is refreshed keeps its token. Ondura's own lock is the check-out in the web app.
   - `REPORT` with `oc:filter-files` and the `oc:favorite` rule lists the
     favorites below a folder (the apps' *Favorites* view). Tag rules find
     nothing.
@@ -244,7 +271,7 @@ mail apps.
 Files app: add the server there first (see above), then pick that account in
 the Notes app. The **iOS** app and desktop programs sign in by themselves with
 the server address (login flow or e-mail and app password). The account needs
-*Settings → Mobile app (Nextcloud)* turned on, as for files.
+*Files in other apps (WebDAV, Nextcloud)* turned on, as for files.
 
 **How notes map.**
 

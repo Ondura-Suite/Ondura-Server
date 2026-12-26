@@ -480,25 +480,13 @@ const UPLOAD_STALL: Duration = Duration::from_secs(60);
 /// server's memory with a few dozen large uploads that are never finished.
 async fn receive(req: Request, limit: usize, room: &Hold) -> std::result::Result<Bytes, Box<Response>> {
     let too_large = || Box::new((StatusCode::PAYLOAD_TOO_LARGE, "Request too large").into_response());
-    let too_slow = || Box::new((StatusCode::REQUEST_TIMEOUT, "The upload takes too long").into_response());
-    let length = req.headers().get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse::<usize>().ok());
+    let length = content_length(req.headers());
     if length.is_some_and(|n| n > limit) {
         return Err(too_large());
     }
     let mut received: Vec<u8> = Vec::new();
-    let mut stream = req.into_body().into_data_stream();
-    let mut pace = Pace::start();
-    loop {
-        let next = tokio::select! {
-            next = tokio::time::timeout(UPLOAD_STALL, futures::StreamExt::next(&mut stream)) => next,
-            _ = room.ended() => return Err(Box::new(no_room())),
-        };
-        let chunk = match next {
-            Ok(Some(Ok(chunk))) => chunk,
-            Ok(Some(Err(_))) => return Err(Box::new((StatusCode::BAD_REQUEST, "Request cut short").into_response())),
-            Ok(None) => return Ok(Bytes::from(received)),
-            Err(_) => return Err(too_slow()),
-        };
+    let mut body = Pieces::of(req);
+    while let Some(chunk) = body.next(room).await? {
         let len = received.len() + chunk.len();
         if len > limit {
             return Err(too_large());
@@ -511,10 +499,71 @@ async fn receive(req: Request, limit: usize, room: &Hold) -> std::result::Result
             }
             received.reserve_exact(size - received.len());
         }
-        if pace.keeps_up(chunk.len()).is_err() {
+        received.extend_from_slice(&chunk);
+    }
+    Ok(Bytes::from(received))
+}
+
+/// How much a request says it brings.
+fn content_length(headers: &HeaderMap) -> Option<usize> {
+    headers.get(header::CONTENT_LENGTH).and_then(|v| v.to_str().ok()).and_then(|v| v.trim().parse().ok())
+}
+
+/// The body of a request as it comes.
+struct Pieces {
+    stream: axum::body::BodyDataStream,
+    pace: Pace,
+}
+
+impl Pieces {
+    fn of(req: Request) -> Pieces {
+        Pieces { stream: req.into_body().into_data_stream(), pace: Pace::start() }
+    }
+
+    /// The next piece, `None` after the last. An error when the client is too
+    /// slow or `room` is needed for others.
+    async fn next(&mut self, room: &Hold) -> std::result::Result<Option<Bytes>, Box<Response>> {
+        let too_slow = || Box::new((StatusCode::REQUEST_TIMEOUT, "The upload takes too long").into_response());
+        let next = tokio::select! {
+            next = tokio::time::timeout(UPLOAD_STALL, futures::StreamExt::next(&mut self.stream)) => next,
+            _ = room.ended() => return Err(Box::new(no_room())),
+        };
+        let chunk = match next {
+            Ok(Some(Ok(chunk))) => chunk,
+            Ok(Some(Err(_))) => return Err(Box::new((StatusCode::BAD_REQUEST, "Request cut short").into_response())),
+            Ok(None) => return Ok(None),
+            Err(_) => return Err(too_slow()),
+        };
+        if self.pace.keeps_up(chunk.len()).is_err() {
             return Err(too_slow());
         }
-        received.extend_from_slice(&chunk);
+        Ok(Some(chunk))
+    }
+}
+
+/// The body of a request that is handled while it comes, for files that go to
+/// the disk and not into memory.
+pub struct Incoming<'a> {
+    pieces: Pieces,
+    length: Option<usize>,
+    line: Option<Arc<Hold>>,
+    room: &'a Arc<Hold>,
+}
+
+impl Incoming<'_> {
+    /// How much there will be, where the client says it.
+    pub fn length(&self) -> Option<usize> {
+        self.length
+    }
+
+    pub async fn next(&mut self) -> std::result::Result<Option<Bytes>, Box<Response>> {
+        self.pieces.next(self.room).await
+    }
+
+    /// Everything has come: from here on the request is seen through while
+    /// this lives. `None` when its room was given to others.
+    pub fn busy(&self) -> Option<impl Sized + use<>> {
+        Some((self.line.as_ref().map(|l| l.busy()), self.room.busy()?))
     }
 }
 
@@ -610,6 +659,16 @@ async fn dispatch(State(app): State<Shared>, req: Request) -> Response {
     on_its_way(res, room).await
 }
 
+/// The answer for what an administrator turned off.
+fn switched_off(app: &Shared, path: &str) -> Option<Response> {
+    // Parts of the web server that were stopped (see `services`).
+    if crate::services::web_part(path).is_some_and(|part| !app.services.is_on(part)) {
+        return Some(crate::services::stopped_response());
+    }
+    // Features that were switched off (see `features`).
+    crate::features::feature_of(path).filter(|f| !crate::features::on(app, f)).map(crate::features::off_response)
+}
+
 async fn answer(app: Shared, req: Request, ip: IpAddr, line: Option<Arc<Hold>>, room: &Arc<Hold>) -> Response {
     let raw_path = req.uri().path().to_string();
     let path = req.uri().path().to_ascii_lowercase();
@@ -626,6 +685,14 @@ async fn answer(app: Shared, req: Request, ip: IpAddr, line: Option<Arc<Hold>>, 
     {
         return (StatusCode::FORBIDDEN, "Not a script").into_response();
     }
+    let length = content_length(&headers);
+    if crate::nextcloud::stores_file(&method, &raw_path) && length.is_none_or(|n| n > app.largest_request()) {
+        if let Some(off) = switched_off(&app, &path) {
+            return off;
+        }
+        let body = Incoming { pieces: Pieces::of(req), length, line, room };
+        return crate::nextcloud::store_large(&app, &raw_path, &headers, body, ip).await;
+    }
     let body = match receive(req, app.largest_request(), room).await {
         Ok(b) => b,
         Err(refused) => return *refused,
@@ -633,17 +700,8 @@ async fn answer(app: Shared, req: Request, ip: IpAddr, line: Option<Arc<Hold>>, 
     // From here on the request is seen through.
     let (_line, Some(_room)) = (line.as_ref().map(|l| l.busy()), room.busy()) else { return no_room() };
 
-    // Parts of the web server an administrator stopped (see `services`).
-    if let Some(part) = crate::services::web_part(&path)
-        && !app.services.is_on(part)
-    {
-        return crate::services::stopped_response();
-    }
-    // Features an administrator switched off (see `features`).
-    if let Some(feature) = crate::features::feature_of(&path)
-        && !crate::features::on(&app, feature)
-    {
-        return crate::features::off_response(feature);
+    if let Some(off) = switched_off(&app, &path) {
+        return off;
     }
 
     // Apps under host names of their own (`[http.apps]`).

@@ -60,7 +60,7 @@ its own with one section per topic, each saved on its own:
 | Notifications | Push notifications on this device, the weekly site digest |
 | Security | Change password (own form; optionally signs out everywhere else), two-step sign-in, passkeys |
 | Devices and sign-ins | Browsers signed in to the web app or Admin Center (browser, system, address, last use; sign out one or all others), phones and tablets syncing with ActiveSync (remove), app passwords |
-| Apps and connections | CalDAV/CardDAV addresses, the Nextcloud app, S/MIME |
+| Apps and connections | CalDAV/CardDAV addresses, files over WebDAV and in the Nextcloud apps (switch and addresses), S/MIME |
 | Storage | What mail and files use |
 
 Sessions keep where they were started (`kind`, User-Agent, address) and

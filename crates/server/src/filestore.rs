@@ -48,6 +48,16 @@ impl New {
         Ok(new)
     }
 
+    /// Contents that come bit by bit and are never in memory as a whole.
+    /// `size`: how much there will be, where that is known.
+    pub fn arriving(dir: &Path, size: Option<u64>) -> io::Result<Arriving> {
+        fs::create_dir_all(dir)?;
+        room_for(dir, size.unwrap_or(0))?;
+        let new = New::begun(dir, 0);
+        let file = File::options().write(true).create_new(true).open(&new.path)?;
+        Ok(Arriving { new, file, dir: dir.to_path_buf(), size, looked: 0 })
+    }
+
     /// The contents of a file that is there, once more.
     pub fn like(dir: &Path, there: &Path) -> io::Result<New> {
         let size = fs::metadata(there)?.len();
@@ -76,6 +86,41 @@ impl New {
     /// Puts the contents in their place, over what is there.
     pub fn put(&mut self, place: &Path) -> io::Result<()> {
         fs::rename(&self.path, place)
+    }
+}
+
+/// New contents of which not everything has come yet.
+pub struct Arriving {
+    new: New,
+    file: File,
+    dir: PathBuf,
+    size: Option<u64>,
+    /// How much had come when the room on the disk was last looked at.
+    looked: u64,
+}
+
+impl Arriving {
+    /// How often that is done: others fill the disk meanwhile.
+    const LOOK: u64 = 64 << 20;
+
+    pub fn add(&mut self, data: &[u8]) -> io::Result<()> {
+        let size = self.new.size + data.len() as u64;
+        if size >= self.looked + Self::LOOK {
+            room_for(&self.dir, data.len() as u64)?;
+            self.looked = size;
+        }
+        self.file.write_all(data)?;
+        self.new.size = size;
+        Ok(())
+    }
+
+    /// All of it has come; an error when that isn't as much as was said.
+    pub fn done(self) -> io::Result<New> {
+        if self.size.is_some_and(|size| size != self.new.size) {
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "the contents aren't complete"));
+        }
+        self.file.sync_data()?;
+        Ok(self.new)
     }
 }
 
@@ -230,6 +275,28 @@ mod tests {
         assert_eq!((kept_free(10 << 30), kept_free(1 << 40)), (512 << 20, 1 << 30));
         // A file system that doesn't say how large it is takes everything.
         assert!(room_for(Path::new("/proc"), 1 << 60).is_ok());
+    }
+
+    #[test]
+    fn contents_come_bit_by_bit() {
+        let tmp = Tmp::new();
+        let place = tmp.path().join("1");
+        for size in [None, Some(6)] {
+            let mut file = New::arriving(tmp.path(), size).unwrap();
+            file.add(b"abc").unwrap();
+            file.add(b"def").unwrap();
+            let mut new = file.done().unwrap();
+            assert_eq!(new.size(), 6);
+            new.put(&place).unwrap();
+            assert_eq!(fs::read(&place).unwrap(), b"abcdef");
+        }
+        // What isn't complete, or given up, leaves nothing behind.
+        let mut short = New::arriving(tmp.path(), Some(7)).unwrap();
+        short.add(b"abc").unwrap();
+        assert!(short.done().is_err());
+        drop(New::arriving(tmp.path(), None).unwrap());
+        assert!(New::arriving(tmp.path(), Some(1 << 60)).is_err());
+        assert_eq!(names(tmp.path()), ["1"]);
     }
 
     #[test]

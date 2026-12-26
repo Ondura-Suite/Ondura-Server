@@ -10,18 +10,20 @@
 use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::{LazyLock, Mutex};
 
 use axum::body::Bytes;
 use axum::http::{header, HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 
 use super::{chunks, search, trashbin, versions, DAV_FILES, DAV_TRASHBIN, DAV_UPLOADS, DAV_VERSIONS, DAV_WEBDAV};
+use crate::antivirus::Verdict;
 use crate::app::Shared;
 use crate::caldav::{requested, wants, Tag};
 use crate::cloud::{effective_type, file_time, Item, Role, Way};
 use crate::drive_view::Below;
 use crate::filestore::New;
-use crate::http::{NoRoom, Room};
+use crate::http::{NoRoom, Room, Taken};
 use crate::store::{now, Refused, User};
 use crate::webmail::drive_api::{self, ask_for_approval, ensure_nothing_closed, ensure_unlocked, file_path, if_same, Stored, Upload};
 use crate::xml::escape;
@@ -573,10 +575,20 @@ fn root(user: &User) -> Response {
     multistatus(&hrefs.iter().map(|h| collection(h)).collect::<String>())
 }
 
+/// The token of a lock of ours that an `If` header names.
+fn held_lock(v: &str) -> Option<String> {
+    let (_, rest) = v.split_once("<opaquelocktoken:")?;
+    let id = uuid::Uuid::parse_str(rest.split_once('>')?.0).ok()?;
+    Some(format!("opaquelocktoken:{id}"))
+}
+
 /// A pretended LOCK: the answer a WebDAV client expects, with a fresh token,
 /// but nothing is held (Ondura's check-out in the web app is the real lock).
 fn lock(c: &Ctx, rel: &str, headers: &HeaderMap) -> Response {
-    let token = format!("opaquelocktoken:{}", uuid::Uuid::new_v4());
+    // A program that holds on to its lock names it in `If` and wants the same
+    // one back; with another one it takes the file for lost.
+    let held = headers.get("If").and_then(|v| v.to_str().ok()).and_then(held_lock);
+    let token = held.unwrap_or_else(|| format!("opaquelocktoken:{}", uuid::Uuid::new_v4()));
     let said = |name: &str, otherwise: &str| escape(headers.get(name).and_then(|v| v.to_str().ok()).filter(|v| v.len() <= 100).unwrap_or(otherwise));
     let body = format!(
         "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n<d:prop xmlns:d=\"DAV:\"><d:lockdiscovery><d:activelock><d:lockscope><d:exclusive/></d:lockscope><d:locktype><d:write/></d:locktype><d:depth>{}</d:depth><d:owner>{}</d:owner><d:timeout>{}</d:timeout><d:locktoken><d:href>{token}</d:href></d:locktoken><d:lockroot><d:href>{}</d:href></d:lockroot></d:activelock></d:lockdiscovery></d:prop>",
@@ -1129,12 +1141,131 @@ pub(super) fn store(c: &Ctx, t: &Target, size: i64, kind: &str, expected: &Expec
     Ok(r)
 }
 
+/// The type a file comes with.
+fn content_type(headers: &HeaderMap) -> &str {
+    headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty()).unwrap_or("application/octet-stream")
+}
+
 fn put(c: &Ctx, t: &Target, expected: &Expected, headers: &HeaderMap, body: &Bytes) -> Answer {
-    let kind = headers.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).filter(|v| !v.is_empty()).unwrap_or("application/octet-stream");
-    store(c, t, i64::try_from(body.len()).unwrap_or(i64::MAX), kind, expected, headers, || {
+    store(c, t, i64::try_from(body.len()).unwrap_or(i64::MAX), content_type(headers), expected, headers, || {
         checked(c, t.name(), body)?;
         Ok(New::of(&drive_api::drive_dir(c.app, t.drive), body)?)
     })
+}
+
+/// The files that are being received ([`put_large`]), by account: how many and
+/// how large. They count as stored, otherwise many at once could pass the
+/// limit of the account.
+static ARRIVING: LazyLock<Mutex<HashMap<i64, (usize, i64)>>> = LazyLock::new(Mutex::default);
+/// The most of them for one account.
+const MOST_ARRIVING: usize = 16;
+
+/// One of them.
+struct Coming {
+    account: i64,
+    size: i64,
+}
+
+impl Coming {
+    fn begin(account: i64) -> Answer<Coming> {
+        let mut all = ARRIVING.lock().unwrap_or_else(|e| e.into_inner());
+        let its = all.entry(account).or_default();
+        if its.0 >= MOST_ARRIVING {
+            return Err(Halt::Said(Box::new(crate::http::no_room())));
+        }
+        its.0 += 1;
+        Ok(Coming { account, size: 0 })
+    }
+
+    /// `n` more bytes are coming. Returns how much that is of all of them.
+    fn grow(&mut self, n: i64) -> i64 {
+        let mut all = ARRIVING.lock().unwrap_or_else(|e| e.into_inner());
+        let its = all.entry(self.account).or_default();
+        self.size = self.size.saturating_add(n);
+        its.1 = its.1.saturating_add(n);
+        its.1
+    }
+}
+
+impl Drop for Coming {
+    fn drop(&mut self) {
+        let mut all = ARRIVING.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(its) = all.get_mut(&self.account) {
+            its.0 -= 1;
+            its.1 = its.1.saturating_sub(self.size);
+            if its.0 == 0 {
+                all.remove(&self.account);
+            }
+        }
+    }
+}
+
+/// How much comes without a length before the storage limit is looked at again.
+const UNSAID: i64 = 16 << 20;
+
+/// PUT of a file that is too large to be kept in memory, or that doesn't say
+/// how large it is. Programs other than the Nextcloud apps send a file in one
+/// piece, so it goes to the disk while it comes. Whether it may be stored is
+/// found out before that.
+pub(super) async fn put_large(app: &Shared, user: &User, path: &str, headers: &HeaderMap, mut body: crate::http::Incoming<'_>) -> Answer {
+    let prefix = if path.starts_with(DAV_WEBDAV) { DAV_WEBDAV } else { DAV_FILES };
+    let rel = rel_of(path);
+    let expected = Expected::of(headers, &rel, true);
+    let too_much = || Halt::from((StatusCode::INSUFFICIENT_STORAGE, "Not enough storage.".to_string()));
+    let said = body.length().map(|n| i64::try_from(n).unwrap_or(i64::MAX));
+    let target = |c: &Ctx| match c.locate(&rel)? {
+        Place::In(t) if t.role.can_write() => Ok(t),
+        _ => Err(Halt::from(StatusCode::FORBIDDEN)),
+    };
+    let mut coming = Coming::begin(user.id)?;
+    let (drive, old, mut file) = crate::blocking(|| {
+        let c = Ctx::new(app, user, prefix)?;
+        let t = target(&c)?;
+        if t.top {
+            return Err(StatusCode::CONFLICT.into());
+        }
+        may_store(&c, t.drive, coming.grow(said.unwrap_or(0)), &expected, t.there())?;
+        let file = New::arriving(&drive_api::drive_dir(app, t.drive), said.and_then(|n| u64::try_from(n).ok()))?;
+        Ok::<_, Halt>((t.drive, t.there().map_or(0, |it| it.size), file))
+    })?;
+    let mut allowed = said.unwrap_or(0);
+    let mut size = 0i64;
+    while let Some(chunk) = body.next().await.map_err(Halt::Said)? {
+        size = size.saturating_add(i64::try_from(chunk.len()).unwrap_or(i64::MAX));
+        if said.is_none() && size > allowed {
+            let more = (size - allowed).max(UNSAID);
+            allowed += more;
+            let all = coming.grow(more);
+            // Of what was made room for only what is there counts.
+            if !crate::blocking(|| app.store.fits(drive, old, all - (allowed - size)))? {
+                return Err(too_much());
+            }
+        }
+        crate::blocking(|| file.add(&chunk))?;
+    }
+    let Some(_seen_through) = body.busy() else { return Err(Halt::Said(Box::new(crate::http::no_room()))) };
+    crate::blocking(|| {
+        let new = file.done()?;
+        let c = Ctx::new(app, user, prefix)?;
+        let t = target(&c)?;
+        // Its folder can have gone to another drive meanwhile.
+        if t.drive != drive {
+            return Err(StatusCode::CONFLICT.into());
+        }
+        store(&c, &t, new.size(), content_type(headers), &expected, headers, || {
+            look_into(&c, t.name(), &new)?.refuses_file().map_err(|why| (StatusCode::FORBIDDEN, why))?;
+            Ok(new)
+        })
+    })
+}
+
+/// Checks contents on the disk for viruses, when they aren't too large for that.
+pub(super) fn look_into(c: &Ctx, name: &str, new: &New) -> Answer<Verdict> {
+    if new.size() > i64::from(c.app.antivirus().max_mb) * 1024 * 1024 {
+        return Ok(Verdict::Pass);
+    }
+    let _room = Taken::of(new.size()).ok_or_else(|| anyhow::Error::from(NoRoom))?;
+    Ok(crate::antivirus::check_new(c.app, &c.user.email, name, &new.contents()?))
 }
 
 /// Refuses a file with a virus.

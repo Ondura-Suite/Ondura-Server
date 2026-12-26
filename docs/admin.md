@@ -1582,6 +1582,17 @@ server {
     server_name mail.example.com autodiscover.example.com;
     # ssl_certificate …
     client_max_body_size 110m;
+    location /remote.php/ {            # files over WebDAV, of any size
+        client_max_body_size 0;
+        proxy_request_buffering off;
+        proxy_pass http://127.0.0.1:8080;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_read_timeout 1900s;
+        proxy_buffering off;
+    }
     location / {
         proxy_pass http://127.0.0.1:8080;
         proxy_http_version 1.1;

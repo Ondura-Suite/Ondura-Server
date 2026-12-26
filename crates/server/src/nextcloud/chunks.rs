@@ -28,7 +28,6 @@ use super::DAV_UPLOADS;
 use crate::antivirus::Verdict;
 use crate::app::Shared;
 use crate::filestore::New;
-use crate::http::{NoRoom, Taken};
 use crate::xml::escape;
 
 /// The most uploads an account has begun and not finished.
@@ -289,13 +288,9 @@ fn join(c: &Ctx, upload: &Path, headers: &HeaderMap) -> Answer {
             [one] => New::like(dir, &one.path)?,
             all => New::written(dir, size, |f| all.iter().try_for_each(|p| io::copy(&mut File::open(&p.path)?, f).map(|_| ())))?,
         };
-        // The whole file is checked for viruses when it isn't too large for that.
-        if size <= u64::from(c.app.antivirus().max_mb) * 1024 * 1024 {
-            let _room = Taken::of(new.size()).ok_or_else(|| anyhow::Error::from(NoRoom))?;
-            let found = crate::antivirus::check_new(c.app, &c.user.email, name, &new.contents()?);
-            infected = matches!(found, Verdict::Infected(_));
-            found.refuses_file().map_err(|why| (StatusCode::FORBIDDEN, why))?;
-        }
+        let found = webdav::look_into(c, name, &new)?;
+        infected = matches!(found, Verdict::Infected(_));
+        found.refuses_file().map_err(|why| (StatusCode::FORBIDDEN, why))?;
         Ok(new)
     });
     // Otherwise the app can try again without sending everything once more.

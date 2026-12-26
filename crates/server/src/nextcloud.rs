@@ -211,6 +211,19 @@ pub async fn handle(app: Shared, method: Method, raw_path: &str, query: &str, he
     serve(app, method, raw_path, query, headers, body, std::net::IpAddr::from([127, 0, 0, 1])).await
 }
 
+/// Whether a request stores a file under its own address, in one piece.
+pub fn stores_file(method: &Method, path: &str) -> bool {
+    method == Method::PUT && (path.starts_with(DAV_FILES) || path.strip_prefix(DAV_WEBDAV).is_some_and(|rest| rest.starts_with('/')))
+}
+
+/// Such a file that is too large to be read into memory first.
+pub async fn store_large(app: &Shared, path: &str, headers: &HeaderMap, body: crate::http::Incoming<'_>, ip: std::net::IpAddr) -> Response {
+    match authenticate(app, headers, ip) {
+        Ok(user) => webdav::told(webdav::put_large(app, &user, path, headers, body).await),
+        Err(r) => *r,
+    }
+}
+
 pub async fn serve(app: Shared, method: Method, raw_path: &str, query: &str, headers: &HeaderMap, body: Bytes, ip: std::net::IpAddr) -> Response {
     let files = crate::features::on(&app, "files");
     let notes = crate::features::on(&app, "notes");
@@ -791,6 +804,64 @@ mod tests {
         h
     }
 
+    /// Files too large for the memory, and those that don't say how large they are.
+    #[tokio::test]
+    async fn files_in_one_piece_go_to_the_disk() {
+        use axum::body::Body;
+        use tower::ServiceExt;
+        let (app, user) = App::test();
+        let auth = nc_auth(&app, &user);
+        let put = |auth: &HeaderMap, path: &str, pieces: Vec<Vec<u8>>, length: Option<usize>| {
+            let mut r = axum::http::Request::put(path).header("Host", "mail.example.com");
+            for (k, v) in auth {
+                r = r.header(k, v);
+            }
+            if let Some(n) = length {
+                r = r.header("Content-Length", n);
+            }
+            let body = Body::from_stream(futures::stream::iter(pieces.into_iter().map(std::io::Result::Ok)));
+            let router = crate::http::router(app.clone());
+            async move { router.oneshot(r.body(body).unwrap()).await.unwrap().status().as_u16() }
+        };
+        let dir = app.cfg.cloud.files_dir(&app.cfg.data_dir);
+        let leftovers = || {
+            let dirs = std::fs::read_dir(&dir).into_iter().flatten().flatten();
+            dirs.flat_map(|d| std::fs::read_dir(d.path()).into_iter().flatten().flatten()).filter(|f| f.file_name().to_string_lossy().starts_with(".new-")).count()
+        };
+        let mb = || vec![7u8; 1 << 20];
+        let large = app.largest_request() + 1;
+        let pieces = large.div_ceil(1 << 20);
+        let whole = || {
+            let mut all = vec![mb(); pieces - 1];
+            all.push(vec![7; large - ((pieces - 1) << 20)]);
+            all
+        };
+        let file = "/remote.php/webdav/big.bin";
+        assert_eq!(put(&auth, file, whole(), Some(large)).await, 201);
+        assert_eq!(put(&auth, file, vec![b"ab".to_vec(), b"cd".to_vec()], None).await, 204);
+        let r = handle(app.clone(), Method::GET, file, "", &auth, Bytes::new()).await;
+        assert_eq!(body_string(r).await, "abcd");
+        // Not what isn't complete, for nobody, or in the folder of the libraries.
+        assert_ne!(put(&auth, file, vec![mb()], Some(large)).await / 100, 2);
+        assert_eq!(put(&HeaderMap::new(), file, vec![mb()], Some(large)).await, 401);
+        assert_eq!(put(&auth, "/remote.php/webdav/Ondura%20Sites/x", vec![mb()], None).await, 403);
+        // What the client knows is no longer there.
+        let mut known = auth.clone();
+        known.insert("If-Match", HeaderValue::from_static("\"1-1\""));
+        assert_eq!(put(&known, file, vec![mb()], None).await, 412);
+        // The storage limit, said before or found out on the way.
+        app.store.db().execute("UPDATE users SET quota = ?1 WHERE id = ?2", params![(3 << 20) as i64, user.id]).unwrap();
+        assert_eq!(put(&auth, file, vec![mb()], Some(large)).await, 507);
+        assert_eq!(put(&auth, file, vec![mb(); 4], None).await, 507);
+        assert_eq!(put(&auth, file, vec![mb(); 2], None).await, 204);
+        assert_eq!(leftovers(), 0);
+        // Turned off for the account.
+        let mut st = app.store.settings(user.id).unwrap();
+        st.nextcloud = false;
+        app.store.set_settings(user.id, &st).unwrap();
+        assert_eq!(put(&auth, file, vec![mb()], Some(large)).await, 401);
+    }
+
     #[tokio::test]
     async fn restricted_folder_shared_with_a_non_member() {
         let dir = std::env::temp_dir().join(format!("ondura-nc-{}", token()));
@@ -1267,6 +1338,12 @@ mod tests {
         let r = handle(app.clone(), m("LOCK"), &format!("{home}A/x.txt"), "", &auth, Bytes::new()).await;
         assert_eq!(r.status(), StatusCode::OK);
         assert!(r.headers().get("Lock-Token").is_some());
+        // Held on to, it stays the same lock.
+        let token = r.headers()["Lock-Token"].clone();
+        let mut again = auth.clone();
+        again.insert("If", HeaderValue::from_str(&format!("({})", token.to_str().unwrap())).unwrap());
+        let r = handle(app.clone(), m("LOCK"), &format!("{home}A/x.txt"), "", &again, Bytes::new()).await;
+        assert_eq!(r.headers()["Lock-Token"], token);
         assert_eq!(handle(app.clone(), m("UNLOCK"), &format!("{home}A/x.txt"), "", &auth, Bytes::new()).await.status(), StatusCode::NO_CONTENT);
         let _ = std::fs::remove_dir_all(&dir);
     }
