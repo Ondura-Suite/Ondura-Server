@@ -284,44 +284,6 @@ pub fn socket(user: i64, device: &str, open: bool) {
     }
 }
 
-/// Versions of the Ondura desktop apps published on GitHub, newest first
-/// (for the admin's choice; empty when GitHub can't be reached). Kept for
-/// an hour.
-pub async fn releases() -> Vec<String> {
-    static CACHE: Mutex<(i64, Vec<String>)> = Mutex::new((0, Vec::new()));
-    let now = crate::store::now();
-    {
-        let c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
-        if now - c.0 < 3600 && !c.1.is_empty() {
-            return c.1.clone();
-        }
-    }
-    let url = "https://api.github.com/repos/Ondura-Suite/Ondura-Core/releases?per_page=30";
-    let list = match tokio::time::timeout(std::time::Duration::from_secs(10), crate::fetch::get_bytes(url, 4 << 20, "application/vnd.github+json")).await {
-        Ok(Ok(body)) => parse_releases(&body),
-        Ok(Err(e)) => {
-            tracing::info!("listing client releases failed: {e:#}");
-            Vec::new()
-        }
-        Err(_) => Vec::new(),
-    };
-    if !list.is_empty() {
-        *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = (now, list.clone());
-    }
-    list
-}
-
-fn parse_releases(body: &[u8]) -> Vec<String> {
-    let v: serde_json::Value = serde_json::from_slice(body).unwrap_or_default();
-    let mut out: Vec<String> = v
-        .as_array()
-        .map(|a| a.iter().filter(|r| r["draft"] != true && r["prerelease"] != true).filter_map(|r| r["tag_name"].as_str()).map(|t| t.trim_start_matches('v').to_string()).filter(|t| valid_version(t)).collect())
-        .unwrap_or_default();
-    out.sort_by(|a, b| if newer(a, b) { std::cmp::Ordering::Less } else if newer(b, a) { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal });
-    out.dedup();
-    out
-}
-
 /// One installation and account, as the overview lists it.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -535,12 +497,6 @@ mod tests {
         // No longer the main account there.
         seen(&store, user.id, &Hello { main: Some(false), ..hello }, ip());
         assert!(!list(&store).unwrap()[0].main);
-    }
-
-    #[test]
-    fn releases_are_read_from_github() {
-        let body = br#"[{"tag_name":"v1.1.105","draft":false,"prerelease":false},{"tag_name":"v1.1.107","draft":false,"prerelease":false},{"tag_name":"v1.2.0-rc1","prerelease":true},{"tag_name":"v1.1.106","draft":true}]"#;
-        assert_eq!(parse_releases(body), vec!["1.1.107".to_string(), "1.1.105".to_string()]);
     }
 
     #[test]

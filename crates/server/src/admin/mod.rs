@@ -664,6 +664,8 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             v["disks"] = json!(crate::health::disks(app));
             Ok(v)
         },
+        ("GET", ["updates"]) => Ok(crate::updates::state()),
+        ("POST", ["updates", "check"]) => Ok(crate::updates::check().await),
         ("GET", ["health"]) => Ok(json!({ "checks": crate::health::checks(app) })),
 
         // -------------------------------------------------------- mailboxes
@@ -1450,7 +1452,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             audit(if cancel { "client.update.cancel" } else { "client.update" }, &format!("{version} {}", req.devices.join(",")));
             Ok(json!({ "asked": n }))
         }
-        ("GET", ["client-releases"]) => Ok(json!({ "versions": crate::clients::releases().await })),
+        ("GET", ["client-releases"]) => Ok(json!({ "versions": crate::updates::app_versions().await })),
         // Ask the computer's agent for its data again.
         ("POST", ["clients", "report"]) => {
             let req: DeviceBody = parse(body)?;

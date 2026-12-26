@@ -586,6 +586,7 @@ if (BRAND !== "Ondura") document.getElementById("brandTitle").textContent = BRAN
 // ------------------------------------------------------------ texts
 const T = {
   de: {
+    updCheck: "Nach Updates suchen", updChecking: "Wird geprüft …", updCurrent: "Aktuell", updAvailable: "{v} verfügbar", updHow: "Erschienen am {d}. Auf Debian und Ubuntu installieren mit", updApps: "Ondura-Apps", updNewest: "Neueste Version {v} vom {d}", updLast: "Zuletzt nach Updates gesucht", updNever: "Noch nicht", updFailed: "GitHub hat nicht geantwortet. Versuche es später noch einmal.",
     hcTitle: "Systemstatus", hcLead: "Prüft, ob der Server richtig eingerichtet ist: Schreibrechte, Speicherplatz, Datenbank, Zertifikat, Reverse Proxy und Blocklisten.", hcRecheck: "Neu prüfen", hcFix: "Abhilfe:",
     hc_dataDir: "Datenordner", hc_filesDir: "Ordner für Cloud-Dateien", hc_database: "Datenbank", hc_tls: "TLS-Zertifikat", hc_proxy: "Reverse Proxy", hc_blocklists: "Spam-Blocklisten",
     hcDirOk: "{path} ist beschreibbar (Dienst läuft als {user}) · {free} frei von {total}", hcDirMissing: "{path} gibt es nicht ({error}).", hcDirMissingFix: "sudo mkdir -p {path} && sudo chown -R ondura:ondura {path}", hcDirNotDir: "{path} ist kein Ordner.",
@@ -805,6 +806,7 @@ const T = {
     setupText: "Ondura Mail, Outlook für iOS und Android, die Mail-Apps von iOS und Android sowie EWS-Clients finden den Server über Autodiscover. Es reicht die E-Mail-Adresse und das Kennwort.", mtLinkPreviews: "Linkvorschauen", mtLinkPreviewsHint: "Der Server holt Titel und Bild von Links in Nachrichten; die Apps verbinden sich nicht mit der Seite.", mtScheduleSend: "Nachrichten später senden (Senden planen)",
   },
   en: {
+    updCheck: "Check for updates", updChecking: "Checking …", updCurrent: "Up to date", updAvailable: "{v} available", updHow: "Released on {d}. Install it on Debian and Ubuntu with", updApps: "Ondura apps", updNewest: "Newest version {v} of {d}", updLast: "Last check for updates", updNever: "Not yet", updFailed: "GitHub didn't answer. Try again later.",
     hcTitle: "System status", hcLead: "Checks that the server is set up right: write access, disk space, database, certificate, reverse proxy and blocklists.", hcRecheck: "Check again", hcFix: "Fix:",
     hc_dataDir: "Data directory", hc_filesDir: "Cloud files directory", hc_database: "Database", hc_tls: "TLS certificate", hc_proxy: "Reverse proxy", hc_blocklists: "Spam blocklists",
     hcDirOk: "{path} is writable (service runs as {user}) · {free} free of {total}", hcDirMissing: "{path} doesn't exist ({error}).", hcDirMissingFix: "sudo mkdir -p {path} && sudo chown -R ondura:ondura {path}", hcDirNotDir: "{path} is not a directory.",
@@ -1307,10 +1309,12 @@ async function pageHome() {
     (o.files ? tile(t("storageFiles"), fmtBytes(o.files.drive + o.files.sites), t("filesLabel") + " " + fmtBytes(o.files.drive) + " · " + t("feat_sites") + " " + fmtBytes(o.files.sites)) : "") + tile(t("activeDevices"), o.activeDevices, o.devices + " " + t("inTotal")) +
     tile(t("queued"), o.queue, o.queueDeferred + " " + t("deferred")) + tile(t("domains"), o.domains) + "</div>" +
     '<div class="card glass" id="sysLoad"><h2>' + esc(t("loadTitle")) + '</h2><p class="muted" style="margin-top:0">' + esc(t("loadLead")) + '</p><div class="tiles" id="sysTiles" style="margin-bottom:0"></div></div>' +
-    '<div class="card glass"><h2>' + esc(t("server")) + '</h2><div class="kv">' +
+    '<div class="card glass"><h2>' + esc(t("server")) + (pageLevel("settings") === "edit" ? ' <button class="btn" id="updCheck" style="float:right;font-size:12px">' + esc(t("updCheck")) + "</button>" : "") + '</h2><div class="kv">' +
     "<div>" + esc(t("server")) + "</div><div>" + copyable(o.hostname) + "</div>" +
     "<div>" + esc(t("infMailHost")) + "</div><div>" + copyable(o.mailHostname || o.hostname) + "</div>" +
-    "<div>" + esc(t("version")) + "</div><div>" + esc(o.version) + "</div>" +
+    "<div>" + esc(t("version")) + "</div><div>" + esc(o.version) + '<span id="updServer"></span></div>' +
+    '<div class="upd" hidden>' + esc(t("updApps")) + '</div><div class="upd" id="updApps" hidden></div>' +
+    '<div class="upd" hidden>' + esc(t("updLast")) + '</div><div class="upd" id="updLast" hidden></div>' +
     "<div>" + esc(t("uptime")) + "</div><div>" + esc(fmtUptime(o.uptime)) + "</div>" +
     "<div>" + esc(t("tls")) + "</div><div>" + (o.tls ? '<span class="badge ok">' + esc(t("on")) + "</span>" : '<span class="badge bad">' + esc(t("off")) + "</span>") + "</div>" +
     "<div>" + esc(t("spam")) + "</div><div>" + (o.spamFilter ? '<span class="badge ok">rspamd</span>' : o.spamBuiltin ? '<span class="badge ok">' + esc(t("spamBuiltinOn")) + "</span>" : '<span class="badge">' + esc(t("off")) + "</span>") +
@@ -1327,6 +1331,30 @@ async function pageHome() {
   drawLoad();
   drawHealth();
   $("#hcAgain").onclick = drawHealth;
+  if (pageLevel("settings") !== "none") api("GET", "/updates").then(drawUpdates).catch(() => {});
+  const look = $("#updCheck");
+  if (look) look.onclick = guard(async () => {
+    look.disabled = true; look.textContent = t("updChecking");
+    try {
+      const u = await api("POST", "/updates/check", {});
+      drawUpdates(u);
+      if (u.failed) toast(t("updFailed"), true);
+    } finally { look.disabled = false; look.textContent = t("updCheck"); }
+  });
+}
+
+// The versions published on GitHub, in the server card: what the last
+// check found (the server forgets it when it restarts).
+function drawUpdates(u) {
+  if (!$("#updLast")) return;
+  const s = u.server, a = u.apps, day = (x) => new Date(x * 1000).toLocaleDateString(locale(), { dateStyle: "medium" });
+  const link = (r, cls, text) => '<a href="' + esc(r.url) + '" target="_blank" rel="noopener"' + (cls ? ' class="' + cls + '" style="text-decoration:none"' : "") + ">" + esc(text) + "</a>";
+  $("#updServer").innerHTML = !s.latest ? "" : !u.available ? ' <span class="badge ok">' + esc(t("updCurrent")) + "</span>"
+    : " " + link(s, "badge warn", t("updAvailable").replace("{v}", s.latest)) +
+      '<div class="hint" style="margin-top:4px">' + esc(t("updHow").replace("{d}", day(s.published))) + "</div>" + copyable("sudo apt update && sudo apt install --only-upgrade ondura-server");
+  $("#updApps").innerHTML = a.latest ? link(a, "", t("updNewest").replace("{v}", a.latest).replace("{d}", day(a.published))) : "–";
+  $("#updLast").textContent = s.checked ? fmtTime(s.checked) : t("updNever");
+  document.querySelectorAll(".upd").forEach((x) => { x.hidden = false; });
 }
 
 // The status card: one line per check from /health, with a fix where one

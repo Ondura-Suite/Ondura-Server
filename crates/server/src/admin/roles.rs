@@ -306,7 +306,7 @@ pub fn area_of(first: &str) -> Option<&'static str> {
         "spam" => "spam",
         "labels" => "labels",
         "smime-crls" | "smime-ocsp" | "smime-roots" => "smime",
-        "settings" | "health" | "ldap" | "scim" | "antivirus" | "services" | "features" | "config" | "signin-rules" => "settings",
+        "settings" | "health" | "updates" | "ldap" | "scim" | "antivirus" | "services" | "features" | "config" | "signin-rules" => "settings",
         "audit" => "audit",
         "ediscovery" => "ediscovery",
         "roles" => "roles",
@@ -364,6 +364,7 @@ mod tests {
     fn paths_map_to_areas() {
         assert_eq!(area_of("mailflow"), Some("traffic"));
         assert_eq!(area_of("ldap"), Some("settings"));
+        assert_eq!(area_of("updates"), Some("settings"));
         assert_eq!(area_of("overview"), None);
     }
 }

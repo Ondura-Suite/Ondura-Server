@@ -1044,6 +1044,9 @@ line it offers:
   from a trusted proxy (`behind_proxy`, `trusted_proxies`) that also sends
   `X-Forwarded-Proto: https`; and no spam blocklist refused the server's DNS
   resolver in the last day. *Check again* runs the checks once more,
+- **Check for updates** in the *Server* card of the overview (for admins who may change the
+  settings): asks GitHub for the newest release of Ondura Server and of the Ondura apps and
+  shows whether this server is up to date (see [Updates](#updates)),
 - the **devices** of all accounts: computers with the Ondura apps, phones and
   tablets, with updates sent to computers from here (see [Devices](#devices)),
 - mailbox details with folders and sizes, forwarding, automatic replies status and devices,
@@ -1714,6 +1717,8 @@ sudo ondura-server secrets reset
 This makes new DKIM keys and prints their records for the DNS. Two-step sign-in is turned off for the accounts it lists, and the passwords for the directory, single sign-on, the TURN server and GIPHY have to be entered again in the Admin Center; the first two are off until then.
 
 ## Updates
+
+*Check for updates* on the overview of the Admin Center asks GitHub (`api.github.com`, HTTPS) which releases there are and shows the newest version of the server and of the Ondura apps, with links to the release notes. The server asks only when the button is pressed, tells GitHub nothing about itself, and installs nothing. The same check renews the list of versions under *Devices → Push update*. A development build counts as the release it was built on. Over the API: `GET /admin/api/updates` for the result of the last check, `POST /admin/api/updates/check` for a new one.
 
 Install the new package over the old one (`apt install ./ondura-server_<new>.deb`) and restart the service. Schema changes are applied to the database when the server starts; clients keep their sync state.
 

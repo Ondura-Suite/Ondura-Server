@@ -135,6 +135,7 @@ pub mod totp;
 pub mod transport;
 pub mod turn;
 pub mod tzinfo;
+pub mod updates;
 pub mod usage;
 pub mod views;
 pub mod webinars;
