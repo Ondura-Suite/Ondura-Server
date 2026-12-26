@@ -1121,15 +1121,18 @@ for a message with more than 10,000 parts, more than 5,000 lines of header or
 over 1 MB of it, `554 5.4.6` for one that has passed a hundred servers, usually
 because two mailboxes or rules forward to each other. The log can be
 filtered by result and direction and searched by sender, recipient, subject,
-reason or address; *Load older* pages back. Lines are kept for 365 days by
-default; *Settings → Mail traffic* changes that (0 keeps them forever, at most
+reason or address; *Load older* pages back. *Received* lists everything the
+server took in, like its tile: mail in the junk folder and in the quarantine is
+there too, marked in colour. *Junk* and *Quarantine* show only those. Lines
+are kept for 365 days by default; *Settings → Mail traffic* changes that (0 keeps them forever, at most
 3650), and the maintenance service removes older ones. Servers before this
 setting kept 30 days, so their log starts filling up from the update. The same
 data comes from
 `GET /admin/api/mailflow/stats?since=<unix time>&offset=<seconds east of UTC>&from=<unix time>`
 (totals since `since`, `0` for all; per day from `from`; also `keepDays` and
 `oldest`) and
-`GET /admin/api/mailflow/log?outcome=&direction=&q=&since=<unix time>&before=<id>&limit=`.
+`GET /admin/api/mailflow/log?outcome=&direction=&q=&since=<unix time>&before=<id>&limit=`
+(`outcome` takes several, separated by commas).
 
 A rejected message never reaches the server's storage, so it can't be
 released; the sending server tells its sender. Mail held by the spam filter

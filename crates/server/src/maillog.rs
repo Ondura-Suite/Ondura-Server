@@ -113,7 +113,7 @@ pub struct Entry {
 pub struct Query {
     /// `in` or `out`; empty for both.
     pub direction: String,
-    /// One outcome; empty for all.
+    /// One outcome or several separated by commas; empty for all.
     pub outcome: String,
     /// Part of the sender, recipient, subject or reason.
     pub search: String,
@@ -171,17 +171,18 @@ impl Store {
     pub fn mail_log(&self, q: &Query) -> Result<Vec<Entry>> {
         let search = format!("%{}%", q.search.trim().to_lowercase().replace(['%', '_'], ""));
         let limit = if q.limit <= 0 { 100 } else { q.limit.min(MAX_LIST) };
+        let outcomes = if q.outcome.is_empty() { String::new() } else { format!(",{},", q.outcome) };
         let db = self.db_read();
         let st = db.prepare(
             "SELECT id, at, direction, outcome, sender, recipient, subject, reason, peer FROM mail_log
-             WHERE (?1 = '' OR direction = ?1) AND (?2 = '' OR outcome = ?2)
+             WHERE (?1 = '' OR direction = ?1) AND (?2 = '' OR ?2 LIKE '%,' || outcome || ',%')
                AND (LOWER(sender) LIKE ?3 OR LOWER(recipient) LIKE ?3 OR LOWER(subject) LIKE ?3 OR LOWER(reason) LIKE ?3 OR peer LIKE ?3)
                AND (?4 = 0 OR id < ?4)
                AND (?6 = '' OR ?6 LIKE '%,' || sender_domain || ',%' OR ?6 LIKE '%,' || recipient_domain || ',%')
                AND at >= ?7
              ORDER BY id DESC LIMIT ?5",
         )?;
-        st.query_map(params![q.direction.clone(), q.outcome.clone(), search, q.before.unwrap_or(0), limit, domain_param(q.domains.as_deref()), q.since.unwrap_or(0)], |r| {
+        st.query_map(params![q.direction.clone(), outcomes, search, q.before.unwrap_or(0), limit, domain_param(q.domains.as_deref()), q.since.unwrap_or(0)], |r| {
             Ok(Entry {
                 id: r.get(0)?,
                 at: r.get(1)?,
@@ -267,6 +268,9 @@ mod tests {
         assert_eq!(rejected.len(), 1);
         assert_eq!(rejected[0].recipient, "max@example.com");
         assert!(rejected[0].reason.contains("spam"));
+        // Several outcomes at once, as the console's "Received" lists them.
+        let both = s.mail_log(&Query { outcome: "received,rejected".into(), ..Default::default() }).unwrap();
+        assert_eq!(both.iter().map(|e| e.outcome.as_str()).collect::<Vec<_>>(), ["rejected", "received"]);
         let found = s.mail_log(&Query { search: "ANNA".into(), ..Default::default() }).unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].recipient, "anna@example.com");

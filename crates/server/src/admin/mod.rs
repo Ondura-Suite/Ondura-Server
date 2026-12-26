@@ -1148,7 +1148,7 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             let outcomes: Vec<&str> = crate::maillog::Outcome::ALL.iter().map(|o| o.as_str()).collect();
             let q = crate::maillog::Query {
                 direction: pick(qp("direction"), &["in", "out"]),
-                outcome: pick(qp("outcome"), &outcomes),
+                outcome: qp("outcome").split(',').filter(|o| outcomes.contains(o)).collect::<Vec<_>>().join(","),
                 search: qp("q"),
                 since: qp("since").parse().ok().filter(|s: &i64| *s > 0),
                 before: qp("before").parse().ok(),

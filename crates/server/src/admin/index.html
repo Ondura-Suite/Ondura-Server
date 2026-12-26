@@ -213,6 +213,8 @@ table.list { width: 100%; border-collapse: collapse; }
 table.list th { text-align: left; font-weight: 600; font-size: 12.5px; color: var(--muted); padding: 10px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 table.list td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 table.list tr:last-child td { border-bottom: none; }
+/* Mail log: junk and quarantined mail stands out among the received. */
+table.list tbody tr.held { background: color-mix(in srgb, var(--warn) 9%, transparent); }
 table.list tbody tr.click { cursor: pointer; }
 table.list tbody tr.click:hover { background: var(--surface-hover); }
 td .name { font-weight: 600; }
@@ -2070,6 +2072,9 @@ function roleEditor(r, role) {
 // admin's local midnight, or everything kept) with a line per day or month,
 // and the mail log of that period below; a tile sets the log's filter.
 const OUTCOMES = ["received", "junk", "quarantined", "sent", "rejected", "deferred", "bounced"];
+// "Received" covers everything the server took in, as its tile counts it:
+// the log lists junk and quarantined mail there too, each marked as such.
+const OUTCOME_GROUPS = { received: ["received", "junk", "quarantined"] };
 const PERIODS = [["today", "trToday"], ["week", "trWeek"], ["month", "trMonth"], ["year", "trYear"], ["all", "trAll"]];
 const ocLabel = (o) => t("oc" + o[0].toUpperCase() + o.slice(1));
 const ocBadge = (o) => '<span class="badge ' + ({ rejected: "bad", bounced: "bad", deferred: "warn", junk: "warn", quarantined: "warn", sent: "ok", received: "ok" }[o] || "") + '">' + esc(ocLabel(o)) + "</span>";
@@ -2125,7 +2130,7 @@ async function pageTraffic() {
     '<div class="toolbar"><div class="pills" id="trPeriod">' + PERIODS.map(([v, k]) => '<button class="pill' + (v === p ? " on" : "") + '" data-p="' + v + '">' + esc(t(k)) + "</button>").join("") + "</div>" +
     '<span class="muted" style="margin-left:6px">' + esc([periodNote, t(byMonth ? "trSparkMonths" : "trSparkDays")].filter(Boolean).join(" · ")) + "</span></div>" +
     '<div class="tiles">' +
-    tile("received", t("trReceived"), recv, t("trReceivedNote").replace("{j}", n("in junk")).replace("{q}", n("in quarantined")), ["received", "junk", "quarantined"]) +
+    tile("received", t("trReceived"), recv, t("trReceivedNote").replace("{j}", n("in junk")).replace("{q}", n("in quarantined")), OUTCOME_GROUPS.received) +
     tile("sent", t("trSent"), n("out sent"), t("trSentNote"), ["sent"]) +
     tile("rejected", t("trRejected"), rej, t("trRejectedNote").replace("{i}", n("in rejected")).replace("{o}", n("out rejected")), ["rejected"]) +
     tile("deferred", t("trDeferred"), n("in deferred") + n("out deferred"), t("trDeferredNote"), ["deferred"]) +
@@ -2150,10 +2155,10 @@ async function pageTraffic() {
 }
 async function trafficRows(before, since) {
   const f = trafficFilter, limit = 100;
-  const r = await api("GET", "/mailflow/log?outcome=" + encodeURIComponent(f.outcome) + "&direction=" + encodeURIComponent(f.direction) + "&q=" + encodeURIComponent(f.q) + "&limit=" + limit + (since ? "&since=" + since : "") + (before ? "&before=" + before : ""));
+  const r = await api("GET", "/mailflow/log?outcome=" + encodeURIComponent((OUTCOME_GROUPS[f.outcome] || [f.outcome]).join(",")) + "&direction=" + encodeURIComponent(f.direction) + "&q=" + encodeURIComponent(f.q) + "&limit=" + limit + (since ? "&since=" + since : "") + (before ? "&before=" + before : ""));
   const body = $("#trRows");
   if (!body) return;
-  const row = (x) => "<tr><td style=\"white-space:nowrap\">" + esc(fmtTime(x.at)) + "</td><td>" + esc(t(x.direction === "in" ? "trIn" : "trOut")) + "</td><td>" + ocBadge(x.outcome) +
+  const row = (x) => "<tr" + (["junk", "quarantined"].includes(x.outcome) ? ' class="held"' : "") + "><td style=\"white-space:nowrap\">" + esc(fmtTime(x.at)) + "</td><td>" + esc(t(x.direction === "in" ? "trIn" : "trOut")) + "</td><td>" + ocBadge(x.outcome) +
     "</td><td>" + esc(x.sender || "<>") + "</td><td>" + esc(x.recipient || "–") + "</td><td>" + esc(x.subject || "") + '</td><td class="mono" style="font-size:12px;max-width:360px;overflow-wrap:anywhere">' + esc(x.reason) + '</td><td class="mono" style="font-size:12px">' + esc(x.peer) + "</td></tr>";
   if (!before) body.innerHTML = r.items.length ? "" : '<tr><td colspan="8" class="empty">' + esc(t("trEmpty")) + "</td></tr>";
   body.insertAdjacentHTML("beforeend", r.items.map(row).join(""));
