@@ -240,6 +240,36 @@ td .sub, .muted { color: var(--muted); font-size: 12.5px; }
 tr.click:hover .rowlink { text-decoration: underline; }
 table.list tbody tr.picked { background: var(--tint-soft); }
 .only-sm { display: none; }
+/* One account: its menu on the left, the section next to it. */
+.crumbs { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; font-size: 13px; color: var(--muted); }
+.crumbs a, .acctpane .kv a { color: var(--tint); text-decoration: none; }
+.crumbs a:hover, .acctpane .kv a:hover { text-decoration: underline; }
+.crumbs svg { width: 13px; height: 13px; flex: none; }
+.crumbs span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.accthead { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
+.accthead .avatar { width: 56px; height: 56px; font-size: 20px; cursor: default; }
+.accthead h1, .accthead .lead { overflow-wrap: anywhere; }
+.accthead .lead { margin: 0; }
+a.btn { color: inherit; text-decoration: none; }
+.acct { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 20px; align-items: start; }
+.acctnav a { display: flex; align-items: center; gap: 12px; padding: 8px 12px; margin-bottom: 2px; border-radius: 9px; color: var(--text); text-decoration: none; position: relative; }
+.acctnav a:hover { background: var(--surface-hover); }
+.acctnav a.active, .acctnav a.active:hover { background: var(--surface); box-shadow: var(--chip); font-weight: 600; }
+.acctnav a.active::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--marker); }
+.acctnav svg { width: 18px; height: 18px; color: var(--tint); flex: none; }
+.acctnav .group { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 14px 12px 6px; }
+.acctpane { min-width: 0; padding: 20px 24px; }
+.acctpane > h2 { font-size: 18px; font-weight: 600; margin: 0 0 16px; }
+.acctpane .content > .field, .acctpane .section > .field, .acctpane .content > .row, .acctpane .section > .row, .acctpane #sgOwn { max-width: 620px; }
+.acctpane .foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
+.acctpane .foot:empty { display: none; }
+.acctpane .tile { display: block; color: inherit; text-decoration: none; background: var(--surface-solid); box-shadow: var(--chip); border-radius: 12px; }
+.acctpane .tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+.acctpane .tile:hover { background: var(--surface-hover); }
+.acctpane .tile .value { font-size: 22px; }
+.acctcols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr)); gap: 8px 40px; }
+.acctpane .kv { grid-template-columns: minmax(110px, 160px) minmax(0, 1fr); }
+.acctpane .kv > div { overflow-wrap: anywhere; }
 .dvicon { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 9px; background: var(--tint-soft); color: var(--tint); }
 .dvicon svg { width: 18px; height: 18px; }
 .devacts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
@@ -382,6 +412,13 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
   main h1 { font-size: 21px; }
   .hide-sm { display: none; }
   .only-sm { display: block; }
+  /* The account's menu becomes a row to swipe through. */
+  .acct { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .acctnav { display: flex; gap: 4px; overflow-x: auto; padding: 2px; position: relative; scrollbar-width: none; }
+  .acctnav .group { display: none; }
+  .acctnav a { flex: none; margin: 0; gap: 8px; }
+  .acctnav a.active::before { left: 12px; right: 12px; top: auto; bottom: 0; width: auto; height: 3px; }
+  .acctpane { padding: 16px 14px; }
   .kv { grid-template-columns: 1fr; }
   .kv > div { min-width: 0; overflow-wrap: anywhere; }
   .kv div:nth-child(odd) { margin-top: 6px; }
@@ -789,7 +826,7 @@ const T = {
     spam: "Spamfilter", on: "aktiv", off: "aus", mailboxesLead: "Ondura-Konten für Personen – mit Mail, Dateien, Office, Chat und Meet –, dazu freigegebene Postfächer und Räume.", add: "Hinzufügen", addMailbox: "Konto hinzufügen",
     search: "Suchen", all: "Alle", typeUser: "Benutzer", typeShared: "Freigegeben", typeRoom: "Raum", name: "Anzeigename", type: "Typ", used: "Belegt", status: "Status",
     enabled: "Aktiv", disabled: "Deaktiviert", admin: "Administrator", none: "Keine Einträge.", general: "Allgemein", passwordTab: "Kennwort", forwarding: "Weiterleitung",
-    permissions: "Berechtigungen", folders: "Ordner", save: "Speichern", cancel: "Abbrechen", close: "Schließen", delete: "Löschen", deleteMailbox: "Konto löschen",
+    permissions: "Berechtigungen", folders: "Ordner", save: "Speichern", cancel: "Abbrechen", close: "Schließen", delete: "Löschen",
     quotaMb: "Kontingent (MB, 0 = unbegrenzt)", isAdmin: "Organisationsadministrator (darf alles im Admin Center)", mailboxEnabled: "Konto aktiv (Anmeldung und Empfang)", hasMailbox: "Dieses Konto hat ein Postfach (Mail)", hasMailboxHint: "Aus: ein vollwertiges Konto für Dateien, Sites, Aufgaben und Notizen, aber ohne Mail.", noMailboxBadge: "kein Postfach", hiddenInSearch: "In der Personensuche ausblenden", hiddenInSearchHint: "Für Systemkonten: erscheint nicht in Personensuche, Adressbuch, Empfängervorschlägen und Freigabe-Dialogen. Mail an die Adresse kommt weiter an.", hiddenBadge: "ausgeblendet", hiddenFilter: "Ausgeblendet",
     quarantine: "Quarantäne", quarantineLead: "Eingehende Mail, die der Spamfilter ab dem Quarantäne-Wert bewertet oder die eine Transportregel zurückhält, wird nicht zugestellt, sondern hier aufbewahrt – {n} Tage lang. Empfänger sehen ihre eigenen Nachrichten in der Web-App und können sie selbst freigeben.", quarantineSearch: "Absender, Betreff oder Postfach suchen", quarantineReceived: "Eingegangen", quarantineFrom: "Absender", quarantineReason: "Grund", quarantineRelease: "Freigeben", quarantineReleased: "In den Posteingang zugestellt.", quarantineEmpty: "Keine zurückgehaltene Mail.", actQuarantineLabel: "Eingehend in Quarantäne zurückhalten", actQuarantine: "Quarantäne",
     secScim: "Bereitstellung (SCIM)", scimLead: "Identitätsanbieter wie Microsoft Entra ID, Okta oder authentik legen Konten über SCIM 2.0 an, ändern und deaktivieren sie; Gruppen werden zu Verteilerlisten. Beim Entfernen wird das Konto nur deaktiviert, Postfach und Daten bleiben.", scimOn: "SCIM-Bereitstellung erlauben", scimUrl: "Mandanten-URL", scimToken: "Geheimes Token", scimTokenSet: "gesetzt – wird nur beim Erzeugen angezeigt", scimTokenNone: "noch keins", scimNewToken: "Neues Token erzeugen", scimNewAsk: "Ein neues Token macht das bisherige ungültig. Fortfahren?", scimTokenShown: "Token jetzt beim Identitätsanbieter eintragen – es wird nicht noch einmal angezeigt.",
@@ -801,6 +838,7 @@ const T = {
     newPassword: "Neues Kennwort", setPassword: "Kennwort festlegen", generatePassword: "Kennwort erzeugen", passwordShown: "Das Kennwort wird nur jetzt angezeigt:",
     forwardTo: "Weiterleiten an", keepCopy: "Kopie im Postfach behalten", fullAccess: "Vollzugriff", sendAs: "Senden als", grant: "Berechtigung erteilen",
     grantee: "Benutzer", permsLead: "Wer darf dieses Postfach öffnen oder in seinem Namen senden?", items: "Elemente", unread: "Ungelesen", size: "Größe",
+    accManage: "Verwalten", accMailbox: "Postfach", accCreated: "Erstellt", accDisableOne: "{n} deaktivieren? Diese Person kann sich dann nicht mehr anmelden.",
     accEnable: "Aktivieren", accDisable: "Deaktivieren", accSelectAll: "Alle auswählen", accCount: "Gefundene Konten: {n}", accSelected: "{n} ausgewählt", accDisableAsk: "Ausgewählte Konten deaktivieren ({n})? Diese Personen können sich dann nicht mehr anmelden.", accDeleteAsk: "Ausgewählte Konten wirklich löschen ({n})? Alle Inhalte gehen verloren.",
     confirmDelete: "Wirklich löschen? Alle Inhalte gehen verloren.", saved: "Gespeichert", deleted: "Gelöscht", passwordOptional: "Kennwort (leer = erzeugen)",
     addDomain: "Domäne hinzufügen", domainsLead: "Domänen, für die der Server E-Mail annimmt. Trage die DNS-Einträge bei deinem DNS-Anbieter ein.",
@@ -1010,7 +1048,7 @@ const T = {
     spam: "Spam filter", on: "on", off: "off", mailboxesLead: "Ondura accounts for people – with mail, files, Office, chat and Meet – plus shared mailboxes and rooms.", add: "Add", addMailbox: "Add account",
     search: "Search", all: "All", typeUser: "User", typeShared: "Shared", typeRoom: "Room", name: "Display name", type: "Type", used: "Used", status: "Status",
     enabled: "Enabled", disabled: "Disabled", admin: "Administrator", none: "Nothing here yet.", general: "General", passwordTab: "Password", forwarding: "Forwarding",
-    permissions: "Permissions", folders: "Folders", save: "Save", cancel: "Cancel", close: "Close", delete: "Delete", deleteMailbox: "Delete account",
+    permissions: "Permissions", folders: "Folders", save: "Save", cancel: "Cancel", close: "Close", delete: "Delete",
     quotaMb: "Quota (MB, 0 = unlimited)", isAdmin: "Organization admin (may do everything in the Admin Center)", mailboxEnabled: "Account enabled (sign-in and delivery)", hasMailbox: "This account has a mailbox (mail)", hasMailboxHint: "Off: a full account for Files, Sites, Tasks and Notes, but without mail.", noMailboxBadge: "no mailbox", hiddenInSearch: "Hide from people search", hiddenInSearchHint: "For system accounts: not shown in people search, the address book, recipient suggestions or share dialogs. Mail to the address still arrives.", hiddenBadge: "hidden", hiddenFilter: "Hidden",
     quarantine: "Quarantine", quarantineLead: "Incoming mail that the spam filter scores at or above the quarantine score, or that a transport rule holds, isn't delivered but kept here for {n} days. Recipients see their own messages in the web app and can release them themselves.", quarantineSearch: "Search sender, subject or mailbox", quarantineReceived: "Received", quarantineFrom: "Sender", quarantineReason: "Reason", quarantineRelease: "Release", quarantineReleased: "Delivered to the inbox.", quarantineEmpty: "No mail held.", actQuarantineLabel: "Hold incoming mail in the quarantine", actQuarantine: "Quarantine",
     secScim: "Provisioning (SCIM)", scimLead: "Identity providers such as Microsoft Entra ID, Okta or authentik create, change and switch off accounts over SCIM 2.0; groups become distribution lists. Removing someone only switches the account off; mailbox and data stay.", scimOn: "Allow SCIM provisioning", scimUrl: "Tenant URL", scimToken: "Secret token", scimTokenSet: "set – only shown when made", scimTokenNone: "none yet", scimNewToken: "Make a new token", scimNewAsk: "A new token stops the current one from working. Go on?", scimTokenShown: "Enter the token at the identity provider now – it isn't shown again.",
@@ -1022,6 +1060,7 @@ const T = {
     newPassword: "New password", setPassword: "Set password", generatePassword: "Generate password", passwordShown: "The password is only shown now:",
     forwardTo: "Forward to", keepCopy: "Keep a copy in the mailbox", fullAccess: "Full access", sendAs: "Send as", grant: "Grant permission",
     grantee: "User", permsLead: "Who may open this mailbox or send on its behalf?", items: "Items", unread: "Unread", size: "Size",
+    accManage: "Manage", accMailbox: "Mailbox", accCreated: "Created", accDisableOne: "Disable {n}? This person can then no longer sign in.",
     accEnable: "Enable", accDisable: "Disable", accSelectAll: "Select all", accCount: "Accounts found: {n}", accSelected: "{n} selected", accDisableAsk: "Disable the selected accounts ({n})? These people can then no longer sign in.", accDeleteAsk: "Delete the selected accounts for good ({n})? All content will be lost.",
     confirmDelete: "Delete for good? All content will be lost.", saved: "Saved", deleted: "Deleted", passwordOptional: "Password (empty = generate)",
     addDomain: "Add domain", domainsLead: "Domains the server accepts mail for. Add the DNS records at your DNS provider.",
@@ -1489,6 +1528,9 @@ const MAILBOX_COLUMNS = [
   { by: "status", label: "status", key: (m) => m.enabled ? 0 : 1 },
 ];
 async function pageMailboxes() {
+  // #mailboxes/<id>/<section>: one account on a page of its own.
+  const [, id, section] = location.hash.slice(1).split("/");
+  if (id) return pageMailbox(id, section);
   mailboxCache = await api("GET", "/mailboxes");
   const edit = mailboxEdit();
   main().innerHTML = heading(t("mailboxes"), t("mailboxesLead")) +
@@ -1632,20 +1674,89 @@ function openNewMailbox() {
   $("#nmName").focus();
 }
 
-async function openMailbox(id) {
-  const m = await api("GET", "/mailboxes/" + id);
-  const room = m.kind === "room";
-  const shared = m.kind === "shared";
-  const tabs = [t("general"), room ? t("roomTab") : shared ? t("signatureTab") : t("profileTab"), t("emailAddresses"), t("passwordTab"), t("forwarding"), t("permissions"), t("folders"), t("devices"), t("complianceTab"), t("signinTab")];
-  const c = openPanel(m.name || m.email, m.email + " · " + kindLabel(m.kind), tabs, "");
-  const foot = $(".panel .foot");
-  const show = (i) => {
-    document.querySelectorAll(".panel .tabs button").forEach((b) => b.classList.toggle("on", +b.dataset.tab === i));
-    foot.innerHTML = "";
-    [tabGeneral, room ? tabRoom : shared ? tabSignature : tabProfile, tabAddresses, tabPassword, tabForward, tabPerms, tabFolders, tabDevices, tabCompliance, tabSignin][i](c, m, foot);
-  };
-  document.querySelectorAll(".panel .tabs button").forEach((b) => b.onclick = () => show(+b.dataset.tab));
-  show(0);
+function openMailbox(id) {
+  const to = "#mailboxes/" + id;
+  if (location.hash.split("/").slice(0, 2).join("/") === to) return pageMailboxes();
+  location.hash = to;
+}
+// The sections of an account's page, in the order of its menu.
+function mailboxSections(m) {
+  const own = m.kind === "room" ? ["room", "building", "roomTab", tabRoom] : m.kind === "shared" ? ["signature", "signature", "signatureTab", tabSignature] : ["profile", "contacts", "profileTab", tabProfile];
+  return [
+    ["overview", "home", "home", tabOverview],
+    "accManage",
+    ["general", "gear", "general", tabGeneral],
+    own,
+    ["addresses", "at", "emailAddresses", tabAddresses],
+    ["password", "key", "passwordTab", tabPassword],
+    ["signin", "shield", "signinTab", tabSignin],
+    ["devices", "monitor", "devices", tabDevices],
+    "accMailbox",
+    ["forwarding", "forward", "forwarding", tabForward],
+    ["permissions", "users", "permissions", tabPerms],
+    ["folders", "folder", "folders", tabFolders],
+    ["compliance", "archive", "complianceTab", tabCompliance],
+  ];
+}
+async function pageMailbox(id, section) {
+  let m;
+  try {
+    // The list is for the people that permissions can be given to.
+    [m, mailboxCache] = await Promise.all([api("GET", "/mailboxes/" + encodeURIComponent(id)), api("GET", "/mailboxes")]);
+  } catch (e) {
+    if (e.message !== "unauthorized" && !e.stale) location.hash = "mailboxes";
+    throw e;
+  }
+  const all = mailboxSections(m), pages = all.filter(Array.isArray);
+  const cur = pages.find((x) => x[0] === section) || pages[0];
+  const edit = mailboxEdit(), own = canPickMailbox(m) ? "" : " disabled";
+  const link = (x) => "#mailboxes/" + m.id + (x === pages[0] ? "" : "/" + x[0]);
+  main().innerHTML = '<div class="crumbs"><a href="#mailboxes">' + esc(t("mailboxes")) + "</a>" + icon("chev") + "<span>" + esc(m.name || m.email) + "</span></div>" +
+    '<div class="accthead">' + avatarFor({ userId: m.id, email: m.email, userName: m.name, avatar: m.avatar }) + '<div style="min-width:0">' + heading(m.name || m.email, m.email + " · " + kindLabel(m.kind)) + "</div></div>" +
+    '<div class="toolbar cmdbar">' + (edit ? (m.kind === "user" ? '<a class="btn ghost" href="#mailboxes/' + m.id + '/password">' + icon("key") + esc(t("setPassword")) + "</a>" : "") +
+      '<button class="btn ghost" id="acToggle"' + own + ">" + icon(m.enabled ? "ban" : "check") + esc(t(m.enabled ? "accDisable" : "accEnable")) + "</button>" +
+      '<button class="btn ghost danger" id="acDel"' + own + ">" + icon("trash") + esc(t("delete")) + "</button>" : "") +
+    '<button class="btn ghost" id="acRefresh">' + icon("refresh") + esc(t("refresh")) + "</button></div>" +
+    '<div class="acct"><nav class="acctnav" aria-label="' + esc(m.name || m.email) + '">' + all.map((x) => Array.isArray(x) ?
+      '<a href="' + link(x) + '"' + (x === cur ? ' class="active" aria-current="page"' : "") + ">" + icon(x[1]) + "<span>" + esc(t(x[2])) + "</span></a>" : '<div class="group">' + esc(t(x)) + "</div>").join("") + "</nav>" +
+    '<section class="glass acctpane"><h2>' + esc(t(cur[2])) + '</h2><div class="content" id="acContent"></div><div class="foot" id="acFoot"></div></section></div>';
+  const on = $(".acctnav .active"), bar = $(".acctnav");
+  bar.scrollLeft = on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
+  $("#acRefresh").onclick = guard(pageMailboxes);
+  if (edit) {
+    $("#acToggle").onclick = guard(async () => {
+      if (m.enabled && !confirm(t("accDisableOne").replace("{n}", () => m.email))) return;
+      await api("PATCH", "/mailboxes/" + m.id, { enabled: !m.enabled });
+      toast(t("saved")); await pageMailboxes();
+    });
+    $("#acDel").onclick = guard(async () => {
+      if (!confirm(t("confirmDelete") + "\n\n" + m.email)) return;
+      await api("DELETE", "/mailboxes/" + m.id);
+      toast(t("deleted")); location.hash = "mailboxes";
+    });
+  }
+  await cur[3]($("#acContent"), m, $("#acFoot"));
+}
+// What an administrator wants to know first about an account.
+async function tabOverview(c, m) {
+  const p = m.profile || {}, user = m.kind === "user", go = "#mailboxes/" + m.id + "/";
+  const tile = (to, label, value, note) => '<a class="tile" href="' + go + to + '"><div class="label">' + esc(label) + '</div><div class="value">' + esc(value) + '</div><div class="note">' + esc(note || "") + "</div></a>";
+  const kv = (rows) => '<div class="kv">' + rows.filter(([, v]) => v).map(([k, v]) => "<div>" + esc(k) + "</div><div>" + v + "</div>").join("") + "</div>";
+  const oof = m.oof && m.oof.state && m.oof.state !== "Disabled", manager = mailboxCache.find((x) => x.id === p.managerId), files = m.storage ? m.storage.files : 0;
+  c.innerHTML = '<div class="tiles">' + tile("folders", t("mailUsed"), fmtBytes(m.used), m.items + " " + t("items") + (m.quota ? " / " + fmtBytes(m.quota) : "")) +
+      (user ? tile("general", t("filesLabel"), fmtBytes(files)) + '<span id="acDevices" hidden></span>' + tile("password", t("twoStep"), t(m.twoStep || m.passkeys ? "on" : "off"), m.passkeys ? "Passkeys: " + m.passkeys : "") : "") + "</div>" +
+    '<div class="acctcols"><div class="section"><h3>' + esc(t("general")) + "</h3>" + kv([
+      [t("email"), copyable(m.email)], [t("aliases"), m.aliases.map(esc).join("<br>")], [t("type"), esc(kindLabel(m.kind)) + (m.isAdmin ? ' <span class="badge tint">' + esc(t("admin")) + "</span>" : "") + (m.hidden ? ' <span class="badge">' + esc(t("hiddenBadge")) + "</span>" : "") + (user && !m.mailbox ? ' <span class="badge warn">' + esc(t("noMailboxBadge")) + "</span>" : "")],
+      [t("status"), '<span class="badge ' + (m.enabled ? "ok" : "bad") + '">' + esc(t(m.enabled ? "enabled" : "disabled")) + "</span>"],
+      [t("accCreated"), m.created ? esc(fmtTime(m.created)) : ""], [t("outOfOffice"), esc(t(oof ? "oofOn" : "oofOff"))], [t("forwardTo"), esc(m.forwardTo || "")]]) + "</div>" +
+    (user ? '<div class="section"><h3>' + esc(t("profileTab")) + "</h3>" + kv([
+      [t("jobTitle"), esc(p.title || "–")], [t("department"), esc(p.department || "–")], [t("office"), esc(p.office || "–")], [t("phone"), esc(p.phone || "–")], [t("mobile"), esc(p.mobile || "–")],
+      [t("manager"), manager ? '<a href="#mailboxes/' + manager.id + '">' + esc(manager.name || manager.email) + "</a>" : esc(p.manager || "–")]]) + "</div>"
+    : m.room ? '<div class="section"><h3>' + esc(t("roomTab")) + "</h3>" + kv([
+      [t("building"), esc(m.room.building || "–")], [t("floor"), esc(m.room.floor || "–")], [t("capacity"), esc(m.room.capacity || "–")], [t("equipment"), esc((m.room.equipment || []).join(", ") || "–")]]) + "</div>" : "") + "</div>";
+  if (!user) return;
+  const { mine } = await devicesOf(m), slot = c.querySelector("#acDevices");
+  if (slot) slot.outerHTML = tile("devices", t("devices"), mine.length, t("dvOnline").replace("{n}", mine.filter((d) => d.connected).length));
 }
 // Sign-in rules of one account (or as for all accounts).
 async function tabSignin(c, m, foot) {
@@ -1693,12 +1804,11 @@ function tabGeneral(c, m, foot) {
     '<div class="section"><h3>' + esc(t("outOfOffice")) + '</h3><div class="muted">' + esc(m.oof && m.oof.state && m.oof.state !== "Disabled" ? t("oofOn") + " (" + m.oof.state + ")" : t("oofOff")) + "</div></div>" +
     '<div class="section"><h3>' + esc(t("used")) + "</h3><div>" + esc(t("mailUsed")) + ": " + esc(fmtBytes(m.used)) + " · " + esc(m.items) + " " + esc(t("items")) + "</div>" +
       (m.storage ? "<div>" + esc(t("filesLabel")) + ": " + esc(fmtBytes(m.storage.files)) + (m.storage.filesTrash ? " (" + esc(t("inRecycleBin").replace("{n}", fmtBytes(m.storage.filesTrash))) + ")" : "") + "</div>" : "") + "</div>";
-  foot.innerHTML = '<button class="btn primary" id="saveGen">' + esc(t("save")) + '</button><span style="flex:1"></span><button class="btn danger" id="delMb">' + esc(t("deleteMailbox")) + "</button>";
+  foot.innerHTML = '<button class="btn primary" id="saveGen">' + esc(t("save")) + "</button>";
   $("#saveGen").onclick = guard(async () => {
     await api("PATCH", "/mailboxes/" + m.id, { name: $("#mbName").value, quota: (+$("#mbQuota").value || 0) * 1048576, enabled: $("#mbEnabled").checked, isAdmin: m.kind === "user" && ACCESS && ACCESS.orgAdmin ? $("#mbAdmin").checked : undefined, mailbox: m.kind === "user" ? $("#mbMailbox").checked : undefined, hidden: $("#mbHidden").checked, timeZone: $("#mbTz").value.trim() });
     toast(t("saved")); pageMailboxes();
   });
-  $("#delMb").onclick = guard(async () => { if (!confirm(t("confirmDelete"))) return; await api("DELETE", "/mailboxes/" + m.id); toast(t("deleted")); closePanel(); pageMailboxes(); });
   $("#avUp").onclick = () => $("#avFile").click();
   $("#avFile").onchange = guard(async () => {
     const f = $("#avFile").files[0]; if (!f) return;
@@ -1832,7 +1942,7 @@ function tabRoom(c, m, foot) {
   foot.innerHTML = '<button class="btn primary" id="saveRoom">' + esc(t("save")) + "</button>";
   $("#saveRoom").onclick = guard(async () => {
     m.room = await api("POST", "/mailboxes/" + m.id + "/room", { building: $("#rmBuilding").value, floor: $("#rmFloor").value, capacity: +$("#rmCap").value || 0, equipment: $("#rmEq").value.split(","), maxMinutes: +$("#rmMax").value || 0, windowDays: +$("#rmWin").value || 0, bookers: $("#rmBookers").value.split(/[,;\s]+/).filter(Boolean), approvers: $("#rmApprovers").value.split(/[,;\s]+/).filter(Boolean) });
-    toast(t("saved")); tabRoom(c, m, foot); pageMailboxes();
+    toast(t("saved")); pageMailboxes();
   });
 }
 function tabAddresses(c, m) {
@@ -1842,7 +1952,7 @@ function tabAddresses(c, m) {
     '<p class="muted">' + esc(t("aliasHint")) + "</p></div>";
   $("#addAlias").onclick = guard(async () => { await api("POST", "/aliases", { address: $("#newAlias").value.trim(), mailboxId: m.id }); m.aliases.push($("#newAlias").value.trim().toLowerCase()); tabAddresses(c, m); toast(t("saved")); });
   c.querySelectorAll("[data-del]").forEach((b) => b.onclick = guard(async () => { await api("DELETE", "/aliases/" + encodeURIComponent(b.dataset.del)); m.aliases = m.aliases.filter((a) => a !== b.dataset.del); tabAddresses(c, m); }));
-  c.querySelectorAll("[data-prim]").forEach((b) => b.onclick = guard(async () => { const chosen = b.dataset.prim; await api("POST", "/aliases/primary", { address: chosen, mailboxId: m.id }); m.aliases = m.aliases.filter((a) => a !== chosen); m.aliases.push(m.email); m.email = chosen; tabAddresses(c, m); toast(t("saved")); }));
+  c.querySelectorAll("[data-prim]").forEach((b) => b.onclick = guard(async () => { const chosen = b.dataset.prim; await api("POST", "/aliases/primary", { address: chosen, mailboxId: m.id }); toast(t("saved")); pageMailboxes(); }));
 }
 function tabPassword(c, m, foot) {
   if (m.kind !== "user") { c.innerHTML = '<p class="muted">' + esc(kindLabel(m.kind)) + ": " + esc(t("permsLead")) + "</p>"; return; }
@@ -2611,11 +2721,13 @@ async function pageDevices() {
   main().querySelectorAll(".pill").forEach((p) => p.onclick = () => { devFilter = p.dataset.f; main().querySelectorAll(".pill").forEach((x) => x.classList.toggle("on", x === p)); draw(); });
   $("#dvSearch").oninput = (e) => { devSearch = e.target.value; draw(); };
 }
-// The devices of one account, in its panel.
-async function tabDevices(c, m) {
-  c.innerHTML = "";
+// The devices of one account, and all there are.
+async function devicesOf(m) {
   const all = pageLevel("devices") === "none" ? m.devices.map((d) => phoneOf({ ...d, user: m.email, userName: m.name, avatar: m.avatar })) : await loadDevices();
-  const mine = all.filter((d) => d.accounts.some((a) => a.userId === m.id));
+  return { all, mine: all.filter((d) => d.accounts.some((a) => a.userId === m.id)) };
+}
+async function tabDevices(c, m) {
+  const { all, mine } = await devicesOf(m);
   c.innerHTML = mine.length ? mine.map((d, n) => '<button class="devcard" data-n="' + n + '"><span class="dvicon">' + icon(d.kind === "mobile" ? "mobile" : "monitor") + '</span><span class="meta"><b>' + esc(d.title) + '</b><span class="muted">' + esc([d.system, d.model, d.kind === "mobile" ? d.app : d.version].filter(Boolean).join(" · ")) + "</span></span>" + deviceStatus(d) + "</button>").join("") : '<p class="empty">' + esc(t("none")) + "</p>";
   c.querySelectorAll("[data-n]").forEach((b) => b.onclick = () => openDevice(mine[+b.dataset.n], all, () => openMailbox(m.id)));
 }
