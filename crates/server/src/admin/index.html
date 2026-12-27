@@ -224,7 +224,7 @@ td .sub, .muted { color: var(--muted); font-size: 12.5px; }
 .badge.ok { color: var(--ok); border-color: color-mix(in srgb, var(--ok) 40%, transparent); }
 .clacc { display: flex; gap: 10px; align-items: center; }
 .clacc .avatar { cursor: default; }
-/* The list of accounts: commands above, then search and filters, then the table. */
+/* The lists of accounts and devices: commands above, then search and filters, then the table. */
 .cmdbar { gap: 2px; }
 .cmdbar .btn.primary { margin-right: 6px; }
 .toolbar .search.lead-search { margin-left: 0; }
@@ -239,8 +239,15 @@ td .sub, .muted { color: var(--muted); font-size: 12.5px; }
 .rowlink { padding: 0; border: 0; background: none; font: inherit; color: var(--tint); text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 tr.click:hover .rowlink { text-decoration: underline; }
 table.list tbody tr.picked { background: var(--tint-soft); }
-.only-sm { display: none; }
-/* One account: its menu on the left, the section next to it. */
+.only-sm, .only-md { display: none; }
+.devlist .badge { white-space: nowrap; }
+/* The list of devices has many columns: system and model go first. */
+@media (max-width: 1320px) {
+  .tablecard:has(.devlist) { overflow-x: auto; }
+  .hide-md { display: none; }
+  .only-md { display: block; }
+}
+/* One account or device: its menu on the left, the section next to it. */
 .crumbs { display: flex; align-items: center; gap: 6px; margin-bottom: 12px; font-size: 13px; color: var(--muted); }
 .crumbs a, .acctpane .kv a { color: var(--tint); text-decoration: none; }
 .crumbs a:hover, .acctpane .kv a:hover { text-decoration: underline; }
@@ -263,6 +270,12 @@ a.btn { color: inherit; text-decoration: none; }
 .acctpane .content > .field, .acctpane .section > .field, .acctpane .content > .row, .acctpane .section > .row, .acctpane #sgOwn { max-width: 620px; }
 .acctpane .foot { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--border); }
 .acctpane .foot:empty { display: none; }
+.accthead .dvicon { width: 56px; height: 56px; border-radius: 14px; }
+.accthead .dvicon svg { width: 28px; height: 28px; }
+a.rowlink { text-decoration: none; }
+.askbox { max-width: 720px; margin-bottom: 16px; }
+.askbox p { margin: 0 0 10px; }
+.askbox ul { margin: 0 0 10px; padding-left: 20px; }
 .acctpane .tile { display: block; color: inherit; text-decoration: none; background: var(--surface-solid); box-shadow: var(--chip); border-radius: 12px; }
 .acctpane .tiles { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
 .acctpane .tile:hover { background: var(--surface-hover); }
@@ -272,10 +285,9 @@ a.btn { color: inherit; text-decoration: none; }
 .acctpane .kv > div { overflow-wrap: anywhere; }
 .dvicon { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: 9px; background: var(--tint-soft); color: var(--tint); }
 .dvicon svg { width: 18px; height: 18px; }
-.devacts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }
-.devacts:empty { display: none; }
 .devcard { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; border: 0; cursor: pointer; padding: 10px 12px; margin-bottom: 10px; border-radius: 12px; background: var(--surface-solid); box-shadow: var(--chip); }
-.devcard:hover { background: var(--surface-hover); }
+a.devcard { color: inherit; text-decoration: none; }
+a.devcard:hover { background: var(--surface-hover); }
 .devcard .meta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .panel .kv { grid-template-columns: minmax(120px, 170px) minmax(0, 1fr); }
 .panel .kv > div { overflow-wrap: anywhere; }
@@ -412,7 +424,7 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
   main h1 { font-size: 21px; }
   .hide-sm { display: none; }
   .only-sm { display: block; }
-  /* The account's menu becomes a row to swipe through. */
+  /* The menu becomes a row to swipe through. */
   .acct { grid-template-columns: minmax(0, 1fr); gap: 12px; }
   .acctnav { display: flex; gap: 4px; overflow-x: auto; padding: 2px; position: relative; scrollbar-width: none; }
   .acctnav .group { display: none; }
@@ -845,6 +857,7 @@ const T = {
     domainName: "Domänenname", dnsRecords: "DNS-Einträge", record: "Eintrag", value: "Wert", purpose: "Zweck", regenerateDkim: "DKIM-Schlüssel neu erzeugen",
     deleteDomain: "Domäne löschen", queueLead: "Nachrichten an externe Empfänger, die noch zugestellt werden.", sender: "Absender", recipientsCol: "Empfänger",
     subject: "Betreff", attempts: "Versuche", nextAttempt: "Nächster Versuch", lastError: "Letzter Fehler", retry: "Erneut versuchen", devicesLead: "Computer mit den Ondura-Apps sowie Handys und Tablets, die sich mit diesem Server synchronisieren, mit ihren Benutzern.",
+    dvCount: "Gefundene Geräte: {n}", dvSignOutMany: "Ausgewählte Geräte vom Konto abmelden ({n})? Sie bekommen keine Daten mehr vom Server, bis sich die Benutzer dort neu anmelden. Auf den Geräten wird nichts gelöscht.", dvRemoveMany: "Ausgewählte Geräte aus der Liste entfernen ({n})? Bei Computern endet die Verwaltung, und der Hintergrunddienst dort schaltet sich ab. Handys, die sich wieder synchronisieren, erscheinen erneut. Auf den Geräten wird nichts gelöscht.",
     dvComputers: "Computer", dvMobile: "Mobile Geräte", dvOnline: "{n} gerade verbunden", dvActive: "{n} in den letzten 7 Tagen aktiv", dvAgents: "{n} mit direkter Verbindung", dvOutdated: "Ältere Version", dvNewest: "Neueste hier: {v}", dvSearch: "Gerät, Benutzer, Seriennummer …", dvModel: "Modell", dvSerial: "Seriennummer", dvApp: "App", dvManagement: "Verwaltung", dvLast: "Letzter Kontakt", dvNone: "Kein passendes Gerät.", dvHardware: "Hardware", dvSystem: "Betriebssystem", dvLanguage: "Sprache", dvOperator: "Mobilfunkanbieter", dvIp: "IP-Adresse", dvFirst: "Zuerst gesehen", dvOutlook: "Outlook synchronisiert über Server von Microsoft und meldet weder Modell noch Betriebssystem des Handys.", dvSame: "Auf demselben Computer auch: {l}", dvAgent: "Hintergrunddienst", dvNoAgent: "Nicht aktiv", dvEnrolled: "Verwaltet seit", dvUpdate: "Angefordertes Update", dvAgentName: "Kennung der App", dvId: "Geräte-ID", dvMaker: "Hersteller", dvBoard: "Mainboard", dvCpu: "Prozessor", dvCores: "{n} logische Kerne", dvMemory: "Arbeitsspeicher", dvGraphics: "Grafikkarte", dvDisks: "Laufwerke", dvSpace: "Systemlaufwerk", dvFree: "{f} von {t} frei", dvReported: "Stand: {t}", dvHwUnmanaged: "Seriennummer und Hardware zeigen nur Computer mit Windows oder Linux, deren Benutzer der Verwaltung zugestimmt hat und auf denen der Hintergrunddienst läuft.", dvHwSoon: "Der Computer hat noch keine Daten geschickt.", dvHwNotice: "Hardware und Seriennummer erscheinen, sobald der Benutzer den Hinweis darauf in Ondura gesehen hat.", dvAsk: "Daten neu abfragen", dvAsked: "Der Computer schickt seine Daten.", dvOffline: "Der Computer ist gerade nicht verbunden.", dvSignedOut: "Abgemeldet", dvSignOutAsk: "Das Gerät wird vom Konto abgemeldet und bekommt keine Daten mehr vom Server, bis sich der Benutzer dort neu anmeldet. Auf dem Gerät wird nichts gelöscht.", dvSignOutPw: "Das Gerät ist mit dem Kontopasswort angemeldet und lässt sich deshalb nicht von hier abmelden. Ändere dafür das Passwort des Kontos.", dvRemoveAsk: "Der Computer verschwindet aus der Liste, die Verwaltung endet und der Hintergrunddienst schaltet sich dort aus. Auf dem Gerät wird nichts gelöscht.", dvRemovePhone: "Das Gerät verschwindet aus der Liste. Synchronisiert es sich wieder, erscheint es erneut. Auf dem Gerät wird nichts gelöscht.", dvRemoveOut: "Gerät zugleich vom Konto abmelden", dvState_waiting: "Ondura ist dort geöffnet und installiert es selbst", dvState_loading: "wird geladen", dvState_installing: "wird installiert", dvState_failed: "fehlgeschlagen: {e}",
 
     user: "Benutzer", device: "Gerät", lastSync: "Letzte Synchronisierung", block: "Sperren", unblock: "Entsperren", remove: "Entfernen",
@@ -1067,6 +1080,7 @@ const T = {
     domainName: "Domain name", dnsRecords: "DNS records", record: "Record", value: "Value", purpose: "Purpose", regenerateDkim: "Regenerate DKIM key",
     deleteDomain: "Delete domain", queueLead: "Messages to external recipients that are still being delivered.", sender: "Sender", recipientsCol: "Recipients",
     subject: "Subject", attempts: "Attempts", nextAttempt: "Next attempt", lastError: "Last error", retry: "Retry now", devicesLead: "Computers with the Ondura apps, and phones and tablets that sync with this server, with their users.",
+    dvCount: "Devices found: {n}", dvSignOutMany: "Sign the selected devices out of their accounts ({n})? They get no more data from the server until the users sign in there again. Nothing is deleted on the devices.", dvRemoveMany: "Remove the selected devices from the list ({n})? For computers, management ends and the background service there switches itself off. Phones that sync again come back. Nothing is deleted on the devices.",
     dvComputers: "Computers", dvMobile: "Mobile devices", dvOnline: "{n} connected right now", dvActive: "{n} active in the last 7 days", dvAgents: "{n} with a direct connection", dvOutdated: "Older version", dvNewest: "Newest here: {v}", dvSearch: "Device, user, serial number …", dvModel: "Model", dvSerial: "Serial number", dvApp: "App", dvManagement: "Management", dvLast: "Last contact", dvNone: "No matching device.", dvHardware: "Hardware", dvSystem: "Operating system", dvLanguage: "Language", dvOperator: "Mobile operator", dvIp: "IP address", dvFirst: "First seen", dvOutlook: "Outlook syncs through Microsoft's servers and reports neither the phone's model nor its operating system.", dvSame: "Also on this computer: {l}", dvAgent: "Background service", dvNoAgent: "Not active", dvEnrolled: "Managed since", dvUpdate: "Requested update", dvAgentName: "App identifier", dvId: "Device ID", dvMaker: "Manufacturer", dvBoard: "Mainboard", dvCpu: "Processor", dvCores: "{n} logical cores", dvMemory: "Memory", dvGraphics: "Graphics card", dvDisks: "Drives", dvSpace: "System drive", dvFree: "{f} of {t} free", dvReported: "As of {t}", dvHwUnmanaged: "Serial number and hardware are only shown for computers with Windows or Linux whose user agreed to management and where the background service runs.", dvHwSoon: "The computer hasn't sent any data yet.", dvHwNotice: "Hardware and serial number appear once the user has seen the notice about them in Ondura.", dvAsk: "Refresh data", dvAsked: "The computer is sending its data.", dvOffline: "The computer isn't connected right now.", dvSignedOut: "Signed out", dvSignOutAsk: "The device is signed out of the account and gets no more data from the server until the user signs in there again. Nothing is deleted on the device.", dvSignOutPw: "The device is signed in with the account's password, so it can't be signed out from here. Change the account's password instead.", dvRemoveAsk: "The computer disappears from the list, management ends and the background service there switches itself off. Nothing is deleted on the device.", dvRemovePhone: "The device disappears from the list. If it syncs again, it comes back. Nothing is deleted on the device.", dvRemoveOut: "Also sign the device out of the account", dvState_waiting: "Ondura is open there and installs it itself", dvState_loading: "downloading", dvState_installing: "installing", dvState_failed: "failed: {e}",
 
     user: "User", device: "Device", lastSync: "Last sync", block: "Block", unblock: "Unblock", remove: "Remove",
@@ -1513,10 +1527,35 @@ async function drawLoad() {
 }
 
 // ------------------------------------------------------------ mailboxes
+// Lists sorted by a click on a column's heading (accounts, devices): the
+// heading, with a box that ticks all rows, the order, and the arrow.
+const sortHead = (columns, allId) => "<thead><tr>" + columns.map((c, i) => "<th" + (c.cls ? ' class="' + c.cls + '"' : "") + ' data-by="' + c.by + '"><div class="colhead">' +
+  (i === 0 && allId ? '<input type="checkbox" id="' + allId + '" aria-label="' + esc(t("accSelectAll")) + '">' : "") +
+  '<button class="sortbtn">' + esc(t(c.label)) + "<span></span></button></div></th>").join("") + "</tr></thead>";
+function sorter(columns, sort, tie) {
+  const key = (columns.find((c) => c.by === sort.by) || columns[0]).key, dir = sort.desc ? -1 : 1;
+  const cmp = (a, b) => typeof a === "number" ? a - b : a.localeCompare(b, locale(), { sensitivity: "base", numeric: true });
+  return (a, b) => dir * cmp(key(a), key(b)) || cmp(tie(a), tie(b));
+}
+function bindSort(sort, draw) {
+  main().querySelectorAll("th[data-by] .sortbtn").forEach((b) => b.onclick = () => {
+    const by = b.closest("th").dataset.by;
+    sort.desc = sort.by === by && !sort.desc;
+    sort.by = by;
+    draw();
+  });
+}
+function markSort(sort) {
+  main().querySelectorAll("th[data-by]").forEach((th) => {
+    const on = th.dataset.by === sort.by;
+    th.setAttribute("aria-sort", on ? (sort.desc ? "descending" : "ascending") : "none");
+    $(".sortbtn span", th).innerHTML = on ? icon(sort.desc ? "arrowdown" : "arrowup") : "";
+  });
+}
 let mailboxFilter = "all";
 let mailboxSearch = "";
 let mailboxCache = [];
-let mailboxSort = { by: "name", desc: false };
+const mailboxSort = { by: "name", desc: false };
 // The ticked accounts. Only ones the list shows: nothing out of sight is changed.
 let mailboxPicked = new Set();
 const mailboxEdit = () => pageLevel("mailboxes") === "edit";
@@ -1543,18 +1582,12 @@ async function pageMailboxes() {
     '<div class="pills">' + ["all", "user", "shared", "room", "hidden"].map((f) => '<button class="pill' + (f === mailboxFilter ? " on" : "") + '" data-f="' + f + '">' +
       esc(t(f === "all" ? "all" : f === "user" ? "typeUser" : f === "shared" ? "typeShared" : f === "hidden" ? "hiddenFilter" : "typeRoom")) + "</button>").join("") + "</div></div>" +
     '<div class="muted listcount" id="mbCount" role="status"></div>' +
-    '<div class="glass tablecard"><table class="list"><thead><tr>' + MAILBOX_COLUMNS.map((c, i) => "<th" + (c.cls ? ' class="' + c.cls + '"' : "") + ' data-by="' + c.by + '"><div class="colhead">' +
-      (i === 0 && edit ? '<input type="checkbox" id="mbAll" aria-label="' + esc(t("accSelectAll")) + '">' : "") +
-      '<button class="sortbtn">' + esc(t(c.label)) + "<span></span></button></div></th>").join("") + '</tr></thead><tbody id="mbRows"></tbody></table></div>';
+    '<div class="glass tablecard"><table class="list">' + sortHead(MAILBOX_COLUMNS, edit ? "mbAll" : "") + '<tbody id="mbRows"></tbody></table></div>';
   renderMailboxRows();
   $("#refreshMb").onclick = guard(pageMailboxes);
   main().querySelectorAll(".pill").forEach((p) => p.onclick = () => { mailboxFilter = p.dataset.f; main().querySelectorAll(".pill").forEach((x) => x.classList.toggle("on", x === p)); renderMailboxRows(); });
   $("#mbSearch").oninput = (e) => { mailboxSearch = e.target.value; renderMailboxRows(); };
-  main().querySelectorAll("th[data-by] .sortbtn").forEach((b) => b.onclick = () => {
-    const by = b.closest("th").dataset.by;
-    mailboxSort = { by, desc: mailboxSort.by === by && !mailboxSort.desc };
-    renderMailboxRows();
-  });
+  bindSort(mailboxSort, renderMailboxRows);
   if (!edit) return;
   $("#addMb").onclick = openNewMailbox;
   $("#mbAll").onchange = (e) => { mailboxPicked = new Set(e.target.checked ? shownMailboxes().filter(canPickMailbox).map((m) => m.id) : []); renderMailboxRows(); };
@@ -1568,11 +1601,9 @@ const canPickMailbox = (m) => !me || m.id !== me.id;
 const pickedMailboxes = () => mailboxCache.filter((m) => mailboxPicked.has(m.id));
 function shownMailboxes() {
   const q = mailboxSearch.trim().toLowerCase();
-  const key = (MAILBOX_COLUMNS.find((c) => c.by === mailboxSort.by) || MAILBOX_COLUMNS[0]).key, dir = mailboxSort.desc ? -1 : 1;
-  const cmp = (a, b) => typeof a === "number" ? a - b : a.localeCompare(b, locale(), { sensitivity: "base", numeric: true });
   return mailboxCache.filter((m) => (mailboxFilter === "all" || m.kind === mailboxFilter || (mailboxFilter === "hidden" && m.hidden)) &&
     (!q || (m.name + " " + m.email + " " + m.aliases.join(" ")).toLowerCase().includes(q)))
-    .sort((a, b) => dir * cmp(key(a), key(b)) || cmp(a.email, b.email));
+    .sort(sorter(MAILBOX_COLUMNS, mailboxSort, (m) => m.email));
 }
 // One change to all ticked accounts it applies to, each on its own: one that
 // is refused (on litigation hold, say) doesn't stop the others.
@@ -1614,11 +1645,7 @@ function renderMailboxRows() {
       "<td>" + esc(fmtBytes(m.used)) + (m.driveUsed ? '<div class="sub">' + esc(t("filesUsed").replace("{n}", fmtBytes(m.driveUsed))) + "</div>" : "") + (m.quota ? " / " + esc(fmtBytes(m.quota)) + '<div class="bar' + (pct > 90 ? " full" : "") + '"><div style="width:' + pct + '%"></div></div>' : "") + "</td>" +
       "<td>" + (m.enabled ? '<span class="badge ok">' + esc(t("enabled")) + "</span>" : '<span class="badge bad">' + esc(t("disabled")) + "</span>") + "</td></tr>";
   }).join("") : '<tr><td colspan="' + MAILBOX_COLUMNS.length + '" class="empty">' + esc(t("none")) + "</td></tr>";
-  main().querySelectorAll("th[data-by]").forEach((th) => {
-    const on = th.dataset.by === mailboxSort.by;
-    th.setAttribute("aria-sort", on ? (mailboxSort.desc ? "descending" : "ascending") : "none");
-    $(".sortbtn span", th).innerHTML = on ? icon(mailboxSort.desc ? "arrowdown" : "arrowup") : "";
-  });
+  markSort(mailboxSort);
   document.querySelectorAll("#mbRows tr.click").forEach((r) => {
     const box = $(".pick", r), id = +r.dataset.id;
     r.onclick = (e) => { if (e.target !== box) guard(openMailbox)(r.dataset.id); };
@@ -1674,6 +1701,21 @@ function openNewMailbox() {
   $("#nmName").focus();
 }
 
+// The page of one account or device: the way back, its name, the commands and
+// its menu next to the section that is open. Fills #acContent afterwards.
+function drawItemPage(p) {
+  main().innerHTML = '<div class="crumbs"><a href="#' + p.list + '">' + esc(t(p.list)) + "</a>" + icon("chev") + "<span>" + esc(p.title) + "</span></div>" +
+    '<div class="accthead">' + p.picture + '<div style="min-width:0">' + heading(p.title, p.lead) + "</div></div>" +
+    '<div class="toolbar cmdbar">' + p.commands + '<button class="btn ghost" id="acRefresh">' + icon("refresh") + esc(t("refresh")) + '</button></div><div id="acAsk"></div>' +
+    '<div class="acct"><nav class="acctnav" aria-label="' + esc(p.title) + '">' + p.sections.map((x) => Array.isArray(x) ?
+      '<a href="' + p.link(x) + '"' + (x === p.cur ? ' class="active" aria-current="page"' : "") + ">" + icon(x[1]) + "<span>" + esc(t(x[2])) + "</span></a>" : '<div class="group">' + esc(t(x)) + "</div>").join("") + "</nav>" +
+    '<section class="glass acctpane"><h2>' + esc(t(p.cur[2])) + '</h2><div class="content" id="acContent"></div><div class="foot" id="acFoot"></div></section></div>';
+  const on = $(".acctnav .active"), bar = $(".acctnav");
+  bar.scrollLeft = on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
+}
+const itemTile = (href, label, value, note) => '<a class="tile" href="' + href + '"><div class="label">' + esc(label) + '</div><div class="value">' + esc(value) + '</div><div class="note">' + esc(note || "") + "</div></a>";
+const kvList = (rows) => '<div class="kv">' + rows.filter(([, v]) => v).map(([k, v]) => "<div>" + esc(k) + "</div><div>" + v + "</div>").join("") + "</div>";
+
 function openMailbox(id) {
   const to = "#mailboxes/" + id;
   if (location.hash.split("/").slice(0, 2).join("/") === to) return pageMailboxes();
@@ -1711,17 +1753,13 @@ async function pageMailbox(id, section) {
   const cur = pages.find((x) => x[0] === section) || pages[0];
   const edit = mailboxEdit(), own = canPickMailbox(m) ? "" : " disabled";
   const link = (x) => "#mailboxes/" + m.id + (x === pages[0] ? "" : "/" + x[0]);
-  main().innerHTML = '<div class="crumbs"><a href="#mailboxes">' + esc(t("mailboxes")) + "</a>" + icon("chev") + "<span>" + esc(m.name || m.email) + "</span></div>" +
-    '<div class="accthead">' + avatarFor({ userId: m.id, email: m.email, userName: m.name, avatar: m.avatar }) + '<div style="min-width:0">' + heading(m.name || m.email, m.email + " · " + kindLabel(m.kind)) + "</div></div>" +
-    '<div class="toolbar cmdbar">' + (edit ? (m.kind === "user" ? '<a class="btn ghost" href="#mailboxes/' + m.id + '/password">' + icon("key") + esc(t("setPassword")) + "</a>" : "") +
+  drawItemPage({
+    list: "mailboxes", title: m.name || m.email, lead: m.email + " · " + kindLabel(m.kind), sections: all, cur, link,
+    picture: avatarFor({ userId: m.id, email: m.email, userName: m.name, avatar: m.avatar }),
+    commands: edit ? (m.kind === "user" ? '<a class="btn ghost" href="#mailboxes/' + m.id + '/password">' + icon("key") + esc(t("setPassword")) + "</a>" : "") +
       '<button class="btn ghost" id="acToggle"' + own + ">" + icon(m.enabled ? "ban" : "check") + esc(t(m.enabled ? "accDisable" : "accEnable")) + "</button>" +
-      '<button class="btn ghost danger" id="acDel"' + own + ">" + icon("trash") + esc(t("delete")) + "</button>" : "") +
-    '<button class="btn ghost" id="acRefresh">' + icon("refresh") + esc(t("refresh")) + "</button></div>" +
-    '<div class="acct"><nav class="acctnav" aria-label="' + esc(m.name || m.email) + '">' + all.map((x) => Array.isArray(x) ?
-      '<a href="' + link(x) + '"' + (x === cur ? ' class="active" aria-current="page"' : "") + ">" + icon(x[1]) + "<span>" + esc(t(x[2])) + "</span></a>" : '<div class="group">' + esc(t(x)) + "</div>").join("") + "</nav>" +
-    '<section class="glass acctpane"><h2>' + esc(t(cur[2])) + '</h2><div class="content" id="acContent"></div><div class="foot" id="acFoot"></div></section></div>';
-  const on = $(".acctnav .active"), bar = $(".acctnav");
-  bar.scrollLeft = on.offsetLeft - (bar.clientWidth - on.offsetWidth) / 2;
+      '<button class="btn ghost danger" id="acDel"' + own + ">" + icon("trash") + esc(t("delete")) + "</button>" : "",
+  });
   $("#acRefresh").onclick = guard(pageMailboxes);
   if (edit) {
     $("#acToggle").onclick = guard(async () => {
@@ -1740,8 +1778,7 @@ async function pageMailbox(id, section) {
 // What an administrator wants to know first about an account.
 async function tabOverview(c, m) {
   const p = m.profile || {}, user = m.kind === "user", go = "#mailboxes/" + m.id + "/";
-  const tile = (to, label, value, note) => '<a class="tile" href="' + go + to + '"><div class="label">' + esc(label) + '</div><div class="value">' + esc(value) + '</div><div class="note">' + esc(note || "") + "</div></a>";
-  const kv = (rows) => '<div class="kv">' + rows.filter(([, v]) => v).map(([k, v]) => "<div>" + esc(k) + "</div><div>" + v + "</div>").join("") + "</div>";
+  const tile = (to, ...x) => itemTile(go + to, ...x), kv = kvList;
   const oof = m.oof && m.oof.state && m.oof.state !== "Disabled", manager = mailboxCache.find((x) => x.id === p.managerId), files = m.storage ? m.storage.files : 0;
   c.innerHTML = '<div class="tiles">' + tile("folders", t("mailUsed"), fmtBytes(m.used), m.items + " " + t("items") + (m.quota ? " / " + fmtBytes(m.quota) : "")) +
       (user ? tile("general", t("filesLabel"), fmtBytes(files)) + '<span id="acDevices" hidden></span>' + tile("password", t("twoStep"), t(m.twoStep || m.passkeys ? "on" : "off"), m.passkeys ? "Passkeys: " + m.passkeys : "") : "") + "</div>" +
@@ -2675,27 +2712,29 @@ function updateState(d) {
   const m = d.managed, asked = t("upPending").replace("{v}", d.push);
   return m && m.state ? asked + " · " + t("dvState_" + m.state).replace("{e}", m.stateText) : asked;
 }
-function deviceRows(list, latest) {
-  return list.map((d, n) => {
-    const others = d.accounts.filter((a) => a !== d.main).map((a) => a.email);
-    return '<tr class="click" data-n="' + n + '" tabindex="0"><td><div class="clacc"><span class="dvicon">' + icon(d.kind === "mobile" ? "mobile" : "monitor") + '</span><div><div class="name">' + esc(d.title) + '</div><div class="sub">' + esc(d.old ? t("clOldClient") : d.os || d.system) + "</div></div></div></td>" +
-      '<td><div class="clacc">' + avatarFor(d.main) + '<div><div class="name">' + esc(d.main.userName || d.main.email) + '</div><div class="sub">' + esc(d.main.email) + (others.length ? " +" + others.length : "") + "</div></div></div></td>" +
-      '<td class="hide-sm">' + (d.model || d.serial ? esc(d.model || "–") + (d.serial ? '<div class="sub mono">' + esc(d.serial) + "</div>" : "") : '<span class="muted">–</span>') + "</td>" +
-      "<td>" + (d.kind === "mobile" ? esc(d.app) : '<span class="mono">' + esc(d.version || "–") + "</span>" + (latest && clNewer(latest, d.version) ? ' <span class="badge warn">' + esc(t("clOlder")) + "</span>" : "")) + "</td>" +
-      "<td>" + deviceManagement(d) + "</td><td>" + deviceStatus(d) + "</td></tr>";
-  }).join("");
-}
-const deviceHead = () => "<thead><tr><th>" + [t("device"), t("clMain")].map(esc).join("</th><th>") + '</th><th class="hide-sm">' + esc(t("dvModel")) + "</th><th>" + [t("dvApp"), t("dvManagement"), t("dvLast")].map(esc).join("</th><th>") + "</th></tr></thead>";
-function bindDeviceRows(root, list, all, reload) {
-  root.querySelectorAll("tr[data-n]").forEach((tr) => {
-    tr.onclick = () => openDevice(list[+tr.dataset.n], all, reload);
-    tr.onkeydown = (e) => { if (e.key === "Enter") tr.onclick(); };
-  });
-}
+const deviceIcon = (d) => '<span class="dvicon">' + icon(d.kind === "mobile" ? "mobile" : "monitor") + "</span>";
+// A phone is listed once for each account that syncs on it.
+const deviceKey = (d) => (d.kind === "mobile" ? "mobile-" + d.main.userId : "pc") + "-" + encodeURIComponent(d.id);
+const deviceVersion = (d, latest) => '<span class="mono">' + esc(d.version || "–") + "</span>" + (latest && clNewer(latest, d.version) ? ' <span class="badge warn">' + esc(t("clOlder")) + "</span>" : "");
+const userName = (a) => a.userName || a.email;
+const DEVICE_COLUMNS = [
+  { by: "name", label: "device", key: (d) => d.title },
+  { by: "user", label: "user", key: (d) => userName(d.main) },
+  { by: "system", label: "dvSystem", key: (d) => d.system || "", cls: "hide-md" },
+  { by: "model", label: "dvModel", key: (d) => d.model || "", cls: "hide-md" },
+  { by: "app", label: "dvApp", key: (d) => d.kind === "mobile" ? d.app : d.version || "" },
+  { by: "managed", label: "dvManagement", key: (d) => d.kind === "mobile" ? "ActiveSync" : t("up_" + (d.updates || "none")) },
+  { by: "last", label: "dvLast", key: (d) => d.connected ? Infinity : d.last },
+];
 let devFilter = "all", devSearch = "";
+const devSort = { by: "last", desc: true };
+// The ticked devices. Only ones the list shows: nothing out of sight is changed.
+let devPicked = new Set();
 async function pageDevices() {
-  const all = await loadDevices();
-  const computers = all.filter((d) => d.kind === "computer"), phones = all.filter((d) => d.kind === "mobile"), managed = computers.filter((d) => d.updates === "allow"), latest = latestOf(computers);
+  const [, open, section] = location.hash.slice(1).split("/");
+  if (open) return pageDevice(open, section);
+  const all = await loadDevices(), edit = devEdit();
+  const computers = all.filter((d) => d.kind === "computer"), phones = all.filter((d) => d.kind === "mobile"), managed = computers.filter(canUpdate), latest = latestOf(computers);
   const tile = (label, value, note) => '<div class="tile glass"><div class="label">' + esc(label) + '</div><div class="value">' + value + "</div>" + (note ? '<div class="note">' + esc(note) + "</div>" : "") + "</div>";
   const week = Date.now() / 1000 - 7 * 86400;
   main().innerHTML = heading(t("devices"), t("devicesLead")) +
@@ -2703,23 +2742,92 @@ async function pageDevices() {
     tile(t("dvMobile"), phones.length, t("dvActive").replace("{n}", phones.filter((d) => d.last > week).length)) +
     tile(t("up_allow"), managed.length, t("dvAgents").replace("{n}", managed.filter((d) => d.managed && d.managed.online).length)) +
     tile(t("dvOutdated"), computers.filter((d) => clNewer(latest, d.version)).length, latest ? t("dvNewest").replace("{v}", latest) : "") + "</div>" +
-    '<div class="toolbar">' + (devEdit() && computers.some(canUpdate) ? '<button class="btn primary" id="upPush">' + esc(t("upPush")) + "</button>" : "") +
-    '<button class="btn ghost" id="dvRefresh">' + icon("refresh") + esc(t("refresh")) + "</button>" +
-    '<div class="pills">' + [["all", "all"], ["computer", "dvComputers"], ["mobile", "dvMobile"], ["managed", "up_allow"]].map(([f, k]) => '<button class="pill' + (f === devFilter ? " on" : "") + '" data-f="' + f + '">' + esc(t(k)) + "</button>").join("") + "</div>" +
-    '<div class="search">' + icon("search") + '<input id="dvSearch" type="search" style="min-width:min(290px, 100%)" placeholder="' + esc(t("dvSearch")) + '" aria-label="' + esc(t("dvSearch")) + '" value="' + esc(devSearch) + '"></div></div>' +
-    '<div class="glass tablecard"><table class="list">' + deviceHead() + '<tbody id="dvRows"></tbody></table></div>';
+    '<div class="toolbar cmdbar">' + (edit ? (managed.length ? '<button class="btn primary" id="upPush">' + icon("download") + esc(t("upPush")) + "</button>" : "") +
+      '<button class="btn ghost" id="dvSignOut">' + icon("lock") + esc(t("signOut")) + "</button>" +
+      '<button class="btn ghost danger" id="dvRemove">' + icon("close") + esc(t("remove")) + "</button>" : "") +
+    '<button class="btn ghost" id="dvRefresh">' + icon("refresh") + esc(t("refresh")) + '</button></div><div id="acAsk"></div>' +
+    '<div class="toolbar"><div class="search lead-search">' + icon("search") + '<input id="dvSearch" type="search" style="min-width:min(290px, 100%)" placeholder="' + esc(t("dvSearch")) + '" aria-label="' + esc(t("dvSearch")) + '" value="' + esc(devSearch) + '"></div>' +
+    '<div class="pills">' + [["all", "all"], ["computer", "dvComputers"], ["mobile", "dvMobile"], ["managed", "up_allow"]].map(([f, k]) => '<button class="pill' + (f === devFilter ? " on" : "") + '" data-f="' + f + '">' + esc(t(k)) + "</button>").join("") + "</div></div>" +
+    '<div class="muted listcount" id="dvCount" role="status"></div>' +
+    '<div class="glass tablecard"><table class="list devlist">' + sortHead(DEVICE_COLUMNS, edit ? "dvAll" : "") + '<tbody id="dvRows"></tbody></table></div>';
+  let rows = [];
+  const picked = () => rows.filter((d) => devPicked.has(deviceKey(d)));
+  const drawPick = () => {
+    const list = picked(), n = list.length;
+    $("#acAsk").innerHTML = "";
+    $("#dvCount").textContent = t("dvCount").replace("{n}", rows.length) + (n ? " · " + t("accSelected").replace("{n}", n) : "");
+    if (!edit) return;
+    $("#dvAll").checked = n > 0 && n === rows.length;
+    $("#dvAll").indeterminate = n > 0 && n < rows.length;
+    // With nothing ticked, an update is offered for all computers.
+    if ($("#upPush")) $("#upPush").disabled = n > 0 && !list.some(canUpdate);
+    $("#dvSignOut").disabled = !list.some((d) => !d.signedOut);
+    $("#dvRemove").disabled = !n;
+  };
   const draw = () => {
     const q = devSearch.trim().toLowerCase();
-    const list = all.filter((d) => (devFilter === "all" || (devFilter === "managed" ? d.updates === "allow" : d.kind === devFilter)) &&
-      (!q || [d.title, d.system, d.model, d.serial, d.version, d.app, ...d.accounts.flatMap((a) => [a.email, a.userName])].some((x) => (x || "").toLowerCase().includes(q))));
-    $("#dvRows").innerHTML = deviceRows(list, latest) || '<tr><td colspan="6" class="empty">' + esc(t(all.length ? "dvNone" : "none")) + "</td></tr>";
-    bindDeviceRows($("#dvRows"), list, all, pageDevices);
+    rows = all.filter((d) => (devFilter === "all" || (devFilter === "managed" ? canUpdate(d) : d.kind === devFilter)) &&
+      (!q || [d.title, d.system, d.model, d.serial, d.version, d.app, ...d.accounts.flatMap((a) => [a.email, a.userName])].some((x) => (x || "").toLowerCase().includes(q))))
+      .sort(sorter(DEVICE_COLUMNS, devSort, (d) => d.title));
+    devPicked = new Set(picked().map(deviceKey));
+    $("#dvRows").innerHTML = rows.map((d, n) => deviceRow(d, n, latest, edit)).join("") || '<tr><td colspan="' + DEVICE_COLUMNS.length + '" class="empty">' + esc(t(all.length ? "dvNone" : "none")) + "</td></tr>";
+    markSort(devSort);
+    $("#dvRows").querySelectorAll("tr[data-n]").forEach((tr) => {
+      const box = $(".pick", tr), key = deviceKey(rows[+tr.dataset.n]);
+      tr.onclick = (e) => { if (e.target !== box && !e.target.closest("a")) location.hash = "devices/" + key; };
+      if (box) box.onchange = () => { if (box.checked) devPicked.add(key); else devPicked.delete(key); tr.classList.toggle("picked", box.checked); drawPick(); };
+    });
+    drawPick();
   };
   draw();
-  if ($("#upPush")) $("#upPush").onclick = guard(() => openPushUpdate(all, latest, pageDevices));
+  bindSort(devSort, draw);
   $("#dvRefresh").onclick = guard(pageDevices);
   main().querySelectorAll(".pill").forEach((p) => p.onclick = () => { devFilter = p.dataset.f; main().querySelectorAll(".pill").forEach((x) => x.classList.toggle("on", x === p)); draw(); });
   $("#dvSearch").oninput = (e) => { devSearch = e.target.value; draw(); };
+  if (!edit) return;
+  $("#dvAll").onchange = (e) => { devPicked = new Set(e.target.checked ? rows.map(deviceKey) : []); draw(); };
+  if ($("#upPush")) $("#upPush").onclick = guard(() => openPushUpdate(all, latest, pageDevices, picked().length ? picked() : null));
+  $("#dvSignOut").onclick = () => askDevices(picked().filter((d) => !d.signedOut), "signout", pageDevices);
+  $("#dvRemove").onclick = () => askDevices(picked(), "remove", pageDevices);
+}
+function deviceRow(d, n, latest, edit) {
+  const key = deviceKey(d), on = devPicked.has(key), others = d.accounts.length - 1;
+  return '<tr class="click' + (on ? " picked" : "") + '" data-n="' + n + '"><td><div class="clacc">' +
+    (edit ? '<input type="checkbox" class="pick" aria-label="' + esc(d.title + ", " + d.main.email) + '"' + (on ? " checked" : "") + ">" : "") + deviceIcon(d) +
+    '<div><a class="name rowlink" href="#devices/' + esc(key) + '">' + esc(d.title) + "</a>" + (d.old ? '<div class="sub">' + esc(t("clOldClient")) + "</div>" : '<div class="sub only-md">' + esc(d.system) + "</div>") + "</div></div></td>" +
+    '<td><div class="clacc">' + avatarFor(d.main) + '<div><div class="name">' + esc(userName(d.main)) + '</div><div class="sub">' + esc(d.main.email) + (others ? " +" + others : "") + "</div></div></div></td>" +
+    '<td class="hide-md">' + esc(d.system || "–") + "</td>" +
+    '<td class="hide-md">' + (d.model || d.serial ? esc(d.model || "–") + (d.serial ? '<div class="sub mono">' + esc(d.serial) + "</div>" : "") : '<span class="muted">–</span>') + "</td>" +
+    "<td>" + (d.kind === "mobile" ? esc(d.app) : deviceVersion(d, latest)) + "</td>" +
+    "<td>" + deviceManagement(d) + "</td><td>" + deviceStatus(d) + "</td></tr>";
+}
+// Signs devices out or removes them, after asking above the list or page with
+// what it means. Each on its own: one that fails doesn't stop the others.
+function askDevices(list, what, done) {
+  const one = list.length === 1 ? list[0] : null, slot = $("#acAsk"), remove = what === "remove";
+  if (!list.length) return;
+  const lead = one ? t(!remove ? "dvSignOutAsk" : one.kind === "mobile" ? "dvRemovePhone" : "dvRemoveAsk") : t(remove ? "dvRemoveMany" : "dvSignOutMany").replace("{n}", list.length);
+  slot.innerHTML = '<div class="secret askbox" role="alertdialog" aria-label="' + esc(t(remove ? "remove" : "signOut")) + '"><p>' + esc(lead) + "</p>" +
+    "<ul>" + list.slice(0, 10).map((d) => "<li>" + esc(d.title + " · " + d.main.email) + "</li>").join("") + (list.length > 10 ? "<li>…</li>" : "") + "</ul>" +
+    (remove && list.some((d) => !d.signedOut) ? '<label class="check"><input type="checkbox" id="dvOut" checked>' + esc(t("dvRemoveOut")) + "</label>" : "") +
+    '<div class="row"><button class="btn primary" id="dvGo">' + esc(t(remove ? "remove" : "signOut")) + '</button><button class="btn" id="dvNo">' + esc(t("cancel")) + "</button></div></div>";
+  $("#dvNo").onclick = () => { slot.innerHTML = ""; };
+  $("#dvGo").focus();
+  $("#dvGo").onclick = guard(async () => {
+    const signOut = !remove || !!($("#dvOut") && $("#dvOut").checked), failed = [];
+    $("#dvGo").disabled = true;
+    // With the account's own password there is nothing on the server to take back.
+    const left = new Set();
+    for (const d of list) for (const a of d.accounts) {
+      if (!remove && a.signedOut) continue;
+      try {
+        const x = await api("POST", (d.kind === "mobile" ? "/devices/" : "/clients/") + what, { userId: a.userId, deviceId: d.id, signOut });
+        if (signOut && !a.signedOut && !x.signedOut) left.add(d.title);
+      } catch (e) { if (e.message === "unauthorized") throw e; failed.push(d.title + ": " + e.message); }
+    }
+    await done(!failed.length);
+    if (failed.length) toast(failed.slice(0, 3).join("\n") + (failed.length > 3 ? "\n…" : ""), true); else toast(left.size ? (one ? "" : [...left].join(", ") + ": ") + t("dvSignOutPw") : t("saved"), left.size > 0);
+  });
 }
 // The devices of one account, and all there are.
 async function devicesOf(m) {
@@ -2727,97 +2835,104 @@ async function devicesOf(m) {
   return { all, mine: all.filter((d) => d.accounts.some((a) => a.userId === m.id)) };
 }
 async function tabDevices(c, m) {
-  const { all, mine } = await devicesOf(m);
-  c.innerHTML = mine.length ? mine.map((d, n) => '<button class="devcard" data-n="' + n + '"><span class="dvicon">' + icon(d.kind === "mobile" ? "mobile" : "monitor") + '</span><span class="meta"><b>' + esc(d.title) + '</b><span class="muted">' + esc([d.system, d.model, d.kind === "mobile" ? d.app : d.version].filter(Boolean).join(" · ")) + "</span></span>" + deviceStatus(d) + "</button>").join("") : '<p class="empty">' + esc(t("none")) + "</p>";
-  c.querySelectorAll("[data-n]").forEach((b) => b.onclick = () => openDevice(mine[+b.dataset.n], all, () => openMailbox(m.id)));
+  const { mine } = await devicesOf(m), open = pageLevel("devices") !== "none";
+  // Without the right to see devices, their pages are closed: what is known stands here.
+  c.innerHTML = mine.map((d) => (open ? '<a class="devcard" href="#devices/' + esc(deviceKey(d)) + '">' : '<div class="devcard">') + deviceIcon(d) + '<span class="meta"><b>' + esc(d.title) + '</b><span class="muted">' + esc([d.system, d.model, d.kind === "mobile" ? d.app : d.version].filter(Boolean).join(" · ")) + "</span></span>" + deviceStatus(d) + (open ? "</a>" : "</div>" + deviceFacts(d))).join("") || '<p class="empty">' + esc(t("none")) + "</p>";
 }
-// One device: what it is, whose it is and what can be done.
-function openDevice(d, all, reload) {
-  const m = d.managed, r = m ? m.report : {}, pc = d.kind === "computer", latest = latestOf(all.filter((x) => x.kind === "computer"));
-  const c = openPanel(d.title, [d.main.userName || d.main.email, d.system].filter(Boolean).join(" · "), pc ? [t("home"), t("dvHardware")] : null);
-  const kv = (rows) => '<div class="kv">' + rows.filter(([, v]) => v).map(([k, v]) => "<div>" + esc(k) + "</div><div>" + v + "</div>").join("") + "</div>";
-  const text = (v) => v ? esc(v) : "";
-  const acts = [];
-  if (devEdit()) {
-    if (canUpdate(d)) acts.push(["update", "download", t("upSend")]);
-    if (m) acts.push(["report", "refresh", t("dvAsk")]);
-    if (!d.signedOut) acts.push(["signout", "lock", t("signOut")]);
-    if (!pc) acts.push(["block", "shield", t(d.blocked ? "unblock" : "block")]);
-    acts.push(["remove", "close", t("remove")]);
-  }
-  const people = d.accounts.map((a) => '<div class="clacc" style="margin-bottom:6px">' + avatarFor(a) + '<div><div class="name">' + esc(a.userName || a.email) + (a.signedOut ? ' <span class="badge warn">' + esc(t("dvSignedOut")) + "</span>" : "") + '</div><div class="sub muted">' + esc(a.email) + "</div></div></div>").join("");
+// ---- the page of one device
+function deviceSections(d) {
+  return [
+    ["overview", "home", "home", deviceOverview],
+    "device",
+    ["users", "users", "user", deviceUsers],
+    ...(d.kind === "computer" ? [["hardware", "server", "dvHardware", deviceHardware], ["management", "shield", "dvManagement", deviceManaged]] : [["app", "apps", "dvApp", deviceApp]]),
+  ];
+}
+async function pageDevice(key, section) {
+  const all = await loadDevices(), d = all.find((x) => deviceKey(x) === key);
+  if (!d) { toast(t("dvNone"), true); location.hash = "devices"; return; }
+  const pc = d.kind === "computer", latest = latestOf(all.filter((x) => x.kind === "computer"));
+  const sections = deviceSections(d), pages = sections.filter(Array.isArray), cur = pages.find((x) => x[0] === section) || pages[0];
+  const link = (x) => "#devices/" + key + (x === pages[0] ? "" : "/" + x[0]);
+  const button = (id, ic, label, cls) => '<button class="btn ghost' + (cls || "") + '" id="' + id + '">' + icon(ic) + esc(t(label)) + "</button>";
+  drawItemPage({
+    list: "devices", title: d.title, lead: [userName(d.main), d.system].filter(Boolean).join(" · "), picture: deviceIcon(d), sections, cur, link,
+    commands: devEdit() ? (canUpdate(d) ? button("dvUpdate", "download", "upSend") : "") + (d.managed ? button("dvReport", "info", "dvAsk") : "") + (d.signedOut ? "" : button("dvSignOut", "lock", "signOut")) +
+      (pc ? "" : button("dvBlock", d.blocked ? "check" : "ban", d.blocked ? "unblock" : "block")) + button("dvRemove", "close", "remove", " danger") : "",
+  });
+  $("#acRefresh").onclick = guard(pageDevices);
+  const on = (id, fn) => { if ($(id)) $(id).onclick = guard(fn); };
+  on("#dvUpdate", () => openPushUpdate(all, latest, pageDevices, [d]));
+  on("#dvReport", async () => {
+    const x = await api("POST", "/clients/report", { userId: d.accounts.find((a) => a.managed && a.managed.id === d.managed.id).userId, deviceId: d.id });
+    toast(t(x.asked ? "dvAsked" : "dvOffline"), !x.asked);
+    // The answer takes a moment; shown if the page is still open and nothing is being asked on it.
+    if (x.asked) setTimeout(guard(async () => { if (location.hash.split("/")[1] === key && !$("#dvGo") && !$(".panel")) await pageDevices(); }), 1500);
+  });
+  on("#dvBlock", async () => { await api("POST", "/devices/block", { userId: d.main.userId, deviceId: d.id }); toast(t("saved")); await pageDevices(); });
+  on("#dvSignOut", () => askDevices([d], "signout", pageDevices));
+  on("#dvRemove", () => askDevices([d], "remove", (gone) => { if (gone) location.hash = "devices"; else return pageDevices(); }));
+  cur[3]($("#acContent"), d, { all, latest, link: (id) => "#devices/" + key + "/" + id });
+  on("#upCancel", async () => { await api("POST", "/clients/update/cancel", { devices: [d.id] }); toast(t("saved")); await pageDevices(); });
+}
+const textOf = (v) => v ? esc(v) : "";
+const spaceText = (r) => t("dvFree").replace("{f}", fmtBytes(r.systemFree)).replace("{t}", fmtBytes(r.systemTotal));
+// An account on a device, with the way to its page for who may see it.
+function deviceUser(a, note) {
+  const name = esc(userName(a));
+  return '<div class="clacc" style="margin-bottom:10px">' + avatarFor(a) + '<div><div class="name">' + (pageLevel("mailboxes") === "none" ? name : '<a class="rowlink" href="#mailboxes/' + a.userId + '">' + name + "</a>") +
+    (a.signedOut ? ' <span class="badge warn">' + esc(t("dvSignedOut")) + "</span>" : "") + '</div><div class="muted">' + esc(a.email) + "</div>" + (note ? '<div class="muted">' + esc(note) + "</div>" : "") + "</div></div>";
+}
+function deviceFacts(d) {
+  const i = d.info || {};
+  return kvList([[t("status"), d.kind === "computer" || d.blocked ? deviceStatus(d) : ""], [t("dvLast"), textOf(fmtTime(d.last))], [t("dvSystem"), textOf(d.system)], [t("dvModel"), textOf(d.model)], [t("dvSerial"), d.serial ? copyable(d.serial) : ""],
+    [t("dvLanguage"), textOf(i.OSLanguage)], [t("dvOperator"), textOf(i.MobileOperator)], ["IMEI", textOf(i.IMEI)], [t("dvIp"), textOf(d.ip)], [t("dvFirst"), textOf(fmtTime(d.first))]]) +
+    (d.outlook ? '<p class="hint">' + esc(t("dvOutlook")) + "</p>" : "");
+}
+const deviceAppFacts = (d) => kvList([[t("dvApp"), textOf(d.app)], [t("dvAgentName"), textOf(d.agent)], ["ActiveSync", textOf(d.protocol)], [t("dvId"), '<span class="mono">' + esc(d.id) + "</span>"]]);
+function deviceManagedFacts(d, latest) {
+  const m = d.managed;
+  return kvList([[t("clUpdates"), deviceManagement({ ...d, push: "" })], [t("clVersion"), deviceVersion(d, latest)],
+    [t("dvAgent"), m ? (m.online ? '<span class="badge ok"><span class="cldot"></span>' + esc(t("clConnected")) + "</span>" : esc(t("clLastSeen").replace("{t}", fmtTime(m.lastSeen)))) : esc(t("dvNoAgent"))], [t("dvEnrolled"), m ? textOf(fmtTime(m.enrolled)) : ""],
+    [t("dvUpdate"), d.push ? esc(updateState(d)) + (devEdit() ? ' · <button class="rowlink" id="upCancel">' + esc(t("upCancel")) + "</button>" : "") : ""]]);
+}
+function deviceOverview(c, d, { latest, link }) {
+  const pc = d.kind === "computer", r = d.managed ? d.managed.report : {};
+  const state = d.blocked ? "blocked" : d.signedOut ? "dvSignedOut" : d.connected ? "clConnected" : "";
+  c.innerHTML = '<div class="tiles">' + (state ? itemTile(link(pc ? "management" : "app"), t("status"), t(state), fmtTime(d.last)) : itemTile(link(pc ? "management" : "app"), t("dvLast"), fmtTime(d.last))) +
+      (pc ? itemTile(link("management"), t("clVersion"), d.version || "–", latest ? t("dvNewest").replace("{v}", latest) : "") +
+        (r.systemTotal ? itemTile(link("hardware"), t("dvSpace"), fmtBytes(r.systemFree), spaceText(r)) : "") + (r.memory ? itemTile(link("hardware"), t("dvMemory"), fmtBytes(r.memory), r.cores ? t("dvCores").replace("{n}", r.cores) : "") : "")
+      : itemTile(link("app"), t("dvApp"), d.app, d.protocol ? "ActiveSync " + d.protocol : "")) + "</div>" +
+    '<div class="acctcols"><div class="section"><h3>' + esc(t("device")) + "</h3>" + deviceFacts(d) + "</div>" +
+    '<div><div class="section"><h3>' + esc(t("user")) + "</h3>" + d.accounts.map((a) => deviceUser(a)).join("") + "</div>" +
+    '<div class="section"><h3>' + esc(t(pc ? "dvManagement" : "dvApp")) + "</h3>" + (pc ? deviceManagedFacts(d, latest) : deviceAppFacts(d)) + "</div></div></div>";
+}
+function deviceUsers(c, d, { all }) {
   // Another Windows user of the same computer has an installation of their own.
   const same = d.serial ? all.filter((x) => x !== d && x.serial === d.serial) : [];
-  const overview = () => {
-    c.innerHTML = '<div class="devacts">' + acts.map(([id, ic, label]) => '<button class="btn" data-act="' + id + '">' + icon(ic) + esc(label) + "</button>").join("") + '</div><div id="dvAsk"></div>' +
-      '<div class="section"><h3>' + esc(t("device")) + "</h3>" + kv([[t("status"), pc || d.blocked ? deviceStatus(d) : ""], [t("dvLast"), text(fmtTime(d.last))], [t("dvSystem"), text(d.system)], [t("dvModel"), text(d.model)], [t("dvSerial"), d.serial ? copyable(d.serial) : ""],
-        [t("dvLanguage"), text((d.info || {}).OSLanguage)], [t("dvOperator"), text((d.info || {}).MobileOperator)], ["IMEI", text((d.info || {}).IMEI)], [t("dvIp"), text(d.ip)], [t("dvFirst"), text(fmtTime(d.first))]]) +
-      (d.outlook ? '<p class="hint">' + esc(t("dvOutlook")) + "</p>" : "") + "</div>" +
-      '<div class="section"><h3>' + esc(t(d.accounts.length > 1 ? "mailboxes" : "user")) + "</h3>" + people +
-      (same.length ? '<p class="hint">' + esc(t("dvSame").replace("{l}", same.map((x) => x.main.email).join(", "))) + "</p>" : "") + "</div>" +
-      (pc ? '<div class="section"><h3>' + esc(t("dvManagement")) + "</h3>" + kv([[t("clUpdates"), deviceManagement({ ...d, push: "" })], [t("clVersion"), '<span class="mono">' + esc(d.version || "–") + "</span>" + (clNewer(latest, d.version) ? ' <span class="badge warn">' + esc(t("clOlder")) + "</span>" : "")],
-        [t("dvAgent"), m ? (m.online ? '<span class="badge ok"><span class="cldot"></span>' + esc(t("clConnected")) + "</span>" : esc(t("clLastSeen").replace("{t}", fmtTime(m.lastSeen)))) : esc(t("dvNoAgent"))], [t("dvEnrolled"), m ? text(fmtTime(m.enrolled)) : ""],
-        [t("dvUpdate"), d.push ? esc(updateState(d)) + (devEdit() ? ' · <a href="#" id="upCancel">' + esc(t("upCancel")) + "</a>" : "") : ""]]) + "</div>"
-      : '<div class="section"><h3>' + esc(t("dvApp")) + "</h3>" + kv([[t("dvApp"), text(d.app)], [t("dvAgentName"), text(d.agent)], ["ActiveSync", text(d.protocol)], [t("dvId"), '<span class="mono">' + esc(d.id) + "</span>"]]) + "</div>");
-    c.querySelectorAll("[data-act]").forEach((b) => b.onclick = guard(() => act(b.dataset.act)));
-    if ($("#upCancel")) $("#upCancel").onclick = guard(async (e) => { e.preventDefault(); await api("POST", "/clients/update/cancel", { devices: [d.id] }); done(); });
-  };
-  const hardware = () => {
-    const none = !m ? t("dvHwUnmanaged") : !m.reported ? t("dvHwSoon") : !r.cpu && !r.memory ? t("dvHwNotice") : "";
-    if (none) { c.innerHTML = '<p class="muted" style="margin-top:0">' + esc(none) + "</p>"; return; }
-    const used = r.systemTotal ? Math.round(100 * (r.systemTotal - r.systemFree) / r.systemTotal) : 0;
-    c.innerHTML = '<div class="section"><h3>' + esc(t("dvComputers")) + "</h3>" + kv([[t("dvMaker"), text(r.manufacturer)], [t("dvModel"), text(r.model)], [t("dvSerial"), r.serial ? copyable(r.serial) : "–"], [t("dvBoard"), text(r.board)], ["BIOS", text(r.bios)]]) + "</div>" +
-      '<div class="section"><h3>' + esc(t("dvHardware")) + "</h3>" + kv([[t("dvCpu"), text(r.cpu) + (r.cores ? '<div class="muted">' + esc(t("dvCores").replace("{n}", r.cores)) + "</div>" : "")], [t("dvMemory"), r.memory ? esc(fmtBytes(r.memory)) : ""], [t("dvGraphics"), r.graphics.map(esc).join("<br>")],
-        [t("dvDisks"), r.disks.map((x) => esc([x.model || "–", fmtBytes(x.size), x.kind.toUpperCase()].filter(Boolean).join(" · "))).join("<br>")],
-        [t("dvSpace"), r.systemTotal ? esc(t("dvFree").replace("{f}", fmtBytes(r.systemFree)).replace("{t}", fmtBytes(r.systemTotal))) + '<div class="bar' + (used > 90 ? " full" : "") + '" style="width:100%"><div style="width:' + used + '%"></div></div>' : ""]]) + "</div>" +
-      '<div class="section"><h3>' + esc(t("dvSystem")) + "</h3>" + kv([[t("dvSystem"), text(r.os)], [t("clVersion"), text(r.osVersion)], [t("type"), text({ x86_64: "x64", aarch64: "ARM64" }[r.arch] || r.arch)]]) + "</div>" +
-      '<p class="hint">' + esc(t("dvReported").replace("{t}", fmtTime(m.reported))) + "</p>";
-  };
-  const done = () => { closePanel(); toast(t("saved")); return reload(); };
-  // For every account on it; whether one couldn't be signed out: with the
-  // account's own password there is nothing on the server to take back.
-  const each = async (path, more) => {
-    let left = false;
-    for (const a of d.accounts) {
-      if (path === "signout" && a.signedOut) continue;
-      const x = await api("POST", (pc ? "/clients/" : "/devices/") + path, { userId: a.userId, deviceId: d.id, ...more });
-      if ((path === "signout" || more.signOut) && !a.signedOut && !x.signedOut) left = true;
-    }
-    closePanel();
-    toast(t(left ? "dvSignOutPw" : "saved"), left);
-    return reload();
-  };
-  // Asked in the panel, with what it means.
-  const ask = (lead, label, extra, go) => {
-    $("#dvAsk").innerHTML = '<div class="secret"><p style="margin:0 0 10px">' + esc(lead) + "</p>" + (extra || "") + '<div class="row"><button class="btn primary" id="dvGo">' + esc(label) + '</button><button class="btn" id="dvNo">' + esc(t("cancel")) + "</button></div></div>";
-    $("#dvNo").onclick = () => { $("#dvAsk").innerHTML = ""; };
-    $("#dvGo").onclick = guard(go);
-    $("#dvGo").focus();
-  };
-  const act = async (what) => {
-    if (what === "update") return openPushUpdate(all, latest, reload, d);
-    if (what === "report") {
-      const x = await api("POST", "/clients/report", { userId: d.accounts.find((a) => a.managed && a.managed.id === m.id).userId, deviceId: d.id });
-      toast(t(x.asked ? "dvAsked" : "dvOffline"), !x.asked);
-      if (x.asked) setTimeout(guard(async () => {
-        const fresh = await loadDevices(), now = fresh.find((y) => y.kind === d.kind && y.id === d.id);
-        if (now && document.contains(c)) openDevice(now, fresh, reload);
-      }), 1500);
-      return;
-    }
-    if (what === "block") { await api("POST", "/devices/block", { userId: d.main.userId, deviceId: d.id }); return done(); }
-    if (what === "signout") return ask(t("dvSignOutAsk"), t("signOut"), "", () => each("signout"));
-    return ask(t(pc ? "dvRemoveAsk" : "dvRemovePhone"), t("remove"), d.signedOut ? "" : '<label class="check"><input type="checkbox" id="dvOut" checked>' + esc(t("dvRemoveOut")) + "</label>", () => each("remove", { signOut: !!($("#dvOut") && $("#dvOut").checked) }));
-  };
-  const tabs = [overview, hardware];
-  document.querySelectorAll(".panel .tabs button").forEach((b) => b.onclick = () => { document.querySelectorAll(".panel .tabs button").forEach((x) => x.classList.toggle("on", x === b)); tabs[+b.dataset.tab](); });
-  overview();
+  c.innerHTML = d.accounts.map((a) => deviceUser(a, a.main && d.accounts.length > 1 ? t("clMain") : "")).join("") +
+    (same.length ? '<div class="section" style="margin-top:22px"><p class="hint" style="margin-bottom:8px">' + esc(t("dvSame").replace("{l}", "").trim()) + "</p>" + same.map((x) => '<a class="devcard" href="#devices/' + esc(deviceKey(x)) + '">' + avatarFor(x.main) + '<span class="meta"><b>' + esc(userName(x.main)) + '</b><span class="muted">' + esc(x.main.email) + "</span></span>" + deviceStatus(x) + "</a>").join("") + "</div>" : "");
+}
+function deviceApp(c, d) {
+  c.innerHTML = deviceAppFacts(d) + (d.outlook ? '<p class="hint">' + esc(t("dvOutlook")) + "</p>" : "");
+}
+function deviceManaged(c, d, { latest }) { c.innerHTML = deviceManagedFacts(d, latest); }
+function deviceHardware(c, d) {
+  const m = d.managed, r = m ? m.report : {}, used = r.systemTotal ? Math.round(100 * (r.systemTotal - r.systemFree) / r.systemTotal) : 0;
+  const none = !m ? t("dvHwUnmanaged") : !m.reported ? t("dvHwSoon") : !r.cpu && !r.memory ? t("dvHwNotice") : "";
+  if (none) { c.innerHTML = '<p class="muted" style="margin-top:0">' + esc(none) + "</p>"; return; }
+  c.innerHTML = '<div class="acctcols"><div class="section"><h3>' + esc(t("device")) + "</h3>" + kvList([[t("dvMaker"), textOf(r.manufacturer)], [t("dvModel"), textOf(r.model)], [t("dvSerial"), r.serial ? copyable(r.serial) : "–"], [t("dvBoard"), textOf(r.board)], ["BIOS", textOf(r.bios)]]) + "</div>" +
+    '<div class="section"><h3>' + esc(t("dvSystem")) + "</h3>" + kvList([[t("dvSystem"), textOf(r.os)], [t("clVersion"), textOf(r.osVersion)], [t("type"), textOf({ x86_64: "x64", aarch64: "ARM64" }[r.arch] || r.arch)]]) + "</div>" +
+    '<div class="section"><h3>' + esc(t("dvHardware")) + "</h3>" + kvList([[t("dvCpu"), textOf(r.cpu) + (r.cores ? '<div class="muted">' + esc(t("dvCores").replace("{n}", r.cores)) + "</div>" : "")], [t("dvMemory"), r.memory ? esc(fmtBytes(r.memory)) : ""], [t("dvGraphics"), r.graphics.map(esc).join("<br>")]]) + "</div>" +
+    '<div class="section"><h3>' + esc(t("dvDisks")) + "</h3>" + kvList([[t("dvDisks"), r.disks.map((x) => esc([x.model || "–", fmtBytes(x.size), x.kind.toUpperCase()].filter(Boolean).join(" · "))).join("<br>")],
+      [t("dvSpace"), r.systemTotal ? esc(spaceText(r)) + '<div class="bar' + (used > 90 ? " full" : "") + '" style="width:100%"><div style="width:' + used + '%"></div></div>' : ""]]) + "</div></div>" +
+    '<p class="hint">' + esc(t("dvReported").replace("{t}", fmtTime(m.reported))) + "</p>";
 }
 
 // Asks computers that agreed to management by the server to update to a
 // version. They fetch it from Ondura's releases themselves.
 async function openPushUpdate(all, latest, reload, only) {
-  const targets = only ? [only] : all.filter(canUpdate);
+  const targets = (only || all).filter(canUpdate);
   const r = await api("GET", "/client-releases").catch(() => ({ versions: [] }));
   const versions = r.versions || [];
   const c = openPanel(t("upPushTitle"), "", null, '<button class="btn primary" id="upSend">' + esc(t("upSend")) + '</button><button class="btn" id="upClose">' + esc(t("cancel")) + "</button>");
