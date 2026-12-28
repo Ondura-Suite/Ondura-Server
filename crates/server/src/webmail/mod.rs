@@ -114,6 +114,7 @@ pub(crate) fn for_people(e: &anyhow::Error) -> Option<String> {
 /// something went wrong, and the log says what.
 pub(crate) fn internal(e: anyhow::Error) -> (StatusCode, String) {
     match for_people(&e) {
+        Some(why) if e.downcast_ref() == Some(&crate::cloud::GONE) => (StatusCode::GONE, why),
         Some(why) => bad(why),
         None if e.is::<crate::http::NoRoom>() => (StatusCode::SERVICE_UNAVAILABLE, e.to_string()),
         None if crate::filestore::is_full(&e) => (StatusCode::INSUFFICIENT_STORAGE, "There is no room left for this on the server.".into()),

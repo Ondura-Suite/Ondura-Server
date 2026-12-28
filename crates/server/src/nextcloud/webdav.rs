@@ -76,6 +76,7 @@ impl From<(StatusCode, String)> for Halt {
 impl From<anyhow::Error> for Halt {
     fn from(e: anyhow::Error) -> Halt {
         match e.downcast_ref::<Refused>() {
+            Some(why) if *why == crate::cloud::GONE => (StatusCode::CONFLICT, why.to_string()).into(),
             Some(why) => (StatusCode::BAD_REQUEST, why.to_string()).into(),
             None => Halt::Failed(e),
         }

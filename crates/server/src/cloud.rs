@@ -17,18 +17,24 @@ use crate::store::{now, sql_list, Refused, Store};
 /// bin are asked for at every level above an item.
 pub const MAX_DEPTH: usize = 100;
 const TOO_DEEP: &str = "Folders can be at most 100 levels deep.";
+const TAKEN: &str = "There is something with this name already.";
+/// For something that was deleted meanwhile, or is in the recycle bin.
+pub const GONE: Refused = Refused("This isn't there any more.");
 /// How much of what somebody looks for in Files counts.
 const MAX_QUERY: usize = 200;
 
-/// An item (`?1`) and the folders it is in, from the inside out.
-const WAY_UP: &str = "WITH RECURSIVE up(id, parent_id, depth) AS (SELECT id, parent_id, 0 FROM drive_items WHERE id = ?1 \
-     UNION ALL SELECT d.id, d.parent_id, up.depth + 1 FROM drive_items d JOIN up ON d.id = up.parent_id WHERE up.depth < 1000) \
-     SELECT id FROM up ORDER BY depth";
+/// An item (`?1`) and the folders it is in, from the inside out, and whether
+/// each of them was put into the recycle bin.
+const WAY_UP: &str = "WITH RECURSIVE up(id, parent_id, trashed, depth) AS (SELECT id, parent_id, trashed, 0 FROM drive_items WHERE id = ?1 \
+     UNION ALL SELECT d.id, d.parent_id, d.trashed, up.depth + 1 FROM drive_items d JOIN up ON d.id = up.parent_id WHERE up.depth < 1000) \
+     SELECT id, trashed FROM up ORDER BY depth";
 
 /// `sub(id)`: an item (`?1`) and everything in it, also what is in the
 /// recycle bin. A plain `UNION` takes each item once, so it has an end
 /// whatever the table says.
 pub(crate) const SUBTREE: &str = "WITH RECURSIVE sub(id) AS (SELECT id FROM drive_items WHERE id = ?1 UNION SELECT d.id FROM drive_items d JOIN sub ON d.parent_id = sub.id)";
+/// The same without what is in the recycle bin.
+const LIVE: &str = "WITH RECURSIVE sub(id) AS (SELECT id FROM drive_items WHERE id = ?1 AND trashed = 0 UNION SELECT d.id FROM drive_items d JOIN sub ON d.parent_id = sub.id WHERE d.trashed = 0)";
 
 /// A member's role in a drive, from least to most privileged.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -622,18 +628,11 @@ impl Store {
         // All names at once: asking for one number after the other takes
         // longer with every file that comes under the same name.
         let sql = "SELECT name FROM drive_items WHERE drive_id = ?1 AND trashed = 0 AND parent_id";
-        let there: std::collections::HashSet<String> = match parent {
+        let there = match parent {
             None => self.db_read().query_all(&format!("{sql} IS NULL"), [drive_id], |r| r.get(0))?,
             Some(p) => self.db_read().query_all(&format!("{sql} = ?2"), params![drive_id, p], |r| r.get(0))?,
-        }
-        .into_iter()
-        .collect();
-        let (stem, ext) = match name.rfind('.') {
-            Some(i) if i > 0 && name.len() - i <= 9 => name.split_at(i),
-            _ => (name, ""),
         };
-        let mut free = (2u64..).map(|n| format!("{stem} ({n}){ext}")).filter(|n| !there.contains(n));
-        free.next().ok_or_else(|| anyhow::anyhow!("no name left"))
+        numbered(name, there)
     }
 
     /// Resolve a `/`-separated path to an item in a drive. An empty path means
@@ -700,17 +699,20 @@ impl Store {
     /// anyone can see that they are other ones, and in a library that requires
     /// approval they wait for it by then. Returns the file's new mark.
     pub fn set_contents(&self, id: i64, c: &Contents, put: impl FnOnce() -> Result<()>) -> Result<i64> {
-        let drive_id = self.drive_of(id)?.ok_or(Refused("This isn't there any more."))?;
+        let drive_id = self.drive_of(id)?.ok_or(GONE)?;
         let status = self.status_of_new(drive_id, c.by)?;
-        let mark = stamp();
         let mut db = self.db();
         let tx = db.transaction()?;
+        Self::check_live(&tx, id)?;
+        // Not before it is its turn to write: a list that is read meanwhile
+        // could have a higher mark, and not these contents.
+        let mark = stamp();
         let n = tx.execute(
             "UPDATE drive_items SET size = ?1, content_type = ?2, updated = ?3, updated_by = ?4, stamp = ?5, contents = ?5 WHERE id = ?6",
             params![c.size, c.content_type, c.time.unwrap_or_else(now), c.by.account(), mark, id],
         )?;
         if n == 0 {
-            bail!(Refused("This isn't there any more."));
+            bail!(GONE);
         }
         if let Some(status) = status {
             Self::set_status(&tx, &[id], status, c.by)?;
@@ -764,6 +766,23 @@ impl Store {
         Ok(node.map(|n| self.way_up(n)).transpose()?.is_some_and(|way| way.contains(&ancestor)))
     }
 
+    /// Whether an item is in the recycle bin, itself or with a folder it is in
+    /// (which is all that is marked then). `None` when there is no such item.
+    fn in_bin(tx: &crate::db::Tx<'_>, id: i64) -> Result<Option<bool>> {
+        let way = tx.query_all(WAY_UP, [id], |r| r.get::<_, i64>(1))?;
+        Ok((!way.is_empty()).then(|| way.iter().any(|t| *t != 0)))
+    }
+
+    /// Refuses to change something in the recycle bin, or to put something
+    /// there: whoever does it doesn't know that it was deleted, and nobody
+    /// would find it. Asked in the transaction that then writes.
+    fn check_live(tx: &crate::db::Tx<'_>, id: i64) -> Result<()> {
+        if Self::in_bin(tx, id)? != Some(false) {
+            bail!(GONE);
+        }
+        Ok(())
+    }
+
     /// Whether an item (a new folder: `None`) can go into the folder
     /// `parent`: not into itself or what is in it, and not ever deeper.
     /// Asked in the transaction that then writes: two people who move two
@@ -771,6 +790,7 @@ impl Store {
     /// told yes, and what walks from one item to the next would never end.
     fn check_drive_place(tx: &crate::db::Tx<'_>, item: Option<i64>, parent: Option<i64>) -> Result<()> {
         let Some(parent) = parent else { return Ok(()) };
+        Self::check_live(tx, parent)?;
         let way = tx.query_all(WAY_UP, [parent], |r| r.get::<_, i64>(0))?;
         // A folder counts with the folders in it.
         let mut own = 1;
@@ -805,7 +825,7 @@ impl Store {
     /// Refuses a name for an item that something else in the folder has.
     fn check_free(tx: &crate::db::Tx<'_>, id: i64, drive_id: i64, parent: Option<i64>, name: &str) -> Result<()> {
         if Self::taken(tx, drive_id, parent, name)?.is_some_and(|(there, _)| there != id) {
-            bail!(Refused("There is something with this name already."));
+            bail!(Refused(TAKEN));
         }
         Ok(())
     }
@@ -813,21 +833,44 @@ impl Store {
     /// Move an item to a new parent folder and name in one step (WebDAV MOVE).
     /// Like on a computer, a new name or place leaves the date of a file.
     pub fn relocate_item(&self, id: i64, parent: Option<i64>, name: &str, by: i64) -> Result<()> {
-        let name = sanitize_name(name)?;
-        let drive_id = self.drive_of(id)?.ok_or(Refused("This isn't there any more."))?;
+        self.place_item(id, parent, name, by, false)?.map(|_| ()).ok_or(Refused(TAKEN).into())
+    }
+
+    /// Gives an item a folder of its drive and a name there, and returns the
+    /// name. When something else has it, `number` puts a number behind it;
+    /// otherwise nothing is done (`None`).
+    pub fn place_item(&self, id: i64, parent: Option<i64>, name: &str, by: i64, number: bool) -> Result<Option<String>> {
+        let mut name = sanitize_name(name)?;
         {
             let mut db = self.db();
             let tx = db.transaction()?;
-            Self::check_drive_place(&tx, Some(id), parent)?;
-            Self::check_free(&tx, id, drive_id, parent, &name)?;
+            let at: Option<(i64, Option<i64>)> = tx.query_opt("SELECT drive_id, parent_id FROM drive_items WHERE id = ?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))?;
+            let (drive_id, before) = at.ok_or(GONE)?;
+            Self::check_live(&tx, id)?;
+            if parent != before {
+                Self::check_drive_place(&tx, Some(id), parent)?;
+            }
+            if Self::taken(&tx, drive_id, parent, &name)?.is_some_and(|(there, _)| there != id) {
+                if !number {
+                    return Ok(None);
+                }
+                let sql = "SELECT name FROM drive_items WHERE drive_id = ?1 AND trashed = 0 AND id != ?2 AND parent_id";
+                let there = match parent {
+                    None => tx.query_all(&format!("{sql} IS NULL"), params![drive_id, id], |r| r.get(0))?,
+                    Some(p) => tx.query_all(&format!("{sql} = ?3"), params![drive_id, id, p], |r| r.get(0))?,
+                };
+                name = numbered(&name, there)?;
+            }
             tx.execute(
                 "UPDATE drive_items SET parent_id = ?1, name = ?2, updated_by = ?3, stamp = ?4 WHERE id = ?5",
                 params![parent, name.as_str(), by, stamp(), id],
             )?;
+            // Keep a wrapped collab document's title in step with the item name.
+            tx.execute("UPDATE collab_docs SET name = ?1 WHERE id = (SELECT doc_id FROM drive_items WHERE id = ?2)", params![name.as_str(), id])?;
             tx.commit()?;
         }
         self.item_changed(id);
-        Ok(())
+        Ok(Some(name))
     }
 
     fn touch_drive(db: &crate::db::Db, drive_id: i64) {
@@ -858,12 +901,38 @@ impl Store {
         let name = sanitize_name(name)?;
         let mut db = self.db();
         let tx = db.transaction()?;
-        let id = Self::insert_folder(&tx, drive_id, parent, &name, by)?;
+        let id = Self::insert_dated_folder(&tx, drive_id, parent, &name, by, time)?;
+        tx.commit()?;
+        Self::touch_drive(&db, drive_id);
+        Ok(id)
+    }
+
+    /// The same, unless there is a folder of that name: then that one (`Err`),
+    /// except those in `not`. Two computers that make the same folder at the
+    /// same moment have one in the end.
+    pub fn open_dated_folder(&self, drive_id: i64, parent: Option<i64>, name: &str, by: i64, time: Option<i64>, not: &[i64]) -> Result<std::result::Result<i64, i64>> {
+        let name = sanitize_name(name)?;
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let sql = "SELECT id FROM drive_items WHERE drive_id = ?1 AND trashed = 0 AND kind = 'folder' AND name = ?2 AND parent_id";
+        let there: Vec<i64> = match parent {
+            None => tx.query_all(&format!("{sql} IS NULL ORDER BY id"), params![drive_id, name.as_str()], |r| r.get(0))?,
+            Some(p) => tx.query_all(&format!("{sql} = ?3 ORDER BY id"), params![drive_id, name.as_str(), p], |r| r.get(0))?,
+        };
+        if let Some(there) = there.into_iter().find(|id| !not.contains(id)) {
+            return Ok(Err(there));
+        }
+        let id = Self::insert_dated_folder(&tx, drive_id, parent, &name, by, time)?;
+        tx.commit()?;
+        Self::touch_drive(&db, drive_id);
+        Ok(Ok(id))
+    }
+
+    fn insert_dated_folder(tx: &crate::db::Tx<'_>, drive_id: i64, parent: Option<i64>, name: &str, by: i64, time: Option<i64>) -> Result<i64> {
+        let id = Self::insert_folder(tx, drive_id, parent, name, by)?;
         if let Some(time) = time {
             tx.execute("UPDATE drive_items SET updated = ?1, contents = 1 WHERE id = ?2", [time, id])?;
         }
-        tx.commit()?;
-        Self::touch_drive(&db, drive_id);
         Ok(id)
     }
 
@@ -896,6 +965,9 @@ impl Store {
     /// id and the underlying collab document id.
     pub fn create_drive_doc(&self, drive_id: i64, parent: Option<i64>, name: &str, by: i64) -> Result<(i64, i64)> {
         let name = sanitize_name(name)?;
+        if parent.map(|p| self.is_trashed(p)).transpose()?.unwrap_or(false) {
+            bail!(GONE);
+        }
         let doc_id = self.create_doc(by, &name)?;
         let ts = now();
         let db = self.db();
@@ -932,6 +1004,9 @@ impl Store {
     }
 
     fn insert_file(tx: &crate::db::Tx<'_>, drive_id: i64, parent: Option<i64>, name: &str, c: &Contents) -> Result<(i64, i64)> {
+        if let Some(parent) = parent {
+            Self::check_live(tx, parent)?;
+        }
         let (ts, mark) = (now(), stamp());
         let id = tx.query_row(
             "INSERT INTO drive_items (drive_id, parent_id, kind, name, size, content_type, created, created_by, updated, updated_by, stamp, contents) \
@@ -956,14 +1031,15 @@ impl Store {
 
     pub fn rename_drive_item(&self, id: i64, name: &str, by: i64) -> Result<()> {
         let name = sanitize_name(name)?;
-        let db = self.db();
-        db.execute("UPDATE drive_items SET name = ?1, updated_by = ?2, stamp = ?3 WHERE id = ?4", params![name.as_str(), by, stamp(), id])?;
-        // Keep a wrapped collab document's title in step with the item name.
-        db.execute(
-            "UPDATE collab_docs SET name = ?1 WHERE id = (SELECT doc_id FROM drive_items WHERE id = ?2)",
-            params![name.as_str(), id],
-        )?;
-        drop(db);
+        {
+            let mut db = self.db();
+            let tx = db.transaction()?;
+            Self::check_live(&tx, id)?;
+            tx.execute("UPDATE drive_items SET name = ?1, updated_by = ?2, stamp = ?3 WHERE id = ?4", params![name.as_str(), by, stamp(), id])?;
+            // Keep a wrapped collab document's title in step with the item name.
+            tx.execute("UPDATE collab_docs SET name = ?1 WHERE id = (SELECT doc_id FROM drive_items WHERE id = ?2)", params![name.as_str(), id])?;
+            tx.commit()?;
+        }
         self.item_changed(id);
         Ok(())
     }
@@ -974,6 +1050,7 @@ impl Store {
         {
             let mut db = self.db();
             let tx = db.transaction()?;
+            Self::check_live(&tx, id)?;
             Self::check_drive_place(&tx, Some(id), parent)?;
             tx.execute("UPDATE drive_items SET parent_id = ?1, updated_by = ?2, stamp = ?3 WHERE id = ?4", params![parent, by, stamp(), id])?;
             tx.commit()?;
@@ -997,6 +1074,7 @@ impl Store {
         let status = self.status_of_new(drive_id, by.into())?;
         let mut db = self.db();
         let tx = db.transaction()?;
+        Self::check_live(&tx, id)?;
         Self::check_drive_place(&tx, Some(id), parent)?;
         Self::check_free(&tx, id, drive_id, parent, &name)?;
         let files = Self::subtree_files(&tx, id)?;
@@ -1035,11 +1113,7 @@ impl Store {
     /// is in. `None` when somebody brought it back meanwhile: going through a
     /// full bin takes time.
     pub fn delete_from_bin(&self, id: i64) -> Result<Option<Vec<i64>>> {
-        self.delete_drive_item_if(id, |tx| {
-            let way = tx.query_all(WAY_UP, [id], |r| r.get::<_, i64>(0))?;
-            let trashed: i64 = tx.query_row(&format!("SELECT COUNT(*) FROM drive_items WHERE trashed = 1 AND id IN ({})", sql_list(&[&way[..], &[id]].concat())), params![], |r| r.get(0))?;
-            Ok(trashed > 0)
-        })
+        self.delete_drive_item_if(id, |tx| Ok(Self::in_bin(tx, id)? == Some(true)))
     }
 
     fn delete_drive_item_if(&self, id: i64, goes: impl Fn(&crate::db::Tx<'_>) -> Result<bool>) -> Result<Option<Vec<i64>>> {
@@ -1063,12 +1137,30 @@ impl Store {
 
     /// Move an item (and, implicitly, its subtree) to the recycle bin.
     pub fn trash_item(&self, id: i64, by: i64) -> Result<()> {
-        self.db().execute("UPDATE drive_items SET trashed = 1, trashed_at = ?1, updated_by = ?2, stamp = ?3 WHERE id = ?4", params![now(), by, stamp(), id])?;
+        self.trash_known(id, by, i64::MAX).map(|_| ())
+    }
+
+    /// The same, but not when it or something in it was changed, made or moved
+    /// there after `known`: the highest mark ([`Item::mark`]) of what whoever
+    /// deletes it saw. Returns whether it went.
+    pub fn trash_known(&self, id: i64, by: i64, known: i64) -> Result<bool> {
+        {
+            let mut db = self.db();
+            let tx = db.transaction()?;
+            if known < i64::MAX {
+                let newest: i64 = tx.query_row(&format!("{LIVE} SELECT CAST(COALESCE(MAX({MARK}), 0) AS BIGINT) FROM drive_items WHERE id IN (SELECT id FROM sub)"), [id], |r| r.get(0))?;
+                if newest > known {
+                    return Ok(false);
+                }
+            }
+            tx.execute("UPDATE drive_items SET trashed = 1, trashed_at = ?1, updated_by = ?2, stamp = ?3 WHERE id = ?4", params![now(), by, stamp(), id])?;
+            tx.commit()?;
+        }
         self.item_changed(id);
         if let Ok(Some(drive)) = self.drive_of(id) {
             crate::deletions::note(drive);
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Restore a trashed item. If the folder it was in is gone or in the
@@ -1076,7 +1168,7 @@ impl Store {
     /// else has its name by now it gets a number: of two with one name, sync
     /// clients would only see one.
     pub fn restore_item(&self, id: i64) -> Result<()> {
-        let Some(it) = self.drive_item(id)? else { bail!(Refused("This isn't there any more.")) };
+        let Some(it) = self.drive_item(id)? else { bail!(GONE) };
         if self.trashed_at(id)?.is_none() {
             return Ok(());
         }
@@ -1418,7 +1510,23 @@ impl Store {
     }
 }
 
-/// Reject names that would let an item escape its folder or break listings.
+/// `name` with the first number behind it that none of the names `there` has.
+/// A long one is cut for it.
+fn numbered(name: &str, there: Vec<String>) -> Result<String> {
+    let there: std::collections::HashSet<String> = there.into_iter().collect();
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 && name.len() - i <= 9 => name.split_at(i),
+        _ => (name, ""),
+    };
+    let with = |n: u64| {
+        let number = format!(" ({n}){ext}");
+        let end = (0..=stem.len().min(MAX_NAME - number.len())).rev().find(|i| stem.is_char_boundary(*i)).unwrap_or(0);
+        format!("{}{number}", stem[..end].trim_end())
+    };
+    let mut free = (2u64..).map(with).filter(|n| !there.contains(n));
+    free.next().ok_or_else(|| anyhow::anyhow!("no name left"))
+}
+
 /// What no name holds: control characters, and the ones that turn the
 /// letters after them around, so that `Rechnung[U+202E]fdp.exe` is shown as
 /// `Rechnungexe.pdf`.
@@ -1426,12 +1534,16 @@ fn odd(c: char) -> bool {
     c.is_control() || matches!(c, '\u{202D}' | '\u{202E}')
 }
 
+/// The longest name of an item, in bytes.
+const MAX_NAME: usize = 255;
+
+/// Reject names that would let an item escape its folder or break listings.
 pub(crate) fn sanitize_name(name: &str) -> Result<String> {
     let name = name.trim();
     if name.is_empty() {
         bail!(Refused("The name is empty."));
     }
-    if name.len() > 255 || name.contains(['/', '\\']) || name.contains(odd) || name == "." || name == ".." {
+    if name.len() > MAX_NAME || name.contains(['/', '\\']) || name.contains(odd) || name == "." || name == ".." {
         bail!(Refused("This name can't be used."));
     }
     Ok(name.to_string())

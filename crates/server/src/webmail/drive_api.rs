@@ -403,6 +403,8 @@ pub fn delete_library(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// GET /cloud/tree?drive= — every item of a drive the caller can see, in
 /// one answer (sync clients compare it with their copy instead of listing
 /// folder by folder). Each item has its `parent`; trashed ones are left out.
+/// `mark`: the highest mark of them, for deleting only what is as it was here.
+/// Whoever may delete a folder sees all of it ([`ensure_nothing_closed`]).
 pub fn tree(app: &Shared, user: &User, query: &str) -> Response {
     match tree_text(app, user, query) {
         Ok(text) => ([(header::CONTENT_TYPE, "application/json")], text).into_response(),
@@ -446,7 +448,8 @@ fn tree_text(app: &Shared, user: &User, query: &str) -> Result<Vec<u8>, (StatusC
             let line = Line { id: it.id, drive: it.drive_id, parent: it.parent_id, kind: &it.kind, name: &it.name, size: it.size, content_type: &it.content_type, doc: it.doc_id, updated: it.updated, contents: it.contents };
             serde_json::to_writer(&mut out, &line)?;
         }
-        out.extend_from_slice(format!("],\"seq\":{seq}}}").as_bytes());
+        let mark = view.list.iter().map(|s| s.item.mark).max().unwrap_or(0);
+        out.extend_from_slice(format!("],\"seq\":{seq},\"mark\":{mark}}}").as_bytes());
         anyhow::Ok(out)
     };
     make().map_err(internal)
@@ -561,6 +564,9 @@ struct NewFolder {
     /// The date the folder has on the computer it comes from.
     #[serde(default)]
     modified: Option<i64>,
+    /// A folder of that name that is there already is as good.
+    #[serde(default)]
+    existing: bool,
 }
 
 pub fn create_folder(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
@@ -569,8 +575,19 @@ pub fn create_folder(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         return Err(forbidden());
     }
     let time = b.modified.and_then(crate::cloud::file_time);
-    let id = app.store.create_dated_folder(b.drive, b.parent, &b.name, user.id, time).map_err(internal)?;
-    Ok(json!({ "id": id }))
+    if !b.existing {
+        let id = app.store.create_dated_folder(b.drive, b.parent, &b.name, user.id, time).map_err(internal)?;
+        return Ok(json!({ "id": id }));
+    }
+    // Not one that is closed to the caller, who doesn't get to know of it.
+    let mut closed = Vec::new();
+    loop {
+        match app.store.open_dated_folder(b.drive, b.parent, &b.name, user.id, time, &closed).map_err(internal)? {
+            Ok(id) => return Ok(json!({ "id": id })),
+            Err(there) if role_at(app, user, b.drive, Some(there)).is_ok_and(|r| r.can_write()) => return Ok(json!({ "id": there })),
+            Err(there) => closed.push(there),
+        }
+    }
 }
 
 pub fn create_doc(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
@@ -588,6 +605,27 @@ struct ItemRename {
     name: String,
     #[serde(default)]
     force: bool,
+    #[serde(default)]
+    taken: Option<Taken>,
+}
+
+/// What happens to an item when something else in the folder has its name.
+/// Without it both have it: sync clients that carry over what was done on a
+/// computer step by step need that in between.
+#[derive(Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Taken {
+    /// It gets a number behind its name.
+    Number,
+    /// It stays as it is (`412`).
+    Refuse,
+}
+
+/// Gives an item a folder and a name, and tells the name it got.
+fn place(app: &Shared, user: &User, item: i64, parent: Option<i64>, name: &str, taken: Taken) -> ApiResult {
+    let name = app.store.place_item(item, parent, name, user.id, taken == Taken::Number).map_err(internal)?;
+    let name = name.ok_or_else(|| (StatusCode::PRECONDITION_FAILED, "There is something with this name already.".to_string()))?;
+    Ok(json!({ "ok": true, "name": name }))
 }
 
 /// A folder a computer backs up a profile folder into (Desktop, Documents …)
@@ -610,6 +648,9 @@ pub fn rename_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     }
     ensure_unlocked(app, user, it.id)?;
     guard_profile(app, &it, b.force)?;
+    if let Some(taken) = b.taken {
+        return place(app, user, it.id, it.parent_id, &b.name, taken);
+    }
     app.store.rename_drive_item(b.item, &b.name, user.id).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
@@ -620,6 +661,8 @@ struct ItemMove {
     parent: Option<i64>,
     #[serde(default)]
     force: bool,
+    #[serde(default)]
+    taken: Option<Taken>,
 }
 
 pub fn move_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
@@ -637,6 +680,9 @@ pub fn move_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
         }
     }
     guard_profile(app, &it, b.force)?;
+    if let Some(taken) = b.taken {
+        return place(app, user, it.id, b.parent, &it.name, taken);
+    }
     app.store.move_drive_item(b.item, b.parent, user.id).map_err(internal)?;
     Ok(json!({ "ok": true }))
 }
@@ -651,6 +697,10 @@ struct ItemDelete {
     item: i64,
     #[serde(default)]
     force: bool,
+    /// The `mark` of the tree the caller goes by: a sync client deletes what
+    /// it saw, not what came from another computer since (`412`).
+    #[serde(default)]
+    known: Option<i64>,
 }
 
 pub fn delete_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
@@ -665,7 +715,7 @@ pub fn delete_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
     // Soft delete: the item (and its subtree) moves to the drive's recycle bin
     // and keeps counting toward quota until the bin is emptied or the
     // retention policy removes it (30 days unless set otherwise).
-    app.store.trash_item(b.item, user.id).map_err(internal)?;
+    if_same(app.store.trash_known(b.item, user.id, b.known.unwrap_or(i64::MAX)).map_err(internal)?)?;
     Ok(json!({ "ok": true }))
 }
 
@@ -819,14 +869,20 @@ pub fn remove_member(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 /// body. Returns the new item as JSON. With `append=<item>` the body is added
 /// to the end of that file instead (one's own file, for things written as
 /// they are made, such as call recordings); files grow to 4 GB this way.
+/// With `over=<item>:<contents>` only over that file as it was listed, with
+/// `over=new` only when no file has the name (`412` otherwise). Nothing goes
+/// into a folder that is in the recycle bin (`410`).
 pub fn upload(app: &Shared, user: &User, query: &str, headers: &HeaderMap, body: &Bytes) -> Response {
     let json_err = |code: StatusCode, msg: &str| (code, axum::Json(json!({ "error": msg }))).into_response();
     // The date the file has on the computer it comes from.
     let time = query_param(query, "modified").and_then(|v| v.parse().ok()).and_then(crate::cloud::file_time);
     if let Some(item) = query_param(query, "append").and_then(|v| v.parse::<i64>().ok()) {
         let Ok(Some(it)) = app.store.drive_item(item) else { return json_err(StatusCode::NOT_FOUND, "not found") };
-        if it.kind != "file" || app.store.item_creator(item).ok().flatten() != Some(user.id) || app.store.is_trashed(item).unwrap_or(true) {
+        if it.kind != "file" || app.store.item_creator(item).ok().flatten() != Some(user.id) {
             return json_err(StatusCode::NOT_FOUND, "not found");
+        }
+        if app.store.is_trashed(item).unwrap_or(true) {
+            return json_err(StatusCode::GONE, &crate::cloud::GONE.to_string());
         }
         match role_at(app, user, it.drive_id, Some(item)) {
             Ok(r) if r.can_write() => {}
@@ -877,6 +933,16 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &HeaderMap, body:
         return json_err(StatusCode::PAYLOAD_TOO_LARGE, "file too large");
     }
     let name = query_param(query, "name").map(decode).unwrap_or_default();
+    // A sync client looked at the folder a while ago: what another computer
+    // sent since isn't written over.
+    let over = match query_param(query, "over").map(decode).as_deref() {
+        None => None,
+        Some("new") => Some(None),
+        Some(v) => match v.split_once(':').and_then(|(item, contents)| Some((item.parse::<i64>().ok()?, contents.parse::<i64>().ok()?))) {
+            Some(file) => Some(Some(file)),
+            None => return json_err(StatusCode::BAD_REQUEST, "over: new or <item>:<contents>"),
+        },
+    };
     let content_type = headers
         .get(header::CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -888,6 +954,11 @@ pub fn upload(app: &Shared, user: &User, query: &str, headers: &HeaderMap, body:
     // Uploading over an existing file of the same name overwrites it and keeps
     // the previous contents as a version.
     let may = |there: Option<&Item>| {
+        if let Some(over) = over
+            && there.is_none_or(|e| e.kind == "file")
+        {
+            if_same(there.map(|e| (e.id, e.contents)) == over)?;
+        }
         if let Some(e) = there {
             ensure_unlocked(app, user, e.id)?;
         }

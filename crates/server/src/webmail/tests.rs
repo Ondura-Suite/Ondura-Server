@@ -3323,6 +3323,189 @@ fn uploads_grow_by_appending_to_ones_own_files() {
     assert_eq!(std::fs::read(drive_api::file_path(&app, lib, id)).unwrap(), b"abcdef");
 }
 
+/// What a sync client saw a while ago can be out of date: what came from
+/// another computer since is neither written over nor deleted.
+#[test]
+fn a_sync_client_changes_only_what_it_saw() {
+    let (app, user) = App::test();
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let mut h = axum::http::HeaderMap::new();
+    h.insert("content-type", axum::http::HeaderValue::from_static("text/plain"));
+    let up = |query: &str| drive_api::upload(&app, &user, &format!("drive={drive}&{query}"), &h, &Bytes::from_static(b"text")).status();
+    let get = |parent: Option<i64>, name: &str| app.store.child_by_name(drive, parent, name).unwrap();
+
+    // New here means new there.
+    assert_eq!(up("name=a.txt&over=new"), StatusCode::OK);
+    assert_eq!(up("name=a.txt&over=new"), StatusCode::PRECONDITION_FAILED);
+    // Over the contents that were listed, and no others.
+    let a = get(None, "a.txt").unwrap();
+    assert_eq!(up(&format!("name=a.txt&over={}%3A{}", a.id, a.contents)), StatusCode::OK);
+    assert_eq!(up(&format!("name=a.txt&over={}:{}", a.id, a.contents)), StatusCode::PRECONDITION_FAILED);
+    let now = get(None, "a.txt").unwrap();
+    assert_eq!(app.store.item_versions(a.id).unwrap().len(), 1);
+    // Another file has the name, or none.
+    assert_eq!(up(&format!("name=a.txt&over={}:{}", a.id + 1, now.contents)), StatusCode::PRECONDITION_FAILED);
+    assert_eq!(up(&format!("name=b.txt&over={}:{}", a.id, now.contents)), StatusCode::PRECONDITION_FAILED);
+    assert!(get(None, "b.txt").is_none());
+    assert_eq!(up("name=a.txt&over=7"), StatusCode::BAD_REQUEST);
+    // A folder in the way is told as before: trying again doesn't help.
+    app.store.create_drive_folder(drive, None, "Plan", user.id).unwrap();
+    assert_eq!(up("name=Plan&over=new"), StatusCode::METHOD_NOT_ALLOWED);
+    // Who doesn't say writes over it.
+    assert_eq!(up("name=a.txt"), StatusCode::OK);
+
+    // Deleting: by the mark of the list.
+    let folder = app.store.create_drive_folder(drive, None, "Ordner", user.id).unwrap();
+    let other = app.store.create_drive_folder(drive, None, "Andere", user.id).unwrap();
+    assert_eq!(up(&format!("name=x.txt&parent={other}")), StatusCode::OK);
+    let x = get(Some(other), "x.txt").unwrap().id;
+    let mark = || {
+        let tree = drive_api::tree(&app, &user, &format!("drive={drive}")).into_body();
+        let text = tokio::runtime::Runtime::new().unwrap().block_on(axum::body::to_bytes(tree, 1 << 20)).unwrap();
+        serde_json::from_slice::<serde_json::Value>(&text).unwrap()["mark"].as_i64().unwrap()
+    };
+    let delete = |item: i64, known: i64| drive_api::delete_item(&app, &user, &body(serde_json::json!({ "item": item, "known": known }))).map_err(|e| e.0);
+    let gone = |item: i64| app.store.is_trashed(item).unwrap();
+    let seen = mark();
+    app.store.move_drive_item(x, Some(folder), user.id).unwrap();
+    assert_eq!(delete(folder, seen), Err(StatusCode::PRECONDITION_FAILED));
+    assert_eq!(delete(x, seen), Err(StatusCode::PRECONDITION_FAILED));
+    assert!(!gone(folder) && !gone(x));
+    // The empty one is as it was.
+    delete(other, seen).unwrap();
+    assert!(gone(other));
+    let seen = mark();
+    assert_eq!(up(&format!("name=x.txt&parent={folder}")), StatusCode::OK);
+    assert_eq!(delete(folder, seen), Err(StatusCode::PRECONDITION_FAILED));
+    // What is in the recycle bin doesn't keep the folder, nor does what is
+    // changed elsewhere.
+    let seen = mark();
+    app.store.trash_item(x, user.id).unwrap();
+    assert_eq!(up("name=c.txt"), StatusCode::OK);
+    delete(folder, seen).unwrap();
+    assert!(gone(folder));
+    assert_eq!(mark(), get(None, "c.txt").unwrap().mark);
+}
+
+/// Whoever still has a folder open that somebody else deleted, or has just
+/// begun to send something there, is told so. It would be in the recycle bin
+/// otherwise, and nobody would know.
+#[test]
+fn nothing_is_put_into_the_recycle_bin() {
+    let (app, user) = App::test();
+    let drive = app.store.ensure_personal_drive(user.id).unwrap();
+    let mut h = axum::http::HeaderMap::new();
+    h.insert("content-type", axum::http::HeaderValue::from_static("text/plain"));
+    let up = |query: &str, text: &'static [u8]| drive_api::upload(&app, &user, &format!("drive={drive}&{query}"), &h, &Bytes::from_static(text)).status();
+    let gone = |r: Result<serde_json::Value, (StatusCode, String)>| assert_eq!(r.unwrap_err().0, StatusCode::GONE);
+    let folder = app.store.create_drive_folder(drive, None, "Projekt", user.id).unwrap();
+    let inside = app.store.create_drive_folder(drive, Some(folder), "Bilder", user.id).unwrap();
+    assert_eq!(up(&format!("name=a.txt&parent={inside}"), b"one"), StatusCode::OK);
+    assert_eq!(up("name=b.txt", b"two"), StatusCode::OK);
+    let a = app.store.child_by_name(drive, Some(inside), "a.txt").unwrap().unwrap();
+    let b = app.store.child_by_name(drive, None, "b.txt").unwrap().unwrap();
+    app.store.trash_item(folder, user.id).unwrap();
+
+    for parent in [folder, inside] {
+        assert_eq!(up(&format!("name=new.txt&parent={parent}"), b"new"), StatusCode::GONE);
+        assert_eq!(up(&format!("name=new.txt&parent={parent}&over=new"), b"new"), StatusCode::GONE);
+        for existing in [false, true] {
+            gone(drive_api::create_folder(&app, &user, &body(serde_json::json!({ "drive": drive, "parent": parent, "name": "Neu", "existing": existing }))));
+        }
+        gone(drive_api::create_doc(&app, &user, &body(serde_json::json!({ "drive": drive, "parent": parent, "name": "Neu" }))));
+        for taken in [serde_json::Value::Null, "number".into()] {
+            gone(drive_api::move_item(&app, &user, &body(serde_json::json!({ "item": b.id, "parent": parent, "taken": taken }))));
+        }
+    }
+    assert_eq!(up(&format!("name=a.txt&parent={inside}"), b"other"), StatusCode::GONE);
+    assert_eq!(up(&format!("append={}", a.id), b"more"), StatusCode::GONE);
+    for taken in [serde_json::Value::Null, "number".into()] {
+        gone(drive_api::rename_item(&app, &user, &body(serde_json::json!({ "item": a.id, "name": "c.txt", "taken": taken }))));
+        gone(drive_api::move_item(&app, &user, &body(serde_json::json!({ "item": a.id, "parent": null, "taken": taken }))));
+    }
+
+    // All as it was, and as it can be again.
+    drive_api::restore_item(&app, &user, &body(serde_json::json!({ "item": folder }))).unwrap();
+    let list = |parent: i64| app.store.drive_items(drive, Some(parent)).unwrap().into_iter().map(|it| (it.name, it.size)).collect::<Vec<_>>();
+    assert_eq!((list(folder), list(inside)), (vec![("Bilder".into(), 0)], vec![("a.txt".into(), 3)]));
+    assert_eq!(std::fs::read(drive_api::file_path(&app, drive, a.id)).unwrap(), b"one");
+    assert_eq!(app.store.drive_item(b.id).unwrap().unwrap().parent_id, None);
+    assert_eq!(up(&format!("name=new.txt&parent={inside}"), b"new"), StatusCode::OK);
+    assert_eq!(up(&format!("append={}", a.id), b"more"), StatusCode::OK);
+}
+
+/// In a drive two things can have one name, on a computer they can't: nobody
+/// gets there by making a folder, renaming or moving in the web app.
+#[test]
+fn a_name_is_given_once() {
+    let (app, owner) = App::test();
+    let bob = app.store.create_user("bob@example.com", "Bob", "pw", "user").unwrap();
+    let lib = app.store.create_library(owner.id, "Team").unwrap();
+    app.store.set_drive_member(lib, bob.id, crate::cloud::Role::Editor).unwrap();
+    let folder = |who: &User, parent: Option<i64>, name: &str, existing: bool| drive_api::create_folder(&app, who, &body(serde_json::json!({ "drive": lib, "parent": parent, "name": name, "existing": existing }))).unwrap()["id"].as_i64().unwrap();
+    let docs = folder(&owner, None, "Docs", true);
+    assert_eq!(folder(&bob, None, " Docs ", true), docs);
+    // Without asking for it there is a second one, as sync clients had it.
+    let second = folder(&bob, None, "Docs", false);
+    assert_ne!(second, docs);
+    app.store.trash_item(second, owner.id).unwrap();
+    app.store.trash_item(docs, owner.id).unwrap();
+    // Not the one in the recycle bin, nor a file.
+    let again = folder(&owner, None, "Docs", true);
+    assert!(again != docs && again != second);
+    let file = app.store.create_drive_file(lib, None, "Plan", 1, "text/plain", owner.id).unwrap();
+    assert_ne!(folder(&owner, None, "Plan", true), file);
+    // One that is closed to Bob: he gets his own instead of an error that
+    // tells him about it.
+    let closed = folder(&owner, None, "Leitung", true);
+    drive_api::set_restricted(&app, &owner, &body(serde_json::json!({ "item": closed, "restricted": true }))).unwrap();
+    drive_api::remove_permission(&app, &owner, &body(serde_json::json!({ "item": closed, "user": bob.id }))).unwrap();
+    let own = folder(&bob, None, "Leitung", true);
+    assert_ne!(own, closed);
+    assert_eq!(folder(&bob, None, "Leitung", true), own);
+    assert_eq!(folder(&owner, None, "Leitung", true), closed);
+
+    let a = app.store.create_drive_file(lib, None, "a.txt", 1, "text/plain", owner.id).unwrap();
+    let b = app.store.create_drive_file(lib, None, "b.txt", 1, "text/plain", owner.id).unwrap();
+    let inside = app.store.create_drive_file(lib, Some(again), "a.txt", 1, "text/plain", owner.id).unwrap();
+    let rename = |v: serde_json::Value| drive_api::rename_item(&app, &owner, &body(v));
+    let moves = |v: serde_json::Value| drive_api::move_item(&app, &owner, &body(v));
+    let place = |id: i64| app.store.drive_item(id).unwrap().map(|it| (it.parent_id, it.name)).unwrap();
+    assert_eq!(rename(serde_json::json!({ "item": b, "name": "a.txt", "taken": "refuse" })).unwrap_err().0, StatusCode::PRECONDITION_FAILED);
+    assert_eq!(place(b), (None, "b.txt".into()));
+    assert_eq!(rename(serde_json::json!({ "item": b, "name": "a.txt", "taken": "number" })).unwrap()["name"], "a (2).txt");
+    // Its own name isn't taken.
+    assert_eq!(rename(serde_json::json!({ "item": b, "name": "a (2).txt", "taken": "refuse" })).unwrap()["name"], "a (2).txt");
+    assert_eq!(rename(serde_json::json!({ "item": b, "name": "a.txt", "taken": "number" })).unwrap()["name"], "a (2).txt");
+    assert_eq!(moves(serde_json::json!({ "item": inside, "parent": null, "taken": "refuse" })).unwrap_err().0, StatusCode::PRECONDITION_FAILED);
+    assert_eq!(place(inside), (Some(again), "a.txt".into()));
+    assert_eq!(moves(serde_json::json!({ "item": inside, "parent": null, "taken": "number" })).unwrap()["name"], "a (3).txt");
+    assert_eq!(place(inside), (None, "a (3).txt".into()));
+    // A long name is cut for its number.
+    let long = format!("{}.txt", "ä".repeat(125));
+    let first = app.store.create_drive_file(lib, None, &long, 1, "text/plain", owner.id).unwrap();
+    let name = rename(serde_json::json!({ "item": b, "name": long, "taken": "number" })).unwrap()["name"].as_str().unwrap().to_string();
+    assert!(name.ends_with("ä (2).txt") && name.len() <= 255, "{name}");
+    app.store.trash_item(b, owner.id).unwrap();
+    app.store.rename_drive_item(first, &name, owner.id).unwrap();
+    app.store.restore_item(b).unwrap();
+    assert_eq!(place(b).1, name.replace("(2)", "(3)"));
+    // Not into itself.
+    let deep = app.store.create_drive_folder(lib, Some(again), "Deep", owner.id).unwrap();
+    assert!(moves(serde_json::json!({ "item": again, "parent": deep, "taken": "number" })).is_err());
+    // Sync clients that carry over one step after the other need both.
+    rename(serde_json::json!({ "item": b, "name": "a.txt" })).unwrap();
+    assert_eq!((place(a).1, place(b).1), ("a.txt".into(), "a.txt".into()));
+    assert!(rename(serde_json::json!({ "item": b, "name": "x.txt", "taken": "whatever" })).is_err());
+
+    // A document of the web app goes by the name of its item.
+    let doc = drive_api::create_doc(&app, &owner, &body(serde_json::json!({ "drive": lib, "parent": null, "name": "Notes" }))).unwrap();
+    let (item, doc) = (doc["id"].as_i64().unwrap(), doc["doc"].as_i64().unwrap());
+    rename(serde_json::json!({ "item": item, "name": "a.txt", "taken": "number" })).unwrap();
+    let title: String = app.store.db_read().query_row("SELECT name FROM collab_docs WHERE id = ?1", [doc], |r| r.get(0)).unwrap();
+    assert_eq!((title, place(item).1), ("a (2).txt".into(), "a (2).txt".into()));
+}
+
 #[test]
 fn files_keep_the_date_they_have_on_the_computer() {
     let (app, user) = App::test();

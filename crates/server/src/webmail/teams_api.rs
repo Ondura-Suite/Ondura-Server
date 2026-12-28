@@ -141,7 +141,8 @@ pub fn files(app: &Shared, user: &User, query: &str) -> ApiResult {
         let clean: String = name.chars().map(|c| if "/\\:*?\"<>|".contains(c) { '_' } else { c }).collect();
         folder = match app.store.child_by_name(drive, None, &clean).map_err(internal)? {
             Some(it) if it.kind == "folder" => Some(it.id),
-            _ if role.can_write() => Some(app.store.create_drive_folder(drive, None, &clean, user.id).map_err(internal)?),
+            // Two people may open a new channel at the same moment.
+            _ if role.can_write() => Some(app.store.open_dated_folder(drive, None, &clean, user.id, None, &[]).map_err(internal)?.unwrap_or_else(|there| there)),
             _ => None,
         };
         if let Some(f) = folder {
