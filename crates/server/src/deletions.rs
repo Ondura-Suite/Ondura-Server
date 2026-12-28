@@ -256,7 +256,8 @@ mod tests {
         }
         let one = file(s, drive, None, "one.txt", u);
         s.trash_item(folder, u).unwrap();
-        let at = now();
+        // Later than everything here, however long it takes.
+        let at = now() + 600;
         let none = (Vec::new(), false);
         assert_eq!(s.many_deleted(drive, at).unwrap(), none, "one too few");
         s.trash_item(one, u).unwrap();
