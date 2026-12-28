@@ -149,22 +149,63 @@ mod tests {
     use super::{LANGUAGES, Ui, pack};
     use std::collections::BTreeMap;
 
-    /// Every listed language beyond English and German has a pack for both
-    /// pages, each pack is a flat object of non-empty texts, and all packs of
-    /// a page have the same keys (so none is behind the others).
+    /// The texts a page carries itself: its script holds a list of
+    /// `name: "text"` for English and one for German.
+    fn texts_of_the_page(page: &str, code: &str) -> BTreeMap<String, String> {
+        let (_, lists) = page.split_once("\nconst T = {").expect("the page has texts");
+        let (_, mut rest) = lists.split_once(&format!("\n  {code}: {{\n")).expect("the page has this language");
+        let mut texts = BTreeMap::new();
+        loop {
+            rest = rest.trim_start_matches(|c: char| c.is_whitespace() || c == ',');
+            if rest.starts_with("//") {
+                rest = rest.split_once('\n').expect("a comment ends with its line").1;
+            } else if rest.starts_with('}') {
+                return texts;
+            } else {
+                let (name, after) = rest.split_once(": \"").expect("a name and its text");
+                // The text ends at the first quote that isn't escaped.
+                let mut end = 0;
+                while after.as_bytes()[end] != b'"' {
+                    end += if after.as_bytes()[end] == b'\\' { 2 } else { 1 };
+                }
+                texts.insert(name.trim_matches('"').to_string(), after[..end].to_string());
+                rest = &after[end + 1..];
+            }
+        }
+    }
+
+    /// What the page puts in for `{name}` in a text.
+    fn placeholders(text: &str) -> Vec<&str> {
+        let mut found: Vec<&str> = text
+            .split('{')
+            .skip(1)
+            .filter_map(|part| part.split_once('}'))
+            .map(|(name, _)| name)
+            .filter(|name| name.chars().all(|c| c.is_ascii_alphanumeric()))
+            .collect();
+        found.sort_unstable();
+        found
+    }
+
+    /// Every listed language beyond English has all texts of both pages (what
+    /// is missing would appear in English), none of them is empty, and each
+    /// has the same placeholders as the English one.
     #[test]
     fn packs_are_complete() {
-        for ui in [Ui::WebApp, Ui::Admin] {
-            let mut keys: Option<Vec<String>> = None;
-            for (code, _) in LANGUAGES.iter().filter(|(c, _)| !matches!(*c, "en" | "de")) {
-                let json = pack(ui, code).unwrap_or_else(|| panic!("no pack for {code}"));
-                let map: BTreeMap<String, String> =
-                    serde_json::from_str(json).unwrap_or_else(|e| panic!("pack {code}: {e}"));
-                assert!(map.values().all(|v| !v.trim().is_empty()), "pack {code} has an empty text");
-                let k: Vec<String> = map.into_keys().collect();
-                match &keys {
-                    None => keys = Some(k),
-                    Some(first) => assert_eq!(first, &k, "pack {code} has other keys"),
+        for (ui, page) in [(Ui::WebApp, include_str!("webmail/index.html")), (Ui::Admin, include_str!("admin/index.html"))] {
+            let english = texts_of_the_page(page, "en");
+            assert!(english.len() > 1000, "only {} texts found", english.len());
+            for (code, _) in LANGUAGES.iter().filter(|(c, _)| *c != "en") {
+                let texts = match pack(ui, code) {
+                    Some(json) => serde_json::from_str(json).unwrap_or_else(|e| panic!("pack {code}: {e}")),
+                    None => texts_of_the_page(page, code),
+                };
+                let missing: Vec<&String> = english.keys().filter(|k| !texts.contains_key(*k)).collect();
+                assert!(missing.is_empty(), "{code} lacks {missing:?}");
+                for (name, text) in &texts {
+                    let original = english.get(name).unwrap_or_else(|| panic!("{code}: the page has no {name}"));
+                    assert!(!text.trim().is_empty(), "{code}: {name} is empty");
+                    assert_eq!(placeholders(text), placeholders(original), "{code}: {name}");
                 }
             }
         }
