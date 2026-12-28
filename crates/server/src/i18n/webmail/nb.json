@@ -2043,6 +2043,7 @@
 "fDragMany": "Elementer: {n}",
 "fMovedOne": "Flyttet til {f}",
 "fMovedMany": "Elementer flyttet til {f}: {n}",
+"fGone": "Dette finnes ikke lenger, kanskje noen har slettet det.",
 "txeUnsaved": "Du har endringer som ikke er lagret. Lukke likevel?",
 "txeSaveFailed": "Kunne ikke lagre filen",
 "txeReadOnly": "Du kan bare lese denne filen.",

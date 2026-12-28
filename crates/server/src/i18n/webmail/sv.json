@@ -2043,6 +2043,7 @@
 "fDragMany": "Objekt: {n}",
 "fMovedOne": "Flyttat till {f}",
 "fMovedMany": "Objekt flyttade till {f}: {n}",
+"fGone": "Det här finns inte längre, någon kan ha tagit bort det.",
 "txeUnsaved": "Du har osparade ändringar. Stänga ändå?",
 "txeSaveFailed": "Filen kunde inte sparas",
 "txeReadOnly": "Du kan bara läsa den här filen.",

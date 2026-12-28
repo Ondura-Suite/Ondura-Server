@@ -2043,6 +2043,7 @@
 "fDragMany": "Položky: {n}",
 "fMovedOne": "Přesunuto do {f}",
 "fMovedMany": "Položky ({n}) přesunuty do {f}",
+"fGone": "Tohle už tu není, možná to někdo smazal.",
 "txeUnsaved": "Máte neuložené změny. Přesto zavřít?",
 "txeSaveFailed": "Soubor se nepodařilo uložit",
 "txeReadOnly": "Tento soubor můžete jen číst.",

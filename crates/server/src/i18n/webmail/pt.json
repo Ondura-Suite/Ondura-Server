@@ -2043,6 +2043,7 @@
 "fDragMany": "{n} itens",
 "fMovedOne": "Movido para {f}",
 "fMovedMany": "{n} itens movidos para {f}",
+"fGone": "Isto já não existe, talvez alguém o tenha eliminado.",
 "txeUnsaved": "Há alterações não guardadas. Fechar mesmo assim?",
 "txeSaveFailed": "Não foi possível guardar o ficheiro",
 "txeReadOnly": "Só pode ler este ficheiro.",

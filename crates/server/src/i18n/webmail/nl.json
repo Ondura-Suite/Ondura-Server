@@ -2043,6 +2043,7 @@
 "fDragMany": "{n} items",
 "fMovedOne": "Verplaatst naar {f}",
 "fMovedMany": "{n} items verplaatst naar {f}",
+"fGone": "Dit is er niet meer, misschien heeft iemand het verwijderd.",
 "txeUnsaved": "Er zijn niet-opgeslagen wijzigingen. Toch sluiten?",
 "txeSaveFailed": "Het bestand kon niet worden opgeslagen",
 "txeReadOnly": "Je kunt dit bestand alleen lezen.",

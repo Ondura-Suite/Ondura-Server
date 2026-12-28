@@ -2043,6 +2043,7 @@
 "fDragMany": "{n} öğe",
 "fMovedOne": "{f} klasörüne taşındı",
 "fMovedMany": "{n} öğe {f} klasörüne taşındı",
+"fGone": "Bu artık yok, biri silmiş olabilir.",
 "txeUnsaved": "Kaydedilmemiş değişiklikler var. Yine de kapatılsın mı?",
 "txeSaveFailed": "Dosya kaydedilemedi",
 "txeReadOnly": "Bu dosyayı yalnızca okuyabilirsiniz.",

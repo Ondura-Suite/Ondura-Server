@@ -2043,6 +2043,7 @@
 "fDragMany": "{n} éléments",
 "fMovedOne": "Déplacé vers {f}",
 "fMovedMany": "{n} éléments déplacés vers {f}",
+"fGone": "Cet élément n'existe plus, quelqu'un l'a peut-être supprimé.",
 "txeUnsaved": "Vous avez des modifications non enregistrées. Fermer quand même ?",
 "txeSaveFailed": "Impossible d'enregistrer le fichier",
 "txeReadOnly": "Vous ne pouvez que lire ce fichier.",

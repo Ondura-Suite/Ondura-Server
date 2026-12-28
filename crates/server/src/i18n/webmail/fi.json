@@ -2043,6 +2043,7 @@
 "fDragMany": "Kohteita: {n}",
 "fMovedOne": "Siirretty kohteeseen {f}",
 "fMovedMany": "Kohteita siirretty kohteeseen {f}: {n}",
+"fGone": "Tätä ei enää ole, joku on ehkä poistanut sen.",
 "txeUnsaved": "Sinulla on tallentamattomia muutoksia. Suljetaanko silti?",
 "txeSaveFailed": "Tiedostoa ei voitu tallentaa",
 "txeReadOnly": "Voit vain lukea tämän tiedoston.",

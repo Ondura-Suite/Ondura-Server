@@ -2043,6 +2043,7 @@
 "fDragMany": "Elementy: {n}",
 "fMovedOne": "Przeniesiono do {f}",
 "fMovedMany": "Przeniesiono elementy ({n}) do {f}",
+"fGone": "Tego już nie ma, być może ktoś to usunął.",
 "txeUnsaved": "Są niezapisane zmiany. Zamknąć mimo to?",
 "txeSaveFailed": "Nie udało się zapisać pliku",
 "txeReadOnly": "Możesz tylko czytać ten plik.",
