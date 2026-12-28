@@ -10781,15 +10781,15 @@ async function doFileSearch(q) {
 // The recycle bin for the current drive: trashed items with restore and
 // permanent-delete actions, matching the behaviour of SharePoint/OneDrive.
 async function renderTrash() {
-  let items = [], binDays = 0;
-  if (fs.driveId) { try { const r = await api("GET", `/cloud/trash?drive=${fs.driveId}`); items = r.items || []; binDays = r.binDays || 0; } catch (e) {} }
+  let items = [], binDays = 0, canWrite = false;
+  if (fs.driveId) { try { const r = await api("GET", `/cloud/trash?drive=${fs.driveId}`); items = r.items || []; binDays = r.binDays || 0; canWrite = !!r.canWrite; } catch (e) {} }
   const rows = items.length
     ? items.map((it) => {
       const meta = it.kind === "file" ? fmtSize(it.size) : (it.kind === "doc" ? t("documents") : "");
-      return `<div class="taskrow">${fileIcon(it)}<div class="tt" style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</div></div><div style="font-size:11.5px;color:var(--muted)">${esc(meta)}</div><button class="btn" data-restore="${it.id}">${esc(t("restore"))}</button><button class="iconbtn" data-purge="${it.id}">${icon("trash")}</button></div>`;
+      return `<div class="taskrow">${fileIcon(it)}<div class="tt" style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</div></div><div style="font-size:11.5px;color:var(--muted)">${esc(meta)}</div>${it.canWrite ? `<button class="btn" data-restore="${it.id}">${esc(t("restore"))}</button><button class="iconbtn" data-purge="${it.id}">${icon("trash")}</button>` : ""}</div>`;
     }).join("")
     : `<div class="empty">${esc(t("binEmpty"))}</div>`;
-  const emptyBtn = items.length ? `<button class="btn" id="fEmptyBin">${icon("trash")}<span>${esc(t("emptyBin"))}</span></button>` : "";
+  const emptyBtn = canWrite && items.length ? `<button class="btn" id="fEmptyBin">${icon("trash")}<span>${esc(t("emptyBin"))}</span></button>` : "";
   $("#view").innerHTML = `<div style="display:flex;flex-direction:column;height:100%">
     <div class="viewhd">
       <button class="btn" id="fBackFiles"><span>←&nbsp;${esc(t("back"))}</span></button>
