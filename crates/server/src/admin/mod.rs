@@ -1,6 +1,7 @@
 //! Admin Center: web administration at `/admin` (login with an admin
 //! mailbox) and its JSON API under `/admin/api`.
 
+use std::collections::HashMap;
 use std::net::IpAddr;
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -1415,17 +1416,18 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
         // --------------------------------------------------------- devices
         // Ondura desktop clients: connected now, version, signed-in account.
         ("GET", ["clients"]) => {
-            let users = store.users().map_err(internal)?;
+            let users: HashMap<i64, User> = store.users().map_err(internal)?.into_iter().map(|u| (u.id, u)).collect();
+            let avatars = store.avatars_updated().map_err(internal)?;
             let scope = scope("devices");
             let list: Vec<Value> = crate::clients::list(store)
                 .map_err(internal)?
                 .into_iter()
                 .filter_map(|c| {
-                    let u = users.iter().find(|u| u.id == c.user_id).filter(|u| in_scope(&scope, u.domain()))?;
+                    let u = users.get(&c.user_id).filter(|u| in_scope(&scope, u.domain()))?;
                     let mut v = json!(c);
                     v["email"] = json!(u.email);
                     v["userName"] = json!(u.name);
-                    v["avatar"] = json!(store.avatar_updated(u.id).ok().flatten());
+                    v["avatar"] = json!(avatars.get(&u.id));
                     Some(v)
                 })
                 .collect();
@@ -1471,21 +1473,20 @@ async fn route(app: &Shared, admin: &User, access: &Access, method: &Method, api
             Ok(json!({ "signedOut": n }))
         }
         ("GET", ["devices"]) => {
-            let users = store.users().map_err(internal)?;
+            let users: HashMap<i64, User> = store.users().map_err(internal)?.into_iter().map(|u| (u.id, u)).collect();
+            let avatars = store.avatars_updated().map_err(internal)?;
             let scope = scope("devices");
             let list: Vec<Value> = store
                 .devices(None)
                 .map_err(internal)?
                 .into_iter()
-                .filter(|d| users.iter().find(|u| u.id == d.user_id).is_some_and(|u| in_scope(&scope, u.domain())))
-                .map(|d| {
+                .filter_map(|d| {
+                    let u = users.get(&d.user_id).filter(|u| in_scope(&scope, u.domain()))?;
                     let mut v = json!(d);
-                    if let Some(u) = users.iter().find(|u| u.id == d.user_id) {
-                        v["user"] = json!(u.email);
-                        v["userName"] = json!(u.name);
-                        v["avatar"] = json!(store.avatar_updated(u.id).ok().flatten());
-                    }
-                    v
+                    v["user"] = json!(u.email);
+                    v["userName"] = json!(u.name);
+                    v["avatar"] = json!(avatars.get(&u.id));
+                    Some(v)
                 })
                 .collect();
             Ok(json!(list))

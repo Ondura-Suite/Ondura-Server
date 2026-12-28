@@ -2710,7 +2710,7 @@ function deviceManagement(d) {
 }
 function updateState(d) {
   const m = d.managed, asked = t("upPending").replace("{v}", d.push);
-  return m && m.state ? asked + " · " + t("dvState_" + m.state).replace("{e}", m.stateText) : asked;
+  return m && m.state ? asked + " · " + t("dvState_" + m.state).replace("{e}", () => m.stateText) : asked;
 }
 const deviceIcon = (d) => '<span class="dvicon">' + icon(d.kind === "mobile" ? "mobile" : "monitor") + "</span>";
 // A phone is listed once for each account that syncs on it.
