@@ -380,9 +380,25 @@ fn note(r: Result<()>) {
     }
 }
 
-/// Whether the computer is still managed; an error is no "no".
-fn still_managed(app: &Shared, user: i64, id: &str) -> bool {
-    crate::blocking(|| Ok::<_, anyhow::Error>(app.store.managed_by_id(id)?.is_some() && app.store.user(user)?.is_some_and(|u| u.enabled))).unwrap_or(true)
+/// Where a connected computer stands.
+#[derive(Debug, PartialEq)]
+enum Standing {
+    Managed,
+    /// Its account is switched off, which may be for a day: the agent isn't
+    /// told anything, and comes back until it is let in again.
+    Off,
+    Gone,
+}
+
+/// (An error is no "no".)
+fn standing(app: &Shared, user: i64, id: &str) -> Standing {
+    let look = || {
+        if app.store.managed_by_id(id)?.is_none() {
+            return anyhow::Ok(Standing::Gone);
+        }
+        Ok(app.store.user(user)?.map_or(Standing::Gone, |u| if u.enabled { Standing::Managed } else { Standing::Off }))
+    };
+    crate::blocking(look).unwrap_or(Standing::Managed)
 }
 
 async fn line_loop(app: &Shared, mut socket: Socket, user: &User, id: &str, hello: &Hello, mut rx: broadcast::Receiver<(String, News)>) {
@@ -396,9 +412,13 @@ async fn line_loop(app: &Shared, mut socket: Socket, user: &User, id: &str, hell
     let mut look = true;
     loop {
         if look {
-            if !still_managed(app, user.id, id) {
-                let _ = socket.send(json!({ "type": "gone" }).to_string()).await;
-                return;
+            match standing(app, user.id, id) {
+                Standing::Managed => {}
+                Standing::Off => return,
+                Standing::Gone => {
+                    let _ = socket.send(json!({ "type": "gone" }).to_string()).await;
+                    return;
+                }
             }
             let want = crate::clients::update_for(store, user.id, hello);
             if want != told {
@@ -580,6 +600,25 @@ mod tests {
         assert_eq!(post(&app, "pc-2", "check", json!({ "id": id })).await.1["managed"], false);
         assert_eq!(post(&app, "pc-2", "withdraw", json!({ "id": again["id"] })).await.1["withdrawn"], true);
         assert_eq!(mine(), 0);
+    }
+
+    /// An account that is switched off for a while: its computers stay
+    /// managed, and come back with it.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_switched_off_account_is_no_end_of_management() {
+        let (app, user) = App::test();
+        let pool = Pool::connections(5, 5);
+        let v = post(&app, "pc-4", "enroll", json!({})).await.1;
+        let id = v["id"].as_str().unwrap();
+        let headers = agent(id, v["secret"].as_str().unwrap(), "1.1.109");
+        let mut c = Client::open(&app, &pool, "/api/v1/agent/ws", &headers).await.ok().unwrap();
+        until(|| ask_report(id)).await;
+        app.store.update_user(user.id, None, None, None, Some(false)).unwrap();
+        let _ = news().send((id.to_string(), News::Look));
+        assert_eq!(c.next("gone").await, None);
+        assert_eq!(Client::open(&app, &pool, "/api/v1/agent/ws", &headers).await.err().as_deref(), Some("403"));
+        app.store.update_user(user.id, None, None, None, Some(true)).unwrap();
+        assert!(Client::open(&app, &pool, "/api/v1/agent/ws", &headers).await.is_ok());
     }
 
     #[tokio::test(flavor = "multi_thread")]

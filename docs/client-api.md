@@ -78,7 +78,10 @@ nothing but the agent's WebSocket:
 
 The messages are JSON. From the server: `{"type":"update","version":"1.2.3"}`
 (empty: taken back), `{"type":"report"}` (send the data again) and
-`{"type":"gone"}`. From the agent: `{"type":"report","report":{…}}` with the
+`{"type":"gone"}` (an admin removed the computer, or its account was deleted:
+the agent forgets this server). While the account is only switched off, the line
+is closed and refused with `403`; the agent tries again and is let in when the
+account is back. From the agent: `{"type":"report","report":{…}}` with the
 computer's data and `{"type":"state","state":…}` about an update, `waiting`
 (an Ondura app is open and installs it), `loading`, `installing` or `failed`
 with a `text`. Unknown types are ignored.
