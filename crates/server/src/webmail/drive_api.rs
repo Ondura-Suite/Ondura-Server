@@ -673,9 +673,15 @@ pub fn delete_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {
 
 pub fn trash(app: &Shared, user: &User, query: &str) -> ApiResult {
     let drive_id: i64 = query_param(query, "drive").and_then(|v| v.parse().ok()).ok_or_else(|| bad("drive required"))?;
-    role(app, user, drive_id)?;
+    let role = role(app, user, drive_id)?;
     let bin = app.store.bin(user.id, drive_id, i64::MAX).map_err(internal)?;
-    Ok(json!({ "items": bin.items.iter().map(|b| item_json(&b.item)).collect::<Vec<_>>(), "binDays": app.retention().bin_days }))
+    // Someone who only reads the drive may still change what is in one of its folders.
+    let items = bin.items.iter().map(|b| {
+        let mut item = item_json(&b.item);
+        item["canWrite"] = b.role.can_write().into();
+        item
+    });
+    Ok(json!({ "items": items.collect::<Vec<_>>(), "binDays": app.retention().bin_days, "canWrite": role.can_write() }))
 }
 
 pub fn restore_item(app: &Shared, user: &User, body: &Bytes) -> ApiResult {

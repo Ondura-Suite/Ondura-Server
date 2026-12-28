@@ -1378,7 +1378,7 @@ Recycle bin (per drive):
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| GET | `/mail/api/cloud/trash?drive=` | List the drive's trashed items, most recent first, with `binDays` (days until items are removed for good, 0 = not automatically). |
+| GET | `/mail/api/cloud/trash?drive=` | List the drive's trashed items, most recent first, with `binDays` (days until items are removed for good, 0 = not automatically) and `canWrite`: for the drive and for each item, whether the caller may restore it or delete it for good. |
 | POST | `/mail/api/cloud/trash/restore` | Restore an item (`{ "item" }`). When its folder, or one above that, is gone or in the bin itself, it returns to the drive root; when its name is taken by now, it gets a number. |
 | POST | `/mail/api/cloud/trash/delete` | Permanently delete a trashed item and its subtree (`{ "item" }`); `409` for one that isn't in the bin. |
 | POST | `/mail/api/cloud/trash/empty` | Permanently delete everything in the drive's bin (`{ "drive" }`). |

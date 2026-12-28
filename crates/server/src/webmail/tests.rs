@@ -851,7 +851,16 @@ fn only_what_is_in_the_recycle_bin_is_deleted_for_good() {
     assert_eq!(drive_api::trash_delete(&app, &bob, &item).unwrap_err().0, axum::http::StatusCode::CONFLICT);
     assert!(drive_api::file_path(&app, lib, file).exists());
     drive_api::delete_item(&app, &owner, &item).unwrap();
-    assert_eq!(drive_api::trash(&app, &bob, &format!("drive={lib}")).unwrap()["items"][0]["id"], file);
+    // Eva only reads: she sees what is there, and that it isn't hers to change.
+    let eva = app.store.create_user("eva@example.com", "Eva", "pw", "user").unwrap();
+    app.store.set_drive_member(lib, eva.id, crate::cloud::Role::Viewer).unwrap();
+    for (who, may) in [(&bob, true), (&eva, false)] {
+        let bin = drive_api::trash(&app, who, &format!("drive={lib}")).unwrap();
+        assert_eq!((bin["items"][0]["id"].as_i64(), &bin["items"][0]["canWrite"], &bin["canWrite"]), (Some(file), &may.into(), &may.into()));
+    }
+    for refused in [drive_api::restore_item, drive_api::trash_delete] {
+        assert_eq!(refused(&app, &eva, &item).unwrap_err().0, axum::http::StatusCode::FORBIDDEN);
+    }
     drive_api::trash_delete(&app, &bob, &item).unwrap();
     assert!(app.store.drive_item(file).unwrap().is_none());
     assert!(!drive_api::file_path(&app, lib, file).exists());
