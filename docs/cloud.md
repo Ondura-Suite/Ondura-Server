@@ -1393,6 +1393,14 @@ versions take up, and their largest files, under *Settings → Storage* in the
 web app (`GET /mail/api/storage`). Deleting a library is a hard delete of the
 whole library.
 
+When 50 files or more of a drive go to the bin within a day (those in a deleted
+folder count too), somebody is told by mail, as it may have been a mistake or a
+computer whose sync folder was damaged: in a personal drive its owner, whoever
+deleted the files, in a library everybody who deleted that many. The mail names
+some of them and links to the bin. It goes out when nothing was deleted for three
+minutes, or after a quarter of an hour. The next mail about the same drive comes
+after an hour at the earliest, with everything deleted since the last one.
+
 Each library can also hold **plans** — shared task boards for its members
 (see `webmail.md`, *Plans*); they are deleted with the library.
 

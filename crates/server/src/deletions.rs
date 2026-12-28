@@ -69,14 +69,15 @@ impl Store {
         )
     }
 
-    /// Who is to be told now about deleted files of a drive.
-    pub fn many_deleted(&self, drive: i64, at: i64) -> Result<Vec<Deleted>> {
+    /// Who is to be told now about deleted files of a drive, and whether to
+    /// look again: somebody got a mail a short time ago.
+    pub fn many_deleted(&self, drive: i64, at: i64) -> Result<(Vec<Deleted>, bool)> {
         let db = self.db_read();
         let Some((kind, name, owner)) = db
             .query_row("SELECT kind, name, owner_id FROM drives WHERE id = ?1", [drive], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?)))
             .optional()?
         else {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), false));
         };
         let personal = kind == "personal";
         let people: Vec<i64> = if personal {
@@ -84,10 +85,11 @@ impl Store {
         } else {
             db.query_all("SELECT DISTINCT updated_by FROM drive_items WHERE drive_id = ?1 AND trashed = 1 AND trashed_at > ?2", [drive, at - DAY], |r| r.get(0))?
         };
-        let mut out = Vec::new();
+        let (mut out, mut later) = (Vec::new(), false);
         for user in people {
             let told: Option<i64> = db.query_row("SELECT last_sent FROM drive_delete_notices WHERE drive_id = ?1 AND user_id = ?2", [drive, user], |r| r.get(0)).optional()?;
             if told.is_some_and(|t| t > at - PAUSE) {
+                later = true;
                 continue;
             }
             let since = told.unwrap_or(0).max(at - DAY);
@@ -112,7 +114,7 @@ impl Store {
             )?;
             out.push(Deleted { drive, drive_name: name.clone(), personal, user, files, last: last.unwrap_or(at), names });
         }
-        Ok(out)
+        Ok((out, later))
     }
 
     fn told_about_deleted(&self, d: &Deleted, at: i64) -> Result<()> {
@@ -136,21 +138,38 @@ fn due(touched: &mut HashMap<i64, (i64, i64)>, at: i64) -> Vec<i64> {
 /// Send the mails that are due (run every few minutes).
 pub async fn notify(app: &Shared) {
     let at = now();
-    // What was deleted shortly before the server started.
-    if TOUCHED.lock().unwrap_or_else(|e| e.into_inner()).is_none() {
-        let Ok(before) = app.store.drives_deleted_in(at - DAY) else { return };
-        TOUCHED.lock().unwrap_or_else(|e| e.into_inner()).get_or_insert_default().extend(before);
+    // What was deleted shortly before the server started. (And from here on,
+    // while the database is asked.)
+    let first = {
+        let mut touched = TOUCHED.lock().unwrap_or_else(|e| e.into_inner());
+        let first = touched.is_none();
+        touched.get_or_insert_default();
+        first
+    };
+    if first {
+        let before = app.store.drives_deleted_in(at - DAY);
+        let mut touched = TOUCHED.lock().unwrap_or_else(|e| e.into_inner());
+        let Ok(before) = before else {
+            *touched = None;
+            return;
+        };
+        for (drive, (first, last)) in before {
+            let t = touched.get_or_insert_default().entry(drive).or_insert((first, last));
+            *t = (t.0.min(first), t.1.max(last));
+        }
     }
     let drives = TOUCHED.lock().unwrap_or_else(|e| e.into_inner()).as_mut().map(|t| due(t, at)).unwrap_or_default();
     for drive in drives {
-        let many = match app.store.many_deleted(drive, at) {
-            Ok(many) => many,
+        let (many, later) = match app.store.many_deleted(drive, at) {
+            Ok(found) => found,
             Err(e) => {
                 tracing::warn!("looking for deleted files failed: {e:#}");
-                note(drive);
-                continue;
+                (Vec::new(), true)
             }
         };
+        if later {
+            note(drive);
+        }
         for d in many {
             tell(app, &d, at).await;
         }
@@ -238,9 +257,11 @@ mod tests {
         let one = file(s, drive, None, "one.txt", u);
         s.trash_item(folder, u).unwrap();
         let at = now();
-        assert_eq!(s.many_deleted(drive, at).unwrap(), [], "one too few");
+        let none = (Vec::new(), false);
+        assert_eq!(s.many_deleted(drive, at).unwrap(), none, "one too few");
         s.trash_item(one, u).unwrap();
-        let many = s.many_deleted(drive, at).unwrap();
+        let (many, later) = s.many_deleted(drive, at).unwrap();
+        assert!(!later);
         assert_eq!(many.len(), 1);
         assert_eq!((many[0].user, many[0].files), (u, MANY));
         assert_eq!(many[0].names, ["Photos <2024>", "one.txt"]);
@@ -250,12 +271,21 @@ mod tests {
         assert!(html.contains("Photos &lt;2024&gt;"));
         // Brought back: nothing to tell.
         s.restore_item(folder).unwrap();
-        assert_eq!(s.many_deleted(drive, at).unwrap(), []);
+        assert_eq!(s.many_deleted(drive, at).unwrap(), none);
         s.trash_item(folder, u).unwrap();
         // Told: the same files don't count again.
         s.told_about_deleted(&many[0], at).unwrap();
-        assert_eq!(s.many_deleted(drive, at).unwrap(), []);
-        assert_eq!(s.many_deleted(drive, at + PAUSE + 1).unwrap(), []);
+        assert_eq!(s.many_deleted(drive, at + PAUSE + 1).unwrap(), none);
+        // More of them a moment later: the mail about those waits.
+        let more = s.create_drive_folder(drive, None, "More", u).unwrap();
+        for i in 0..MANY {
+            file(s, drive, Some(more), &format!("{i}.jpg"), u);
+        }
+        s.trash_item(more, u).unwrap();
+        s.db().execute("UPDATE drive_items SET trashed_at = ?1 WHERE id = ?2", params![at + 60, more]).unwrap();
+        assert_eq!(s.many_deleted(drive, at + 300).unwrap(), (Vec::new(), true));
+        let (many, later) = s.many_deleted(drive, at + PAUSE + 1).unwrap();
+        assert_eq!((many.len(), many[0].files, many[0].last, later), (1, MANY, at + 60, false));
     }
 
     #[test]
