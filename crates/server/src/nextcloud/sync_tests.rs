@@ -180,6 +180,36 @@ async fn what_someone_else_stored_is_not_replaced_unseen() {
 }
 
 #[tokio::test]
+async fn a_download_goes_on_with_the_same_version_only() {
+    let server = Server::new();
+    let his = Device::of(&server, &server.owner);
+    let film = "film.mp4";
+    assert_eq!(his.put(film, "0123456789").await, CREATED);
+    let known = his.get(film).await.tag();
+    let ask = async |method: &str, headers: &[(&'static str, &str)]| his.send(method, &his.address(film), headers, "").await;
+
+    let rest = [("Range", "bytes=4-"), ("If-Range", known.as_str())];
+    let r = ask("GET", &rest).await;
+    assert_eq!((r.status, r.body.as_str()), (StatusCode::PARTIAL_CONTENT, "456789"));
+    // What the client has isn't sent again, also when a proxy marked the tag.
+    let marked = format!("\"5-1\", W/{}-gzip\"", known.trim_end_matches('"'));
+    for (method, tags) in [("GET", known.as_str()), ("HEAD", &known), ("GET", &marked), ("GET", "*")] {
+        let r = ask(method, &[("If-None-Match", tags)]).await;
+        assert_eq!((r.status, r.body.as_str(), r.tag()), (StatusCode::NOT_MODIFIED, "", known.clone()), "{method} {tags}");
+        assert_eq!(r.headers.get("Content-Length").map(|v| v.to_str().unwrap()), (method == "HEAD").then_some("10"));
+    }
+
+    // Changed meanwhile, with an earlier date: all of the new version comes.
+    assert_eq!(his.send("PUT", &his.address(film), &[("X-OC-Mtime", "1500000000")], "abcdefghij").await.status, REPLACED);
+    let date = "Mon, 28 Dec 2026 10:00:00 GMT";
+    for headers in [&rest[..], &[("Range", "bytes=4-"), ("If-Range", date)], &[("If-None-Match", &known)], &[("If-Modified-Since", date)]] {
+        let r = ask("GET", headers).await;
+        assert_eq!((r.status, r.body.as_str()), (StatusCode::OK, "abcdefghij"), "{headers:?}");
+        assert_ne!(r.tag(), known);
+    }
+}
+
+#[tokio::test]
 async fn an_upload_in_pieces_is_complete_or_no_file() {
     let server = Server::new();
     let mine = Device::of(&server, &server.owner);

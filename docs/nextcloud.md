@@ -125,7 +125,11 @@ at most).
     favorites as in the web app) and `d:lastmodified`; other properties are
     accepted and not kept.
   - `GET` takes a `Range` header (one range), so videos play and seek in the
-    apps and interrupted downloads resume.
+    apps and interrupted downloads resume. When `If-Range` names an older
+    version, the whole file comes, so a download is never put together from
+    two versions. `If-None-Match` gives `304` for a version the client has
+    already; `If-Modified-Since` isn't heeded, because a newer version may
+    have an earlier date.
   - `COPY` copies a file, or a folder with everything in it (up to 10,000
     items), within a drive or to another one (`Overwrite: F` is respected; a
     replaced item goes to the recycle bin). Online documents aren't copied.

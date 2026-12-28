@@ -987,6 +987,24 @@ fn get(c: &Ctx, t: &Target, headers: &HeaderMap, head_only: bool) -> Answer {
     if it.kind != "file" {
         return Err(StatusCode::NOT_FOUND.into());
     }
+    let tag = file_tag(it.id, it.mark);
+    let told = |mut r: Response| {
+        for (name, value) in [("ETag", tag.as_str()), ("OC-ETag", &tag), ("Last-Modified", &http_date(it.updated)), ("OC-FileId", &it.id.to_string())] {
+            put_header(&mut r, name, value);
+        }
+        r
+    };
+    // What the client has already isn't sent again. Only the tag says so, not
+    // `If-Modified-Since`: a file has the date of the device it comes from, and
+    // a later version may have an earlier one.
+    if !(Expected { these: None, not_these: tags(headers, "If-None-Match") }).is(Some(it)) {
+        let mut r = told(StatusCode::NOT_MODIFIED.into_response());
+        if head_only {
+            // The length of the file; without it the answer would say 0.
+            r.headers_mut().insert(header::CONTENT_LENGTH, HeaderValue::from(it.size));
+        }
+        return Ok(r);
+    }
     // A file whose contents can't be read isn't an empty one: that would be
     // stored over the copy on the device.
     let path = file_path(c.app, t.drive, it.id);
@@ -996,8 +1014,11 @@ fn get(c: &Ctx, t: &Target, headers: &HeaderMap, head_only: bool) -> Answer {
         StatusCode::OK.into_response()
     } else {
         // A part of the file: media players seek this way, and interrupted
-        // downloads resume.
-        match byte_range(headers, len) {
+        // downloads resume. When it was changed meanwhile (`If-Range` names
+        // another version), all of it is sent: a new end behind an old start
+        // would be a broken file.
+        let same = headers.get(header::IF_RANGE).is_none_or(|v| *v == *tag);
+        match byte_range(headers, len).filter(|_| same) {
             None => {
                 let (body, len) = crate::filebody::whole(&path).map_err(unread)?;
                 let mut r = body.into_response();
@@ -1018,10 +1039,7 @@ fn get(c: &Ctx, t: &Target, headers: &HeaderMap, head_only: bool) -> Answer {
             }
         }
     };
-    let tag = file_tag(it.id, it.mark);
-    for (name, value) in [("ETag", tag.as_str()), ("OC-ETag", &tag), ("Last-Modified", &http_date(it.updated)), ("OC-FileId", &it.id.to_string())] {
-        put_header(&mut r, name, value);
-    }
+    r = told(r);
     let h = r.headers_mut();
     if head_only {
         h.insert(header::CONTENT_LENGTH, HeaderValue::from(len));
@@ -1052,12 +1070,9 @@ impl Expected {
     /// `rel` is the file as the client calls it, `asked` whether the request
     /// is about it (and not about the pieces of an upload).
     fn of(headers: &HeaderMap, rel: &str, asked: bool) -> Expected {
-        let tags = |name: &str| -> Vec<String> {
-            headers.get_all(name).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(',')).map(bare).filter(|t| !t.is_empty()).collect()
-        };
-        let matching = tags("If-Match");
+        let matching = tags(headers, "If-Match");
         let these = if !asked || matching.is_empty() { headers.get("If").and_then(|v| v.to_str().ok()).and_then(|v| tags_of_if(v, rel, asked)) } else { Some(matching) };
-        Expected { these, not_these: if asked { tags("If-None-Match") } else { Vec::new() } }
+        Expected { these, not_these: if asked { tags(headers, "If-None-Match") } else { Vec::new() } }
     }
 
     fn is(&self, there: Option<&Item>) -> bool {
@@ -1065,6 +1080,11 @@ impl Expected {
         let among = |tags: &[String]| tag.as_ref().is_some_and(|tag| tags.iter().any(|t| t == "*" || t == tag));
         self.these.as_deref().is_none_or(among) && !among(&self.not_these)
     }
+}
+
+/// The tags in a header such as `If-Match`.
+fn tags(headers: &HeaderMap, name: &str) -> Vec<String> {
+    headers.get_all(name).iter().filter_map(|v| v.to_str().ok()).flat_map(|v| v.split(',')).map(bare).filter(|t| !t.is_empty()).collect()
 }
 
 /// A tag without quotes, and without what a proxy that packs answers adds.
