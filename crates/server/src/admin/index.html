@@ -209,7 +209,8 @@ main .lead { color: var(--muted); margin: 0 0 18px; }
 .pill.on { background: var(--button) border-box; border-color: transparent; color: #fff; font-weight: 600; }
 
 table.list { width: 100%; border-collapse: collapse; }
-.tablecard { overflow: hidden; }
+/* A list wider than its card can be moved sideways: nothing is cut off. */
+.tablecard { overflow: auto hidden; }
 table.list th { text-align: left; font-weight: 600; font-size: 12.5px; color: var(--muted); padding: 10px 14px; border-bottom: 1px solid var(--border); white-space: nowrap; }
 table.list td { padding: 10px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 table.list tr:last-child td { border-bottom: none; }
@@ -241,9 +242,11 @@ tr.click:hover .rowlink { text-decoration: underline; }
 table.list tbody tr.picked { background: var(--tint-soft); }
 .only-sm, .only-md { display: none; }
 .devlist .badge { white-space: nowrap; }
+/* Long names, addresses, subjects and reasons wrap instead of pushing the other columns out of sight, but not to a few letters. */
+td .clacc > div, td .long { min-width: 110px; }
+td .long { max-width: 360px; overflow-wrap: anywhere; }
 /* The list of devices has many columns: system and model go first. */
 @media (max-width: 1320px) {
-  .tablecard:has(.devlist) { overflow-x: auto; }
   .hide-md { display: none; }
   .only-md { display: block; }
 }
@@ -832,7 +835,7 @@ const T = {
     secInfra: "Infrastruktur", infraHint: "In /etc/ondura-server/config.toml festgelegt. Zum Ändern die Datei bearbeiten und den Dienst neu starten.",
     infHostname: "Hostname", infMailHost: "Mailserver", infMailHostSame: "wie Hostname", infBackend: "Datenbank", infTimezone: "Zeitzone", infMaxSize: "Max. Nachrichtengröße", infRelay: "Relay-Server", infSpam: "Spam-Filter", infVerify: "Eingehende Prüfung (SPF/DKIM/DMARC)", infWebmail: "Webmail", infAdmin: "Admin Center", yes: "ja", no: "nein",
     avatarTab: "Profilbild", avatarHint: "PNG, JPEG, WebP oder GIF.", notAPicture: "Diese Datei ist kein Bild.", cropTitle: "Bild anpassen", cropHint: "Zum Verschieben ziehen, mit Mausrad oder Regler die Größe ändern.", cropSize: "Größe", cropLarger: "Größer", cropSmaller: "Kleiner", cropTurn: "Nach rechts drehen", cropUse: "Übernehmen", avatarUpload: "Bild hochladen", avatarRemove: "Entfernen",
-    overviewLead: "Zustand des Servers und die wichtigsten Kennzahlen.", clMain: "Hauptkonto", clVersion: "Version", clConnected: "Verbunden", clLastSeen: "Zuletzt {t}", clOlder: "älter", clAlso: "Auch angemeldet: {l}", clUnknown: "Gerät an {ip}", clOldClient: "Ältere Version, meldet keinen Gerätenamen", clUpdates: "Updates", up_allow: "Vom Server verwaltet", up_deny: "Verwaltung abgelehnt", up_ask: "Noch nicht beantwortet", up_store: "Microsoft Store", up_manual: "Kein Selbst-Update", up_none: "Version meldet das nicht", upPending: "Update auf {v} angefordert", upCancel: "Zurücknehmen", upPush: "Update verteilen …", upPushTitle: "Update an Clients verteilen", upPushLead: "Die ausgewählten Clients laden die Version wie gewohnt von Ondura (GitHub), prüfen die Signatur und installieren sie im Hintergrund, sobald gerade kein Anruf läuft und nichts ungespeichert ist. Nur Clients, deren Benutzer der Verwaltung zugestimmt haben, lassen sich auswählen.", upVersion: "Version", upTargets: "Clients", upSend: "Update anfordern", upSent: "{n} Clients werden aktualisiert.", upNoTargets: "Kein Client hat der Verwaltung durch den Server zugestimmt.", upNoReleases: "Die Versionen konnten nicht von GitHub geladen werden. Gib die Version selbst ein, zum Beispiel 1.1.107.", upIsCurrent: "hat diese Version schon", users: "Benutzerkonten", shared: "Freigegebene Postfächer", rooms: "Raumpostfächer",
+    overviewLead: "Zustand des Servers und die wichtigsten Kennzahlen.", clMain: "Hauptkonto", clVersion: "Version", clConnected: "Verbunden", clLastSeen: "Zuletzt {t}", clOlder: "älter", clAlso: "Auch angemeldet: {l}", clUnknown: "Gerät an {ip}", clOldClient: "Ältere Version, meldet keinen Gerätenamen", clUpdates: "Updates", up_allow: "Vom Server verwaltet", up_deny: "Verwaltung abgelehnt", up_ask: "Noch nicht beantwortet", up_store: "Microsoft Store", up_manual: "Kein Selbst-Update", up_none: "Version meldet das nicht", upPending: "Update auf {v} angefordert", upCancel: "Zurücknehmen", upPush: "Update verteilen …", upPushTitle: "Update an Clients verteilen", upPushLead: "Die ausgewählten Clients laden die Version wie gewohnt von Ondura (GitHub), prüfen die Signatur und installieren sie im Hintergrund, sobald gerade kein Anruf läuft und nichts ungespeichert ist. Nur Clients, deren Benutzer der Verwaltung zugestimmt haben, lassen sich auswählen.", upVersion: "Version", upTargets: "Clients", upSend: "Update anfordern", upSent: "Clients, die aktualisiert werden: {n}", upNoTargets: "Kein Client hat der Verwaltung durch den Server zugestimmt.", upNoReleases: "Die Versionen konnten nicht von GitHub geladen werden. Gib die Version selbst ein, zum Beispiel 1.1.107.", upIsCurrent: "hat diese Version schon", users: "Benutzerkonten", shared: "Freigegebene Postfächer", rooms: "Raumpostfächer",
     storage: "Speicher (Postfächer)", storageFiles: "Speicher (Dateien)", activeDevices: "Aktive Geräte (7 Tage)", queued: "In der Warteschlange", deferred: "davon verzögert", endpoints: "Verbindungsdaten",
     endpointsLead: "Diese Adressen tragen Clients ein, wenn Autodiscover nicht verfügbar ist.", server: "Server", version: "Version", uptime: "Laufzeit", tls: "TLS",
     spam: "Spamfilter", on: "aktiv", off: "aus", mailboxesLead: "Ondura-Konten für Personen – mit Mail, Dateien, Office, Chat und Meet –, dazu freigegebene Postfächer und Räume.", add: "Hinzufügen", addMailbox: "Konto hinzufügen",
@@ -1055,7 +1058,7 @@ const T = {
     secInfra: "Infrastructure", infraHint: "Set in /etc/ondura-server/config.toml. To change, edit the file and restart the service.",
     infHostname: "Hostname", infMailHost: "Mail server", infMailHostSame: "same as hostname", infBackend: "Database", infTimezone: "Time zone", infMaxSize: "Max message size", infRelay: "Relay server", infSpam: "Spam filter", infVerify: "Inbound checks (SPF/DKIM/DMARC)", infWebmail: "Webmail", infAdmin: "Admin Center", yes: "yes", no: "no",
     avatarTab: "Avatar", avatarHint: "PNG, JPEG, WebP or GIF.", notAPicture: "That file is not a picture.", cropTitle: "Adjust picture", cropHint: "Drag to move, use the mouse wheel or the slider to resize.", cropSize: "Size", cropLarger: "Larger", cropSmaller: "Smaller", cropTurn: "Rotate right", cropUse: "Apply", avatarUpload: "Upload image", avatarRemove: "Remove",
-    overviewLead: "Server health and key figures.", clMain: "Main account", clVersion: "Version", clConnected: "Connected", clLastSeen: "Last seen {t}", clOlder: "older", clAlso: "Also signed in: {l}", clUnknown: "Device at {ip}", clOldClient: "Older version, doesn't report a device name", clUpdates: "Updates", up_allow: "Managed by the server", up_deny: "Management declined", up_ask: "Not answered yet", up_store: "Microsoft Store", up_manual: "Can't update itself", up_none: "Version doesn't report this", upPending: "Update to {v} requested", upCancel: "Take back", upPush: "Push update …", upPushTitle: "Push an update to clients", upPushLead: "The selected clients download the version from Ondura (GitHub) as usual, check its signature and install it in the background once no call is running and nothing is unsaved. Only clients whose users agreed to management by the server can be selected.", upVersion: "Version", upTargets: "Clients", upSend: "Request update", upSent: "{n} clients will update.", upNoTargets: "No client has agreed to management by the server.", upNoReleases: "The versions couldn't be loaded from GitHub. Enter the version yourself, for example 1.1.107.", upIsCurrent: "already has this version", users: "User accounts", shared: "Shared mailboxes", rooms: "Room mailboxes",
+    overviewLead: "Server health and key figures.", clMain: "Main account", clVersion: "Version", clConnected: "Connected", clLastSeen: "Last seen {t}", clOlder: "older", clAlso: "Also signed in: {l}", clUnknown: "Device at {ip}", clOldClient: "Older version, doesn't report a device name", clUpdates: "Updates", up_allow: "Managed by the server", up_deny: "Management declined", up_ask: "Not answered yet", up_store: "Microsoft Store", up_manual: "Can't update itself", up_none: "Version doesn't report this", upPending: "Update to {v} requested", upCancel: "Take back", upPush: "Push update …", upPushTitle: "Push an update to clients", upPushLead: "The selected clients download the version from Ondura (GitHub) as usual, check its signature and install it in the background once no call is running and nothing is unsaved. Only clients whose users agreed to management by the server can be selected.", upVersion: "Version", upTargets: "Clients", upSend: "Request update", upSent: "Clients that will update: {n}", upNoTargets: "No client has agreed to management by the server.", upNoReleases: "The versions couldn't be loaded from GitHub. Enter the version yourself, for example 1.1.107.", upIsCurrent: "already has this version", users: "User accounts", shared: "Shared mailboxes", rooms: "Room mailboxes",
     storage: "Storage (mailboxes)", storageFiles: "Storage (files)", activeDevices: "Active devices (7 days)", queued: "Queued messages", deferred: "deferred", endpoints: "Connection details",
     endpointsLead: "Clients use these addresses when Autodiscover is not available.", server: "Server", version: "Version", uptime: "Uptime", tls: "TLS",
     spam: "Spam filter", on: "on", off: "off", mailboxesLead: "Ondura accounts for people – with mail, files, Office, chat and Meet – plus shared mailboxes and rooms.", add: "Add", addMailbox: "Add account",
@@ -1123,7 +1126,10 @@ function applyTexts(root) {
 // ------------------------------------------------------------ helpers
 const $ = (s, r) => (r || document).querySelector(s);
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const fmtBytes = (b) => { if (!b) return "0 KB"; const u = ["B", "KB", "MB", "GB", "TB"]; let i = Math.floor(Math.log(b) / Math.log(1024)); i = Math.min(i, 4); return (b / Math.pow(1024, i)).toFixed(i ? 1 : 0) + " " + u[i]; };
+// (The number and its unit stay on one line.)
+const fmtBytes = (b) => { if (!b) return "0\u00a0KB"; const u = ["B", "KB", "MB", "GB", "TB"]; const i = Math.min(Math.floor(Math.log(b) / Math.log(1024)), 4), d = i ? 1 : 0; return (b / Math.pow(1024, i)).toLocaleString(locale(), { minimumFractionDigits: d, maximumFractionDigits: d }) + "\u00a0" + u[i]; };
+// A text in a list that may be long.
+const longText = (s) => s ? '<div class="long">' + esc(s) + "</div>" : "";
 // Initials for avatars without a picture (same rule as the web app).
 const initialsOf = (n) => (n || "?").split(/[\s@.]+/).filter(Boolean).map((x) => x[0]).slice(0, 2).join("").toUpperCase() || "?";
 const fmtTime = (s) => s ? new Date(s * 1000).toLocaleString(locale(), { dateStyle: "medium", timeStyle: "short" }) : "–";
@@ -2431,7 +2437,7 @@ async function trafficRows(before, since) {
   const body = $("#trRows");
   if (!body) return;
   const row = (x) => "<tr" + (["junk", "quarantined"].includes(x.outcome) ? ' class="held"' : "") + "><td style=\"white-space:nowrap\">" + esc(fmtTime(x.at)) + "</td><td>" + esc(t(x.direction === "in" ? "trIn" : "trOut")) + "</td><td>" + ocBadge(x.outcome) +
-    "</td><td>" + esc(x.sender || "<>") + "</td><td>" + esc(x.recipient || "–") + "</td><td>" + esc(x.subject || "") + '</td><td class="mono" style="font-size:12px;max-width:360px;overflow-wrap:anywhere">' + esc(x.reason) + '</td><td class="mono" style="font-size:12px">' + esc(x.peer) + "</td></tr>";
+    "</td><td>" + longText(x.sender || "<>") + "</td><td>" + longText(x.recipient || "–") + "</td><td>" + longText(x.subject) + '</td><td class="mono" style="font-size:12px">' + longText(x.reason) + '</td><td class="mono" style="font-size:12px">' + esc(x.peer) + "</td></tr>";
   if (!before) body.innerHTML = r.items.length ? "" : '<tr><td colspan="8" class="empty">' + esc(t("trEmpty")) + "</td></tr>";
   body.insertAdjacentHTML("beforeend", r.items.map(row).join(""));
   const more = $("#trMore");
@@ -2446,7 +2452,7 @@ async function pageQuarantine(q) {
   main().innerHTML = heading(t("quarantine"), t("quarantineLead").replace("{n}", r.days)) +
     '<div class="toolbar"><div class="field" style="margin:0;flex:1;max-width:420px"><input id="quQ" type="search" value="' + esc(q) + '" placeholder="' + esc(t("quarantineSearch")) + '"></div></div>' +
     '<div class="glass tablecard"><table class="list"><thead><tr><th>' + esc(t("quarantineReceived")) + "</th><th>" + esc(t("edMailbox")) + "</th><th>" + esc(t("quarantineFrom")) + "</th><th>" + esc(t("subject")) + "</th><th>" + esc(t("quarantineReason")) + "</th><th></th></tr></thead><tbody>" +
-    (r.items.length ? r.items.map((x) => "<tr><td>" + esc(fmtTime(x.received)) + "</td><td>" + esc(x.mailbox) + "</td><td>" + esc(x.sender) + "</td><td><b>" + esc(x.subject || "–") + '</b><div class="sub">' + esc(fmtBytes(x.size)) + "</div></td><td>" + esc(x.reason) +
+    (r.items.length ? r.items.map((x) => "<tr><td>" + esc(fmtTime(x.received)) + "</td><td>" + longText(x.mailbox) + "</td><td>" + longText(x.sender) + '</td><td><div class="long"><b>' + esc(x.subject || "–") + '</b><div class="sub">' + esc(fmtBytes(x.size)) + "</div></div></td><td>" + longText(x.reason) +
       '</td><td style="text-align:right;white-space:nowrap"><a class="btn ghost" style="text-decoration:none" href="/admin/api/quarantine/' + x.id + '.eml">' + esc(t("heldOpen")) + '</a><button class="btn ghost" data-rel="' + x.id + '">' + esc(t("quarantineRelease")) + '</button><button class="btn ghost danger" data-del="' + x.id + '">' + esc(t("remove")) + "</button></td></tr>").join("") :
       '<tr><td colspan="6" class="empty">' + esc(t("quarantineEmpty")) + "</td></tr>") + "</tbody></table></div>";
   let timer = null;
@@ -2620,8 +2626,8 @@ async function pageQueue() {
   const list = await api("GET", "/queue");
   main().innerHTML = heading(t("queue"), t("queueLead")) + '<div class="toolbar"><button class="btn ghost" id="qRefresh">' + icon("refresh") + esc(t("refresh")) + "</button></div>" +
     '<div class="glass tablecard"><table class="list"><thead><tr><th>' + esc(t("subject")) + "</th><th>" + esc(t("recipientsCol")) + '</th><th class="hide-sm">' + esc(t("attempts")) + '</th><th class="hide-sm">' + esc(t("nextAttempt")) + "</th><th></th></tr></thead><tbody>" +
-    (list.length ? list.map((q) => "<tr><td><div class=\"name\">" + esc(q.subject || "–") + '</div><div class="sub">' + esc(q.sender || "<>") + " · " + esc(fmtBytes(q.size)) + "</div>" + (q.lastError ? '<div class="sub" style="color:var(--danger)">' + esc(q.lastError) + "</div>" : "") +
-      "</td><td>" + esc(q.recipients.join(", ")) + '</td><td class="hide-sm">' + q.attempts + '</td><td class="hide-sm">' + esc(fmtTime(q.nextAttempt)) +
+    (list.length ? list.map((q) => '<tr><td><div class="long"><div class="name">' + esc(q.subject || "–") + '</div><div class="sub">' + esc(q.sender || "<>") + " · " + esc(fmtBytes(q.size)) + "</div>" + (q.lastError ? '<div class="sub" style="color:var(--danger)">' + esc(q.lastError) + "</div>" : "") +
+      "</div></td><td>" + longText(q.recipients.join(", ")) + '</td><td class="hide-sm">' + q.attempts + '</td><td class="hide-sm">' + esc(fmtTime(q.nextAttempt)) +
       '</td><td style="text-align:right;white-space:nowrap"><button class="btn" data-retry="' + q.id + '">' + esc(t("retry")) + '</button> <button class="btn ghost danger" data-del="' + q.id + '">' + esc(t("delete")) + "</button></td></tr>").join("") :
       '<tr><td colspan="5" class="empty">' + esc(t("none")) + "</td></tr>") + "</tbody></table></div>";
   $("#qRefresh").onclick = guard(pageQueue);
@@ -3251,7 +3257,7 @@ async function pageEdiscovery() {
       (r.counts.length ? '<table class="list"><thead><tr><th>' + esc(t("edMailbox")) + '</th><th>' + esc(t("items")) + '</th><th>' + esc(t("used")) + '</th></tr></thead><tbody>' + r.counts.map((c) => '<tr><td>' + esc(c.mailbox) + (c.held ? ' <span class="badge">' + esc(t("edHeldBadge")) + '</span>' : "") + '</td><td>' + esc(String(c.items)) + '</td><td>' + esc(fmtBytes(c.bytes)) + '</td></tr>').join("") + '</tbody></table>' : '<p class="muted">' + esc(t("none")) + '</p>') +
       (r.total ? '<div class="row" style="gap:8px;margin-top:12px"><a class="btn" style="text-decoration:none" href="/admin/api/ediscovery/export.mbox?' + qs + '">' + icon("download") + esc(t("edExport")) + '</a><a class="btn ghost" style="text-decoration:none" href="/admin/api/ediscovery/export.csv?' + qs + '">' + esc(t("exportCsv")) + '</a></div>' : "") + '</div>' +
       (r.hits.length ? '<div class="glass tablecard" style="margin-top:14px;overflow:auto"><table class="list"><thead><tr><th>' + esc(t("edDate")) + '</th><th>' + esc(t("edMailbox")) + '</th><th>' + esc(t("heldFolder")) + '</th><th>' + esc(t("heldFrom")) + '</th><th>' + esc(t("heldSubject")) + '</th><th></th></tr></thead><tbody>' +
-        r.hits.map((h) => '<tr><td>' + esc(fmtTime(h.received)) + '</td><td>' + esc(h.mailbox) + (h.held ? ' <span class="badge">' + esc(t("edHeldBadge")) + '</span>' : "") + '</td><td>' + esc(h.folder) + '</td><td>' + esc(h.sender) + '</td><td>' + esc(h.subject || "–") + (h.attachments ? " 📎" : "") + '</td><td><a href="/admin/api/ediscovery/item/' + esc(h.id) + '.eml">' + esc(t("heldOpen")) + '</a></td></tr>').join("") + '</tbody></table></div>' +
+        r.hits.map((h) => '<tr><td>' + esc(fmtTime(h.received)) + '</td><td>' + esc(h.mailbox) + (h.held ? ' <span class="badge">' + esc(t("edHeldBadge")) + '</span>' : "") + '</td><td>' + esc(h.folder) + '</td><td>' + longText(h.sender) + '</td><td>' + longText((h.subject || "–") + (h.attachments ? " 📎" : "")) + '</td><td><a href="/admin/api/ediscovery/item/' + esc(h.id) + '.eml">' + esc(t("heldOpen")) + '</a></td></tr>').join("") + '</tbody></table></div>' +
         (r.total > r.hits.length ? '<p class="muted">' + esc(t("edMore").replace("{n}", r.hits.length)) + '</p>' : "") : "");
   };
   $("#edGo").onclick = guard(async () => { read(); $("#edOut").innerHTML = '<p class="muted">…</p>'; edState.result = await api("POST", "/ediscovery", edState.q); show(); });
@@ -3281,7 +3287,7 @@ async function pageAudit() {
     '<div class="toolbar" style="justify-content:center;margin-top:12px"><button class="btn ghost hidden" id="auMore">' + esc(t("loadMore")) + "</button></div>";
   $("#auAction").value = auditState.action;
   const badge = (a) => '<span class="badge' + (/^login\.(failed|locked)/.test(a) ? " bad" : /^share\./.test(a) ? " tint" : "") + '">' + esc(a) + "</span>";
-  const row = (a) => "<tr><td>" + esc(fmtTime(a.time)) + "</td><td>" + esc(a.actor) + "</td><td>" + badge(a.action) + '</td><td class="hide-sm muted">' + esc(a.detail) + "</td></tr>";
+  const row = (a) => "<tr><td>" + esc(fmtTime(a.time)) + "</td><td>" + longText(a.actor) + "</td><td>" + badge(a.action) + '</td><td class="hide-sm muted">' + longText(a.detail) + "</td></tr>";
   let last = null;
   const show = (list, append) => {
     const body = $("#auRows");
