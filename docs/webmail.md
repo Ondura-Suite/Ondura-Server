@@ -186,7 +186,9 @@ whole folder read. Drag messages onto a folder in the folder list to move them
 there: a message, all selected messages (when the dragged one is selected) or
 a whole conversation (its header row in conversation view); the folder lights
 up while you hover over it, and moving into Junk Email trains the spam filter
-like the Junk button does. Create, rename and delete your own folders. HTML messages are
+like the Junk button does. Create your own folders; their three dots (or a
+right-click) open a menu to rename or delete them and to mark them read.
+HTML messages are
 shown in a sandboxed frame so message content cannot run scripts; printing
 uses a sandboxed frame too, without remote content. Drafts and templates
 reopen in the composer with script, frames, forms and event handlers removed,

@@ -4655,7 +4655,7 @@ function renderRail() {
       html += `<div class="railsep"></div><div class="folder" id="addFolder" style="color:var(--muted)">${icon("plus")}<span class="nm">${esc(t("newFolder"))}</span></div>`;
       html += mailFolders().map((f) => {
         const custom = !f.role;
-        return `<div class="folder ${curFolder && f.id === curFolder.id ? "active" : ""}" data-folder="${f.id}">${icon(f.role || "folder")}<span class="nm">${esc(folderLabel(f))}</span>${custom ? `<button class="iconbtn fmenu" data-fid="${f.id}" data-fname="${esc(f.name)}" style="width:22px;height:22px">${icon("dots")}</button>` : ""}${f.unread ? `<span class="ct">${f.unread}</span>` : ""}</div>`;
+        return `<div class="folder ${curFolder && f.id === curFolder.id ? "active" : ""}" data-folder="${f.id}">${icon(f.role || "folder")}<span class="nm">${esc(folderLabel(f))}</span>${custom ? `<button class="iconbtn fmenu" data-fid="${f.id}" style="width:22px;height:22px">${icon("dots")}</button>` : ""}${f.unread ? `<span class="ct">${f.unread}</span>` : ""}</div>`;
       }).join("");
       if (quarantined.length && !mbox) html += `<div class="folder" id="railQuarantine">${icon("shield")}<span class="nm">${esc(t("quarantine"))}</span><span class="ct">${quarantined.length}</span></div>`;
       if (scheduledMail.length && !mbox) html += `<div class="folder" id="railScheduled">${icon("clock")}<span class="nm">${esc(t("scheduledMail"))}</span><span class="ct">${scheduledMail.length}</span></div>`;
@@ -4721,14 +4721,10 @@ function renderRail() {
   $("#rail").querySelectorAll("[data-mbox]").forEach((e) => e.onclick = guard(async () => { const id = +e.dataset.mbox; await openMailbox(id ? me.mailboxes.find((m) => m.id === id) : null); }));
   wireFolderDrop();
   $("#rail").querySelectorAll("[data-folder]").forEach((e) => e.onclick = (ev) => { if (ev.target.closest(".fmenu")) return; curFolder = folders.find((f) => f.id == e.dataset.folder); curMsg = null; selected.clear(); catFilter = null; msgFilter = "all"; $("#q").value = ""; render(); });
-  // Right-click: mark a folder or the whole mailbox read.
+  // Right-click, or the three dots of a folder of one's own.
   $("#rail").querySelectorAll("[data-folder]").forEach((e) => e.oncontextmenu = (ev) => {
     ev.preventDefault();
-    const f = folders.find((x) => x.id == e.dataset.folder); if (!f) return;
-    openMenu(ev, [
-      { ic: "check", label: t("markAllReadN"), fn: () => markFolderRead(f) },
-      { ic: "check", label: t("markMailboxRead"), fn: () => markMailboxRead(mbox) },
-    ]);
+    const f = folders.find((x) => x.id == e.dataset.folder); if (f) folderMenu(ev, f);
   });
   $("#rail").querySelectorAll("[data-mbox]").forEach((e) => e.oncontextmenu = (ev) => {
     ev.preventDefault();
@@ -4736,13 +4732,11 @@ function renderRail() {
     openMenu(ev, [{ ic: "check", label: t("markMailboxRead"), fn: () => markMailboxRead(m) }]);
   });
   const af = $("#addFolder"); if (af) af.onclick = guard(async () => { const name = prompt(t("folderName")); if (!name || !name.trim()) return; await api("POST", "/folder", { name: name.trim() }); await refreshFolders(); renderRail(); toast(t("saved")); });
-  $("#rail").querySelectorAll(".fmenu").forEach((b) => b.onclick = guard(async (ev) => {
+  $("#rail").querySelectorAll(".fmenu[data-fid]").forEach((b) => b.onclick = (ev) => {
     ev.stopPropagation();
-    const rename = confirm(t("rename") + " — OK\n" + t("delete") + " — " + t("cancel"));
-    if (rename) { const name = prompt(t("folderName"), b.dataset.fname); if (name && name.trim()) { await api("POST", "/folder/rename", { id: +b.dataset.fid, name: name.trim() }); } }
-    else { if (!confirm(t("confirmDeleteFolder"))) return; await api("POST", "/folder/delete", { id: +b.dataset.fid }); if (curFolder && curFolder.id == b.dataset.fid) curFolder = folders.find((f) => f.role === "inbox"); }
-    await refreshFolders(); render();
-  }));
+    const f = folders.find((x) => x.id == b.dataset.fid), r = b.getBoundingClientRect();
+    if (f) folderMenu({ clientX: r.left, clientY: r.bottom + 4 }, f);
+  });
   $("#rail").querySelectorAll("[data-grant]").forEach((e) => e.onclick = () => { fs.parent = fs.grant.item; renderFiles(); });
   $("#rail").querySelectorAll("[data-drive]").forEach((e) => e.onclick = () => { sp.siteId = null; sp.listId = null; fs.driveId = +e.dataset.drive; fs.parent = null; fs.trashView = false; fs.mineView = false; history.pushState({}, "", appPath("sharepoint", { drive: fs.driveId })); renderFiles(); });
   $("#rail").querySelectorAll("[data-site]").forEach((e) => e.onclick = () => openSite(+e.dataset.site));
@@ -4986,6 +4980,28 @@ function renderMail() {
   $("#markAll").onclick = guard(() => markFolderRead(curFolder));
   $("#threadToggle").onclick = () => { threaded = !threaded; try { localStorage.setItem("ondura-mail-threads", threaded ? "1" : "0"); } catch (e) {} openThreads.clear(); $("#threadToggle").classList.toggle("on", threaded); renderMsgList(); };
   if (curMsg) openMessage(curMsg);
+}
+// What can be done with a mail folder; system folders keep their name and stay.
+function folderMenu(ev, f) {
+  openMenu(ev, [
+    { ic: "check", label: t("markAllReadN"), fn: () => markFolderRead(f) },
+    { ic: "check", label: t("markMailboxRead"), fn: () => markMailboxRead(mbox) },
+    ...(f.role ? [] : [
+      { sep: true },
+      { ic: "edit", label: t("rename"), fn: async () => {
+        const name = (prompt(t("folderName"), f.name) || "").trim();
+        if (!name || name === f.name) return;
+        await api("POST", "/folder/rename", { id: f.id, name });
+        await refreshFolders(); render();
+      } },
+      { ic: "trash", label: t("delete"), danger: true, fn: async () => {
+        if (!confirm(t("confirmDeleteFolder") + "\n\n" + f.name)) return;
+        await api("POST", "/folder/delete", { id: f.id });
+        if (curFolder && curFolder.id === f.id) { curFolder = folders.find((x) => x.role === "inbox"); curMsg = null; }
+        await refreshFolders(); render();
+      } },
+    ]),
+  ]);
 }
 async function markFolderRead(f) {
   await api("POST", "/folder/read", { folder: f.id });
