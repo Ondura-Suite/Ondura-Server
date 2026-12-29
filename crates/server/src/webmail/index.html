@@ -4990,6 +4990,9 @@ function openApps(ev) {
   m.querySelectorAll("[data-app]").forEach((e) => e.onclick = () => { closeMenu(); navTo(e.dataset.app); });
   armMenuClose();
 }
+// True once somebody has gone on to another app: what the server still answers
+// then is no longer drawn over what they look at now.
+function leaving() { const at = view; return () => view !== at; }
 function render() {
   applyTexts();
   pwaLinks();
@@ -6581,6 +6584,7 @@ async function renderCalendar() {
     cal.mode = b.dataset.mode; try { localStorage.setItem("ondura.calMode", cal.mode); } catch (e) {} renderCalendar(); });
   const cn = $("#calNotify"); if (cn) cn.onclick = async () => { try { await Notification.requestPermission(); } catch (e) {} renderCalendar(); };
   if (mode === "people") { await drawPeopleView(from); return; }
+  const gone = leaving();
   // Refresh the list of shared calendars now and then; it feeds the rail.
   if (!cal.shared || Date.now() - cal.loadedAt > 60000) {
     try { cal.shared = (await api("GET", "/calendar/shares")).received; } catch (e) { cal.shared = cal.shared || []; }
@@ -6607,6 +6611,7 @@ async function renderCalendar() {
       events = events.concat(r.events.map((e) => ({ ...e, subject: e.title, siteEvent: e, site: x.id, canEdit: r.canEdit })));
     } catch (e) {}
   }
+  if (gone()) return;
   if (mode === "month") renderMonthGrid(events, from, calRef.getMonth());
   else renderTimeGrid(events, from, days);
   $("#calGrid").querySelectorAll("[data-evi]").forEach((el) => el.onclick = (e) => { e.stopPropagation(); const ev = events[+el.dataset.evi]; if (!ev || ev.blocksOnly) return; if (ev.subscription) showSubEvent(ev); else if (ev.siteEvent) editSiteEvent(ev.site, ev.siteEvent, ev.canEdit, renderCalendar); else openEvent(ev); });
@@ -7100,12 +7105,13 @@ const PV_H0 = 7, PV_H1 = 20;
 function peopleList() { try { return JSON.parse(localStorage.getItem("ondura.calPeople") || "[]"); } catch (e) { return []; } }
 function setPeopleList(l) { try { localStorage.setItem("ondura.calPeople", JSON.stringify(l)); } catch (e) {} }
 async function drawPeopleView(from) {
-  const box = $("#calGrid");
+  const box = $("#calGrid"), gone = leaving();
   const list = peopleList();
   const dur = +(localStorage.getItem("ondura.calPeopleDur") || 60) || 60;
   const emails = [me.email].concat(list.filter((x) => x.toLowerCase() !== (me.email || "").toLowerCase()));
   let data = { people: [] };
   try { data = await api("GET", `/calendar/freebusy?from=${from}&to=${from + 86400}&emails=${encodeURIComponent(emails.join(","))}`); } catch (e) {}
+  if (gone()) return;
   const ws = from + PV_H0 * 3600, span = (PV_H1 - PV_H0) * 3600;
   const pct = (x) => Math.max(0, Math.min(100, (x - ws) / span * 100));
   const hm = (ts) => new Date(ts * 1000).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
@@ -7187,11 +7193,13 @@ async function renderContacts() {
   document.querySelectorAll("#ctTabs [data-ct]").forEach((b) => b.onclick = () => { ctMode = b.dataset.ct; renderContacts(); });
   if (ctMode === "dir") return renderDirectory();
   $("#ctFind").oninput = () => { const q = $("#ctFind").value.toLowerCase(); $("#clist").querySelectorAll(".citem").forEach((e) => { e.style.display = e.textContent.toLowerCase().includes(q) ? "" : "none"; }); };
+  const gone = leaving();
   try { contacts = (await api("GET", "/contacts")).contacts; } catch (e) { contacts = []; }
   const dir = await loadDirectory();
   const photo = (c) => { const em = ((c.emails && c.emails[0]) || "").toLowerCase(); return dir.find((d) => d.avatar && d.email.toLowerCase() === em); };
   contacts.forEach((c) => { c.dir = photo(c); });
   try { contactGroups = (await api("GET", "/contact-groups")).groups || []; } catch (e) { contactGroups = []; }
+  if (gone()) return;
   const box = $("#clist");
   const groupRows = contactGroups.map((g) => `<div class="citem" data-gid="${g.id}"><div class="cn" style="display:flex;gap:6px;align-items:center">${icon("share")}${esc(g.name)}</div><div class="ce">${esc(t("groupMembers").replace("{n}", g.members.length))}</div></div>`).join("");
   box.innerHTML = (groupRows ? `<div class="clabel">${esc(t("contactGroups"))}</div>${groupRows}<div class="clabel">${esc(t("contacts"))}</div>` : "")
@@ -7205,7 +7213,8 @@ let ctMode = "mine";
 // details they keep in Settings → Profile.
 async function renderDirectory() {
   directoryCache = null;
-  const people = await loadDirectory();
+  const gone = leaving(), people = await loadDirectory();
+  if (gone()) return;
   const box = $("#clist");
   const draw = () => {
     const q = $("#ctFind").value.toLowerCase();
@@ -7602,8 +7611,10 @@ async function renderTasks() {
   if (location.hash) history.replaceState({}, "", "/tasks");
   const today = localDay();
   $("#newTask").onclick = () => openTask(null, taskMode === "myday" ? { my_day: today } : null);
+  const gone = leaving();
   let tasks = [];
   try { tasks = (await api("GET", "/tasks")).tasks; } catch (e) {}
+  if (gone()) return;
   const box = $("#taskList");
   const dayStart = new Date(); dayStart.setHours(0, 0, 0, 0);
   const dayEnd = dayStart.getTime() / 1000 + 86400;
@@ -7689,11 +7700,12 @@ const PLAN_COLORS = ["#e11d48", "#f59e0b", "#16a34a", "#0ea5e9", "#8b5cf6", "#ec
 const PRIO = ["prioUrgent", "prioImportant", "prioMedium", "prioLow"];
 async function renderPlans() {
   history.replaceState({}, "", "/tasks");
-  const box = $("#taskList");
+  const box = $("#taskList"), gone = leaving();
   let r = { plans: [], assigned: [] };
   try { r = await api("GET", "/plans"); } catch (e) {}
   let libs = [];
   try { libs = ((await api("GET", "/cloud/drives")).drives || []).filter((d) => d.kind === "library" && (d.role === "owner" || d.role === "editor")); } catch (e) {}
+  if (gone()) return;
   const byLib = {};
   r.plans.forEach((p) => (byLib[p.library] = byLib[p.library] || []).push(p));
   const now = Date.now() / 1000;
@@ -7774,8 +7786,10 @@ function planBuiltinTemplates() {
   ];
 }
 async function renderPlan(id) {
+  const gone = leaving();
   let b;
-  try { b = await api("GET", "/plan?id=" + id); } catch (e) { toast(e.message, true); planOpen = null; return renderPlans(); }
+  try { b = await api("GET", "/plan?id=" + id); } catch (e) { toast(e.message, true); planOpen = null; return gone() ? undefined : renderPlans(); }
+  if (gone()) return;
   history.replaceState({}, "", "/tasks#plan=" + id);
   const box = $("#taskList");
   const member = (uid) => b.members.find((m) => m.id === uid);
@@ -8212,8 +8226,10 @@ async function renderNotes() {
     <div class="cdetail" id="noteDetail" style="padding:0;display:flex;flex-direction:column"><div class="empty">${esc(t("selectNote"))}</div></div></div>`;
   $("#newNote").onclick = guard(() => notesState.sharedId ? newNotebookPage() : pickPageTemplate(0, (tpl) => showNote(null, tpl)));
   $("#nQ").oninput = () => { notesState.q = $("#nQ").value; drawNoteList(); };
+  const gone = leaving();
   try { notesState.notes = (await api("GET", "/notes")).notes || []; } catch (e) { notesState.notes = []; }
   await loadSharedNotebooks();
+  if (gone()) return;
   // A link to a shared notebook (from a notice).
   const linked = +((location.hash.match(/#notebook=(\d+)/) || [])[1] || 0);
   if (linked) { history.replaceState({}, "", curPath()); notesState.sharedId = linked; }
@@ -8260,7 +8276,9 @@ const nbLabel = (n) => (n.siteId ? n.siteName + " · " : "") + n.name;
 function nbChip(n) { return `<button class="chip shared ${notesState.sharedId === n.id ? "on" : ""}" data-snb="${n.id}" title="${esc(n.siteId ? t("siteNotebook") : t("sharedNotebook"))}">${icon(n.siteId ? "building" : "users", "ico-i")}${esc(nbLabel(n))}</button>`; }
 async function openSharedNotebook(id) {
   notesState.sharedId = id; notesState.notebook = ""; notesState.section = ""; notesState.current = null;
+  const gone = leaving();
   try { notesState.nb = await api("GET", "/notebook?id=" + id); } catch (e) { notesState.sharedId = null; notesState.nb = null; toast(e.message, true); }
+  if (gone()) return;
   drawNoteList();
   if (notesState.nb) $("#noteDetail").innerHTML = `<div class="empty">${esc(t("selectPage"))}</div>`;
 }
@@ -9367,14 +9385,16 @@ function openList(id) { sp.pageId = null; sp.listId = id; history.pushState({}, 
 const roleLabel = (r) => t(r === "owner" ? "roleOwner" : r === "editor" ? "roleEditor" : "roleViewer");
 async function renderSite() {
   loadSites();
+  const gone = leaving();
   let d;
-  try { d = await api("GET", "/site?id=" + sp.siteId); } catch (e) { sp.siteId = null; $("#view").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  try { d = await api("GET", "/site?id=" + sp.siteId); } catch (e) { if (gone()) return; sp.siteId = null; $("#view").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   sp.site = d;
   let channels = [];
   try { channels = (await api("GET", "/site/channels?site=" + sp.siteId)).channels || []; } catch (e) {}
   let books = [];
   if (me && me.collab !== false && feat("notes")) { try { books = ((await api("GET", "/notebooks")).notebooks || []).filter((n) => n.siteId === d.site.id); } catch (e) {} }
   if (!fs.drives || !fs.drives.length) { try { fs.drives = (await api("GET", "/cloud/drives")).drives || []; } catch (e) {} }
+  if (gone()) return;
   const own = d.role === "owner";
   const card = (ic, title, sub, attr) => `<div class="sitecard" ${attr}><span class="sci">${icon(ic)}</span><div><div class="sct">${esc(title)}</div><div class="scs">${esc(sub)}</div></div></div>`;
   $("#view").innerHTML = `<div class="sitepage">
@@ -9496,14 +9516,16 @@ function siteMembers(d) {
   draw(d.members);
 }
 async function renderPage() {
+  const gone = leaving();
   let d;
-  try { d = await api("GET", "/site/page?id=" + sp.pageId); } catch (e) { sp.pageId = null; $("#view").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  try { d = await api("GET", "/site/page?id=" + sp.pageId); } catch (e) { if (gone()) return; sp.pageId = null; $("#view").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
   const P = d.page; sp.siteId = P.siteId;
   loadSites();
   const site = (sp.sites || []).find((x) => x.id === P.siteId);
   let html = "";
   if (P.layout) html = layoutHtml(P.layout);
   else try { html = `<div class="md">${(await capi("POST", "/render", { text: P.body })).html || ""}</div>`; } catch (e) { html = `<pre>${esc(P.body)}</pre>`; }
+  if (gone()) return;
   $("#view").innerHTML = `<div class="sitepage"><div style="display:flex;gap:8px;align-items:center;margin-bottom:14px;flex-wrap:wrap">
       <button class="btn" id="pgBack">← ${esc(site ? site.name : t("sites"))}</button><span style="flex:1"></span>
       ${d.canEdit ? `<button class="btn" id="pgEdit">${icon("note")}<span>${esc(t("editPage"))}</span></button><button class="btn" id="pgDel">${icon("trash")}<span>${esc(t("delete"))}</span></button>` : ""}</div>
@@ -9889,8 +9911,10 @@ function listCell(c, v) {
   return String(v);
 }
 async function renderList() {
+  const gone = leaving();
   let d;
-  try { d = await api("GET", "/site/list?id=" + sp.listId); } catch (e) { sp.listId = null; $("#view").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  try { d = await api("GET", "/site/list?id=" + sp.listId); } catch (e) { if (gone()) return; sp.listId = null; $("#view").innerHTML = `<div class="empty">${esc(e.message)}</div>`; return; }
+  if (gone()) return;
   sp.list = d; sp.siteId = d.list.siteId;
   loadSites();
   const L = d.list, canEdit = d.role !== "viewer", own = d.role === "owner";
@@ -10403,9 +10427,10 @@ function openMenu(ev, items) {
 // Serves both the Files app (personal drive) and the Sites
 // app (shared libraries), depending on `view`.
 async function renderFiles() {
-  const hist = fromHistory;
+  const hist = fromHistory, gone = leaving();
   if (!orgLabels) await loadLabels();
   if (!fs.drives.length) { try { const r = await api("GET", "/cloud/drives"); fs.drives = r.drives || []; } catch (e) { fs.drives = []; } }
+  if (gone()) return;
   if (fs.trashView) {
     if (view === "files") { const personal = fs.drives.find((d) => d.kind === "personal"); fs.driveId = personal ? personal.id : null; }
     syncFilesUrl(hist); renderRail(); return renderTrash();
@@ -10431,6 +10456,7 @@ async function renderFiles() {
   syncFilesUrl(hist);
   let data = { items: [], path: [], role: "viewer", canWrite: false };
   if (fs.driveId) { try { data = await api("GET", `/cloud/items?drive=${fs.driveId}` + (fs.parent ? `&parent=${fs.parent}` : "")); } catch (e) {} }
+  if (gone()) return;
   fs.items = data.items || []; fs.path = data.path || []; fs.role = data.role || "viewer"; fs.canWrite = !!data.canWrite;
   fs.columns = data.columns || []; fs.canManage = !!data.canManage; fs.libOwner = !!data.libraryOwner; fs.requireApproval = !!data.requireApproval;
   const drive = fs.drives.find((d) => d.id === fs.driveId) || (fs.grant ? { id: fs.grant.drive, kind: "library", name: fs.grant.driveName, role: "" } : null);
@@ -10443,6 +10469,7 @@ async function renderFiles() {
     const def = fs.views.find((v) => v.isDefault);
     if (def) applyView(def, false);
   } else if (!fs.isLibrary) { fs.views = []; fs.viewId = null; fs.viewCols = []; fs.viewsDrive = null; }
+  if (gone()) return;
   // Keep the URL in step so the current library/folder can be linked.
   history.replaceState({}, "", appPath(view, { drive: view === "sharepoint" ? fs.driveId : null, parent: fs.parent }));
   const driveName = (d) => d.kind === "personal" ? t("myFiles") : d.name;
@@ -10884,8 +10911,10 @@ async function doFileSearch(q) {
 // The recycle bin for the current drive: trashed items with restore and
 // permanent-delete actions, matching the behaviour of SharePoint/OneDrive.
 async function renderTrash() {
+  const gone = leaving();
   let items = [], binDays = 0, canWrite = false;
   if (fs.driveId) { try { const r = await api("GET", `/cloud/trash?drive=${fs.driveId}`); items = r.items || []; binDays = r.binDays || 0; canWrite = !!r.canWrite; } catch (e) {} }
+  if (gone()) return;
   const rows = items.length
     ? items.map((it) => {
       const meta = it.kind === "file" ? fmtSize(it.size) : (it.kind === "doc" ? t("documents") : "");
@@ -10909,8 +10938,10 @@ async function renderTrash() {
 
 // Favorites across the personal drive and libraries; they open where they live.
 async function renderFavorites() {
+  const gone = leaving();
   let items = [];
   try { items = (await api("GET", "/cloud/favorites")).items || []; } catch (e) {}
+  if (gone()) return;
   fs.items = items;
   $("#view").innerHTML = `<div style="display:flex;flex-direction:column;height:100%">
     <div class="viewhd"><h2 style="flex:1;font-size:16px;margin:0">${esc(t("favorites"))}</h2></div>
@@ -10925,8 +10956,10 @@ async function renderFavorites() {
 
 // Recently updated files and documents across the personal drive and libraries.
 async function renderRecent() {
+  const gone = leaving();
   let items = [];
   try { items = (await api("GET", "/cloud/recent?limit=50")).items || []; } catch (e) {}
+  if (gone()) return;
   const rows = items.length
     ? items.map((it) => {
       const meta = it.kind === "file" ? fmtSize(it.size) : t("documents");
@@ -10952,8 +10985,10 @@ async function renderRecent() {
 // in Sites the links and folder permissions of the libraries they manage.
 async function renderSharedByMe() {
   const inSites = view === "sharepoint";
+  const gone = leaving();
   let items = [];
   try { items = (await api("GET", "/cloud/shared-by-me")).items || []; } catch (e) {}
+  if (gone()) return;
   items = items.filter((g) => (g.driveKind === "library") === inSites);
   const kindOf = (l) => l.uploadOnly ? t("linkDrop") : l.canWrite ? t("linkEdit") : t("linkView");
   const roleOf = (r) => r === "owner" ? t("owner") : r === "editor" ? t("roleEditor") : t("roleViewer");
@@ -11011,8 +11046,10 @@ async function renderSharedByMe() {
 
 // Documents other people have shared directly with the signed-in user.
 async function renderSharedWithMe() {
+  const gone = leaving();
   let items = [];
   try { items = (await api("GET", "/cloud/shared-with-me")).items || []; } catch (e) {}
+  if (gone()) return;
   const rows = items.length
     ? items.map((it, i) => it.kind === "folder"
       ? `<div class="taskrow" data-sfolder="${i}" style="cursor:pointer">${symbol("folder")}<div class="tt" style="flex:1;min-width:0"><div style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</div><div style="font-size:11px;color:var(--muted)">${esc(it.owner)}</div></div><div style="font-size:11.5px;color:var(--muted)">${esc(fmtShort(it.updated))}</div></div>`
@@ -24324,8 +24361,10 @@ let fmState = { open: null };
 async function renderForms() {
   const seg = curPath().split("/").filter(Boolean);
   if (seg[0] === "forms" && /^\d+$/.test(seg[1] || "")) return openFormResponses(+seg[1]);
+  const gone = leaving();
   let r = { forms: [] };
   try { r = await api("GET", "/forms"); } catch (e) { toast(e.message, true); }
+  if (gone()) return;
   $("#view").innerHTML = `<div class="fmwrap"><div class="fmhd"><h1>${esc(t("fmTitle"))}</h1><button class="btn primary" id="fmNew">${icon("plus")}<span>${esc(t("fmNew"))}</span></button></div>
     ${r.forms.length ? `<div class="fmlist">${r.forms.map((f) => `<div class="fmrow" data-f="${f.id}"><div class="fmrowmain"><b>${esc(f.title)}</b><span class="dm">${esc(t("fmQuestions").replace("{n}", (f.spec.questions || []).length))} · ${esc(t("fmAnswers").replace("{n}", f.responses))}${f.spec.open === false ? " · " + esc(t("fmClosed")) : ""}</span></div>
       <button class="btn" data-a="res">${esc(t("fmResults"))}</button><button class="btn" data-a="edit">${esc(t("fmEditBtn"))}</button><button class="btn" data-a="link">${esc(t("fmCopyLink"))}</button><button class="iconbtn" data-a="del" title="${esc(t("delete"))}">${icon("trash")}</button></div>`).join("")}</div>`
@@ -24452,8 +24491,10 @@ function fmValue(q, a) {
 }
 // Counts and averages per question, and every answer.
 async function openFormResponses(id) {
+  const gone = leaving();
   let r;
-  try { r = await api("GET", `/forms/${id}/responses`); } catch (e) { toast(e.message, true); history.replaceState({}, "", "/forms"); return renderForms(); }
+  try { r = await api("GET", `/forms/${id}/responses`); } catch (e) { toast(e.message, true); if (gone()) return; history.replaceState({}, "", "/forms"); return renderForms(); }
+  if (gone()) return;
   const f = r.form, qs = f.spec.questions || [], asked = qs.filter((q) => q.k !== "section"), rs = r.responses;
   const fileLink = (a) => `<a href="/mail/api/forms/${f.id}/file/${encodeURIComponent(a.f)}" download>${esc(a.name || "file")}</a>${a.size ? ` <span class="dm">${esc(fmtSize(a.size))}</span>` : ""}`;
   const bars = (counts) => { const max = Math.max(1, ...counts.map((c) => c[1])); return counts.map(([o, n]) => `<div class="fmbar"><span>${esc(o)}</span><div><i style="width:${Math.round(n / max * 100)}%"></i></div><b>${n}</b></div>`).join(""); };
@@ -24632,8 +24673,10 @@ function bkTeamCard(p) {
       ${bkRows(p.bookings)}</div>`;
 }
 async function renderBookings() {
+  const gone = leaving();
   let r = { pages: [] };
   try { r = await api("GET", "/bookings"); } catch (e) { toast(e.message, true); }
+  if (gone()) return;
   const teams = r.teams || [], asked = teams.filter((p) => p.state === "asked"), others = teams.filter((p) => p.state !== "asked");
   const waiting = (p) => (p.team || []).filter((x) => x.state === "asked").map((x) => x.name || x.email).join(", ");
   $("#view").innerHTML = `<div class="fmwrap"><div class="fmhd"><h1>${esc(t("bkTitle"))}</h1><button class="btn primary" id="bkNew">${icon("plus")}<span>${esc(t("bkNew"))}</span></button></div>
