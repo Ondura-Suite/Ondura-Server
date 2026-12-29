@@ -2444,8 +2444,10 @@ body:has(.dxselbar) .toast { bottom: 96px; }
 @media (max-width: 1100px) { .dxgrid.doc { grid-template-columns: 240px minmax(0, 1fr); } .dxgrid.doc .dxdoc { position: fixed; inset: 56px 0 0 auto; width: min(560px, 100%); z-index: 40; box-shadow: var(--shadow-pop); } }
 @media (max-width: 760px) {
   .dxgrid, .dxgrid.doc { grid-template-columns: minmax(0, 1fr); }
-  .dxside { display: none; }
-  .dxgrid.side .dxside { display: flex; position: fixed; inset: 56px auto 0 0; width: min(300px, 86vw); z-index: 45; background: var(--surface-solid); box-shadow: var(--shadow-pop); }
+  .dxside { display: none; position: fixed; inset: 56px auto 0 0; width: min(300px, 86vw); z-index: 45; background: var(--surface-solid); box-shadow: var(--shadow-pop); }
+  .dxgrid.side .dxside { display: flex; }
+  .dxgrid::before { content: ""; position: fixed; inset: 52px 0 0 0; z-index: 44; background: rgba(0, 0, 0, .28); opacity: 0; visibility: hidden; }
+  .dxgrid.side::before { opacity: 1; visibility: visible; }
   .dxmenu { display: grid; }
   .dxgrid.doc .dxdoc { inset: 56px 0 0 0; width: 100%; }
   .dxprev { height: 46vh; }
@@ -23839,7 +23841,7 @@ function dxSide() {
       <button class="btn ghost" id="dxLearn">${icon("refresh")}<span>${esc(t("dxLearning"))}</span></button>
       ${dms.archive === me.id ? `<button class="btn ghost" id="dxShareArch">${icon("share")}<span>${esc(t("dxShareArchive"))}</span></button>` : `<button class="btn ghost" id="dxLeave">${icon("close")}<span>${esc(t("dxLeave"))}</span></button>`}</div>`;
   const arch = $("#dxArch"); if (arch) arch.onchange = guard(async () => { dms.archive = +arch.value; dms.view = "inbox"; dms.correspondent = dms.type = null; dms.tags = []; dms.sel.clear(); dxCloseDoc(); await dxLoadArchives(); await dxLoadLabels(); dxSide(); dxList(); });
-  box.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => { dms.view = b.dataset.view; dms.correspondent = dms.type = null; dms.tags = []; dms.sel.clear(); dms.side = false; dxSide(); dxList(); });
+  box.querySelectorAll("[data-view]").forEach((b) => b.onclick = () => { dms.view = b.dataset.view; dms.correspondent = dms.type = null; dms.tags = []; dms.sel.clear(); dxDrawer(false); dxSide(); dxList(); });
   box.querySelectorAll("[data-lab]").forEach((b) => {
     b.onclick = () => {
       const id = +b.dataset.lab, k = b.dataset.kind;
@@ -23847,7 +23849,7 @@ function dxSide() {
       if (k === "correspondent") dms.correspondent = dms.correspondent === id ? null : id;
       else if (k === "type") dms.type = dms.type === id ? null : id;
       else dms.tags = dms.tags.includes(id) ? dms.tags.filter((x) => x !== id) : [...dms.tags, id];
-      dms.side = false; dxSide(); dxList();
+      dxDrawer(false); dxSide(); dxList();
     };
     if (write) b.oncontextmenu = (ev) => { ev.preventDefault(); const l = dxLabel(+b.dataset.lab); openMenu(ev, [{ ic: "edit", label: t("fmEditBtn"), fn: () => dxEditLabel(l) }, { ic: "trash", label: t("delete"), danger: true, fn: () => dxDeleteLabel(l) }]); };
   });
@@ -23857,6 +23859,12 @@ function dxSide() {
   $("#dxLearn").onclick = () => dxLearning();
   const sh = $("#dxShareArch"); if (sh) sh.onclick = () => dxShare(0, t("dxShareArchive"));
   const lv = $("#dxLeave"); if (lv) lv.onclick = guard(async () => { if (!confirm(t("dxLeaveAsk"))) return; await api("POST", "/dms/share/delete", { archive: dms.archive, doc: 0, user: me.id }); dms.archive = me.id; renderDms(); });
+}
+// On phones the views and labels are a drawer over the list.
+function dxDrawer(open) {
+  const grid = $(".dxgrid"); if (!grid) return;
+  dms.side = open; grid.classList.toggle("side", open);
+  grid.onclick = (e) => { if (e.target === grid) dxDrawer(false); };
 }
 async function dxList(more) {
   const main = $("#dxMain"); if (!main) return;
@@ -23904,7 +23912,7 @@ function dxDrawList() {
     <div id="dxSel"></div>`;
   let timer;
   $("#dxQ").oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => { dms.q = e.target.value.trim(); if (dms.view === "inbox" && dms.q) dms.view = "all"; dxList(); }, 300); };
-  $("#dxSideBtn").onclick = () => { dms.side = !dms.side; $(".dxgrid").classList.toggle("side", dms.side); };
+  $("#dxSideBtn").onclick = () => dxDrawer(!dms.side);
   const so = $("#dxSort"); if (so) so.onchange = () => { dms.sort = so.value; dms.asc = so.value === "title" || so.value === "correspondent"; dxList(); };
   const di = $("#dxDir"); if (di) di.onclick = () => { dms.asc = !dms.asc; dxList(); };
   const em = $("#dxEmpty"); if (em) em.onclick = guard(async () => { if (!confirm(t("confirmEmptyBin"))) return; await api("POST", "/dms/trash/empty", { archive: dms.archive }); dxList(); });
