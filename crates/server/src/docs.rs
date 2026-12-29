@@ -531,6 +531,17 @@ footer { margin-top: 18px; color: var(--muted); font-size: 12.5px; text-align: c
 #results small { display: block; color: var(--muted); } #results mark { background: color-mix(in srgb, var(--tint) 30%, transparent); color: inherit; border-radius: 3px; }
 @media (max-width: 1150px) { .layout { grid-template-columns: 230px minmax(0, 1fr); } nav.toc { display: none; } }
 @media (max-width: 800px) { header .brand span { display: none; } #q { width: auto; flex: 1; min-width: 0; } header .sp { display: none; } .layout { display: block; } nav.pages { display: none; position: fixed; align-self: stretch; top: 53px; left: 0; bottom: 0; width: 270px; max-height: none; background: var(--solid); box-shadow: 0 28px 56px -14px var(--shade); z-index: 6; } nav.pages.open { display: block; } #menu { display: block; } main { padding: 14px; } article { padding: 20px; } }
+/* One guide fades into the next; the search results and (on phones) the list of guides open and close. */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition { navigation: auto; }
+  nav.pages a, #results a, nav.toc a { transition: background-color .14s ease, color .14s ease; } article .anchor { transition: opacity .14s ease; }
+  #results { transform-origin: 90% 0; transition: opacity .14s ease, transform .22s cubic-bezier(.25, 1, .5, 1), display .14s allow-discrete; } #results[style*="none"] { opacity: 0; transform: scale(.96); }
+  @starting-style { #results { opacity: 0; transform: scale(.94); } }
+}
+@media (max-width: 800px) and (prefers-reduced-motion: no-preference) {
+  nav.pages { transform: translateX(-102%); transition: transform .2s cubic-bezier(.4, 0, 1, .7), display .2s allow-discrete; } nav.pages.open { transform: none; transition: transform .34s cubic-bezier(.25, 1, .5, 1), display .34s allow-discrete; }
+  @starting-style { nav.pages.open { transform: translateX(-102%); } }
+}
 @media print { header, nav { display: none !important; } .layout { display: block; } main { padding: 0; } body::before { display: none; } article { box-shadow: none; padding: 0; } }
 "##;
 

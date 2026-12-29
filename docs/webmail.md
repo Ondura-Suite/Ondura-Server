@@ -172,6 +172,11 @@ The icons are one line set (24 px grid, 1.5 px stroke) in
 `webmail/icons.js`, which the server puts into the web app and the Admin
 Center.
 
+Menus, dialogs, panels and pages open and close with a short movement, and
+lists show what came, what went and what changed places. Whoever has told
+their system to do without (*Reduce motion*, on Windows *Animation effects*)
+gets none of it.
+
 ## What it does
 
 **Mail** — folders with unread counts, message list with search across all mail

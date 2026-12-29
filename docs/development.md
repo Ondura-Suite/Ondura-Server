@@ -289,6 +289,43 @@ writes them together with the app logos. A new one also needs its name in
 Pages outside the two apps, such as signing in the desktop app or releasing a
 quarantined message, have no script and are built with `cardpage::html`.
 
+## Movement in the pages
+
+Menus, dialogs, side panels and notices open from where they were asked for
+and leave again, lists show what came, what went and what changed places, and
+the sign of the chosen entry glides to the next one. The code of the pages
+needs nothing for it: it puts things into the page and takes them out as if
+nothing moved. `webmail/motion.js` watches the page and adds the movement;
+`webmail/motion.css` has the curves and what answers the pointer. The server
+puts both into the web app and the Admin Center.
+
+What moves is listed once per page, in `motion.watch({…})` at the end of its
+script. Something new only needs an entry there:
+
+- a menu, dialog, panel or notice: its class under `surfaces`, with the kind
+  it belongs to (`menu`, `card`, `dialog`, `side`, `veil`, `full`, `sheet`,
+  `note`);
+- a list: its container, its rows, what names a row (`key`, never the place in
+  the list) and what the list shows (`show`: another folder comes in row by
+  row, the same one moves);
+- the chosen entry of a navigation or a row of tabs: a mark, drawn with
+  `::before` or `::after` so that it can glide while the text stays;
+- a part of the page whose content is replaced as a whole: a frame.
+
+Rules for it:
+
+- What closes is out of the page at once. What is seen leaving is a copy
+  (`data-ghost`) that can't be clicked and has no ids. So surfaces are styled
+  by class, not by id, and code that looks for one that may still be leaving
+  asks for `:not([data-ghost])`.
+- Drawn again isn't opened: what refreshes itself every few seconds stays
+  still, and nothing moves while nobody does anything.
+- Only `transform` and `opacity` move. Inside something that scrolls nothing
+  reaches beyond the right or the lower edge, or a scroll bar flashes up.
+  Hovering uses `translate` and `scale`, since `transform` belongs to
+  `motion.js`.
+- Who has told their system to show less movement gets none.
+
 ## Documentation
 
 The guides in `docs/` (and the README as the overview) are the documentation

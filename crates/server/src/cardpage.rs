@@ -22,6 +22,13 @@ button:hover, .button:hover { filter: brightness(1.07); text-decoration: none; }
 input:focus-visible, button:focus-visible, a:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
 .hint { color: var(--muted); } .fine { color: var(--muted); font-size: 12.5px; } .error { color: var(--danger); font-size: 13.5px; }
 .box { margin: 0 0 16px; padding: 12px 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--field); overflow-wrap: anywhere; } .box div { margin-top: 3px; color: var(--muted); font-size: 13px; }
+/* The pane rises and the shape comes out from behind it, as on the sign-in page. */
+@media (prefers-reduced-motion: no-preference) {
+  main { animation: rise .42s cubic-bezier(.25, 1, .5, 1); } body::before { animation: behind 1s cubic-bezier(.25, 1, .5, 1) .08s backwards; }
+  button, .button { transition: filter .14s ease, scale .24s cubic-bezier(.34, 1.45, .64, 1); } button:active, .button:active { scale: .97; }
+}
+@keyframes rise { from { opacity: 0; transform: translateY(16px) scale(.97); } }
+@keyframes behind { from { opacity: 0; transform: translate(-50%, -50%) scale(.86); } }
 "##;
 
 /// The page: `heading` is plain text, `body` is HTML.

@@ -192,7 +192,10 @@ nav.side a {
   color: var(--text); text-decoration: none; position: relative; margin-bottom: 2px;
 }
 nav.side a:hover { background: var(--surface-hover); }
-nav.side a.active, nav.side a.active:hover { background: var(--surface); box-shadow: var(--chip); font-weight: 600; }
+/* The pane of the open entry is painted behind it, so it can glide from one entry to the next (motion.js). */
+nav.side, .acctnav { isolation: isolate; }
+nav.side a.active, nav.side a.active:hover, .acctnav a.active, .acctnav a.active:hover { background: none; font-weight: 600; }
+nav.side a.active::after, .acctnav a.active::after { content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; background: var(--surface); box-shadow: var(--chip); }
 nav.side a.active::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--marker); }
 nav.side svg { width: 18px; height: 18px; color: var(--tint); flex: none; }
 nav.side .group { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 14px 12px 6px; }
@@ -264,7 +267,6 @@ a.btn { color: inherit; text-decoration: none; }
 .acct { display: grid; grid-template-columns: 216px minmax(0, 1fr); gap: 20px; align-items: start; }
 .acctnav a { display: flex; align-items: center; gap: 12px; padding: 8px 12px; margin-bottom: 2px; border-radius: 9px; color: var(--text); text-decoration: none; position: relative; }
 .acctnav a:hover { background: var(--surface-hover); }
-.acctnav a.active, .acctnav a.active:hover { background: var(--surface); box-shadow: var(--chip); font-weight: 600; }
 .acctnav a.active::before { content: ""; position: absolute; left: 0; top: 9px; bottom: 9px; width: 3px; border-radius: 2px; background: var(--marker); }
 .acctnav svg { width: 18px; height: 18px; color: var(--tint); flex: none; }
 .acctnav .group { font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); padding: 14px 12px 6px; }
@@ -340,8 +342,8 @@ body.ro main .btn.primary, body.ro main .btn.danger, body.ro #overlay .foot .btn
 .hint { color: var(--muted); font-size: 13px; margin: 3px 0 0; }
 .switch { position: relative; width: 42px; height: 24px; flex: none; }
 .switch input { opacity: 0; width: 0; height: 0; }
-.switch span { position: absolute; inset: 0; background: var(--border); border-radius: 999px; transition: .15s; cursor: pointer; }
-.switch span::before { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: .15s; }
+.switch span { position: absolute; inset: 0; background: var(--border); border-radius: 999px; cursor: pointer; }
+.switch span::before { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 9px; background: #fff; }
 .switch input:checked + span { background: var(--button); }
 .switch input:checked + span::before { transform: translateX(18px); }
 table.kv { width: 100%; border-collapse: collapse; }
@@ -377,9 +379,7 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
 .panel {
   position: fixed; top: 0; right: 0; bottom: 0; width: 560px; max-width: 100vw; z-index: 90;
   background: var(--surface-solid); box-shadow: var(--shadow-pop); display: flex; flex-direction: column;
-  animation: slide .18s ease-out;
 }
-@keyframes slide { from { transform: translateX(30px); opacity: 0; } }
 .panel .head { padding: 20px 24px 8px; display: flex; gap: 12px; align-items: flex-start; }
 .panel .head h2 { margin: 0; font-size: 20px; font-weight: 600; word-break: break-all; }
 .panel .head .close { margin-left: auto; }
@@ -418,10 +418,11 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
     position: fixed; top: 0; bottom: 0; left: 0; z-index: 95; width: min(300px, 86vw);
     padding: calc(12px + env(safe-area-inset-top)) 10px calc(16px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
     background: var(--surface-solid); box-shadow: var(--shadow-pop);
-    transform: translateX(-105%); transition: transform .2s ease-out; visibility: hidden;
+    transform: translateX(-105%); visibility: hidden;
   }
   body.navopen nav.side { transform: none; visibility: visible; }
-  body.navopen .navscrim { display: block; position: fixed; inset: 0; z-index: 94; background: rgba(0,0,0,.25); }
+  .navscrim { position: fixed; inset: 0; z-index: 94; background: rgba(0,0,0,.25); }
+  body.navopen .navscrim { display: block; }
   nav.side a { padding: 11px 12px; }
   main { padding: 16px 14px calc(32px + env(safe-area-inset-bottom)); }
   main h1 { font-size: 21px; }
@@ -496,6 +497,36 @@ code, .mono { font-family: "Cascadia Code", "SFMono-Regular", Consolas, monospac
 .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 0 14px; }
 /* Search fields are type=search (password managers skip them); keep the app's own look. */
 input[type=search] { -webkit-appearance: none; appearance: none; }
+
+/* ---------- movement ----------
+   What answers the pointer; what opens, closes and changes places is moved
+   by motion.js (the list of it is at the end of the script). */
+@media (prefers-reduced-motion: no-preference) {
+  nav.side a, .acctnav a, table.list tbody tr, .pill, .mgropt, .chip, .devcard, .rolegrid .seg label { transition: background-color .14s ease, color .14s ease, border-color .14s ease, box-shadow .2s ease; }
+  :is(nav.side a, .acctnav a) > svg { transition: scale .3s var(--pop); }
+  :is(nav.side a, .acctnav a):hover > svg { scale: 1.12; }
+  /* Tiles that lead somewhere rise a little and give way when pressed. */
+  :is(.trtile, a.tile, a.devcard) { transition: background-color .16s ease, box-shadow .26s ease, translate .26s var(--arrive), scale .26s var(--arrive); }
+  :is(.trtile, a.tile, a.devcard):hover { translate: 0 -2px; }
+  :is(.trtile, a.tile, a.devcard, .pill):active { scale: .98; }
+  /* A switch: the knob stretches while it is pressed. */
+  .switch span { transition: background .2s ease; }
+  .switch span::before { transition: transform .26s var(--move), width .16s ease; }
+  .switch:active input:not(:disabled) + span::before { width: 22px; }
+  .switch:active input:checked:not(:disabled) + span::before { transform: translateX(14px); }
+  .bar > div { transition: width .5s var(--move); }
+  /* The sign-in page: the shape behind comes out from under the pane. */
+  #login::before { animation: behind 1s var(--arrive) .08s backwards; }
+}
+@keyframes behind { from { opacity: 0; transform: translate(-50%, -50%) scale(.86); } }
+@media (max-width: 860px) and (prefers-reduced-motion: no-preference) {
+  /* The navigation slides in from the left and out again. */
+  nav.side { transition: transform .2s var(--leave), visibility .2s; }
+  body.navopen nav.side { transition: transform .34s var(--arrive), visibility .34s; }
+  .navscrim { opacity: 0; transition: opacity .2s ease, display .2s allow-discrete; }
+  body.navopen .navscrim { opacity: 1; }
+  @starting-style { body.navopen .navscrim { opacity: 0; } }
+}
 </style>
 <!--ondura:icons-->
 <script>
@@ -1305,7 +1336,7 @@ function markLang() {
   document.querySelectorAll("[data-theme]").forEach((b) => b.classList.toggle("on", b.dataset.theme === theme));
 }
 // Shared with the web app and every other Ondura host of the domain.
-document.querySelectorAll("[data-theme]").forEach((b) => b.addEventListener("click", () => { ondApplyTheme(b.dataset.theme); markLang(); }));
+document.querySelectorAll("[data-theme]").forEach((b) => b.addEventListener("click", () => motion.fade(() => { ondApplyTheme(b.dataset.theme); markLang(); })));
 $("#langSel").addEventListener("change", guard(async () => {
   const l = pickLang($("#langSel").value); if (!l) return;
   await loadLang(l); lang = l;
@@ -3310,6 +3341,50 @@ async function pageAudit() {
     a.href = URL.createObjectURL(new Blob(["\ufeff" + r.csv], { type: "text/csv;charset=utf-8" }));
     a.download = "audit-" + new Date().toISOString().slice(0, 10) + ".csv";
     document.body.appendChild(a); a.click(); a.remove();
+  });
+}
+
+// ------------------------------------------------------------ movement
+// What moves when it opens, closes, is drawn anew or changes places; how is
+// said in motion.js.
+{
+  const text = (sel) => (box) => { const e = box.querySelector(sel); return e ? e.textContent : ""; };
+  // The page as its heading says it: the address changes before the page does.
+  const title = () => text("h1")($("#main")), section = () => title() + "|" + text(".acctpane > h2")($("#main"));
+  let last = null, visit = 0;
+  const opened = () => { const now = title(); if (now !== last) { last = now; visit++; } return visit; };
+  const glide = (box, on, parts, show) => ({ box, on, parts, show });
+  // A line is drawn from left to right, a bar grows to its value.
+  const DRAWN = [{ clipPath: "inset(0 100% 0 0)", offset: 0 }, { clipPath: "inset(0 0 0 0)", offset: 1 }];
+  const GROWN = [{ transform: "scaleX(0)", transformOrigin: "0 50%", offset: 0 }, { transformOrigin: "0 50%", offset: 1 }];
+  motion.watch({
+    surfaces: { menu: [".menu", ".mgrlist"], side: [".panel"], card: [".askbox"], veil: [".scrim", "#login"], note: [".toast"] },
+    inside: { "#login": ".card" },
+    layers: ["#overlay"],
+    lists: [
+      { box: "#nav", row: "a", key: (e) => e.getAttribute("href"), show: () => 0 },
+      { box: "#main table.list tbody", row: "tr", key: (e) => e.dataset.id || e.textContent.slice(0, 160), show: opened },
+      { box: ".chips", row: ".chip", key: (e) => e.textContent, show: section, quiet: true, grid: true },
+    ],
+    marks: [
+      glide("#nav", "a.active", ["::before", "::after"]),
+      glide(".acctnav", "a.active", ["::before", "::after"], title),
+      glide(".panel .tabs", "button.on", ["::after"]),
+    ],
+    frames: [
+      { box: "#main", show: title, parts: "#main > :not(.tiles), #main > .tiles > .tile", step: 35, most: 10, from: "translateY(-8px)" },
+      { box: "#main", show: () => title() + "|" + (($("#trPeriod .on") || {}).dataset || {}).p, parts: ".trtile .spark", steps: DRAWN, ms: 800 },
+      { box: "#sysTiles", show: opened, parts: ".tile", step: 35, from: "translateY(-8px)" },
+      { box: "#sysTiles", show: opened, parts: ".spark", steps: DRAWN, ms: 800 },
+      { box: "#sysTiles", show: opened, parts: ".bar > div", steps: GROWN, ms: 700 },
+      { box: ".acctpane", show: section, parts: ".acctpane > h2", from: "translateY(-6px)" },
+      { box: "#acContent", show: section, step: 25, most: 10, from: "translateY(-6px)" },
+      { box: "#panelContent", quiet: true, show: () => [...document.querySelectorAll(".panel .tabs button")].findIndex((b) => b.classList.contains("on")), way: (now, was) => Math.sign(now - was), whole: true },
+    ],
+    counts: [
+      { box: "#login", num: "#loginError", shake: ".card" },
+      { box: "#main", item: ".trtile", key: "oc", num: ".value", steps: [{ opacity: 0, transform: "translateY(8px)", offset: 0 }] },
+    ],
   });
 }
 
