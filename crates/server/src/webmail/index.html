@@ -2447,7 +2447,7 @@ body:has(.dxselbar) .toast { bottom: 96px; }
 .dxwarn { display: flex; gap: 6px; align-items: flex-start; } .dxwarn svg { width: 14px; height: 14px; flex: none; margin-top: 2px; }
 .att .attdx { margin-left: 4px; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 5px; border: 0; background: transparent; color: var(--muted); cursor: pointer; vertical-align: middle; }
 .att .attdx:hover { background: var(--surface-hover); color: var(--text); } .att .attdx svg { width: 14px; height: 14px; }
-@media (max-width: 1100px) { .dxgrid.doc { grid-template-columns: 240px minmax(0, 1fr); } .dxgrid.doc .dxdoc { position: fixed; inset: 56px 0 0 auto; width: min(560px, 100%); z-index: 40; box-shadow: var(--shadow-pop); } }
+@media (max-width: 1100px) { .dxgrid.doc { grid-template-columns: 240px minmax(0, 1fr); } .dxgrid.doc .dxdoc { position: fixed; inset: 56px 0 0 auto; width: min(560px, 100%); z-index: 40; background: var(--surface-solid); box-shadow: var(--shadow-pop); } }
 @media (max-width: 760px) {
   .dxgrid, .dxgrid.doc { grid-template-columns: minmax(0, 1fr); }
   .dxside { display: none; position: fixed; inset: 56px auto 0 0; width: min(300px, 86vw); z-index: 45; background: var(--surface-solid); box-shadow: var(--shadow-pop); }
