@@ -20611,7 +20611,18 @@ function presNoteDialog() {
 }
 // Meet's keyboard shortcuts, as in Teams (the browser keeps Ctrl+N and
 // Ctrl+1…9 for itself, so the Teams-for-the-web keys work too).
-function meetGo(sec) { if ((chatState.section || "chat") !== sec) { chatState.section = sec; renderChat(); } }
+function meetGo(sec) {
+  if ((chatState.section || "chat") === sec) return;
+  chatState.section = sec;
+  if (sec === "settings") chatState.setOpen = false;
+  // A channel belongs to Teams: Chat goes on with the chat that was open there.
+  const known = (id) => chatState.list.find((c) => c.id === id);
+  if (sec === "chat" && (known(chatState.current) || {}).kind === "channel") {
+    chatState.current = known(chatState.lastChat) ? chatState.lastChat : null;
+    history.replaceState({}, "", appPath("chat", chatState.current ? { chat: chatState.current } : {}));
+  }
+  renderChat();
+}
 addEventListener("keydown", (e) => {
   if (view !== "chat") return;
   const ctrl = e.ctrlKey || e.metaKey, k = e.key.length === 1 ? e.key.toLowerCase() : e.key, code = e.code || "";
@@ -20995,12 +21006,7 @@ async function renderChat() {
       <button class="meetrailbtn ${sec === "settings" ? "on" : ""}" data-msec="settings" title="${esc(t("mtSettings"))} (Strg+,)">${icon("settings")}<span>${esc(t("mtSettingsShort"))}</span></button>
       <button class="meetrailme" id="presMine" title="${esc(t("presMine"))}"><span class="presav">${meAv}<i class="presdot ${presence.me ? presence.me.status : ""}" data-pme></i></span></button>
     </nav><div class="meetbody" id="meetBody"></div></div>`;
-  $("#view").querySelectorAll("[data-msec]").forEach((b) => b.onclick = () => {
-    if (chatState.section === b.dataset.msec || (!chatState.section && b.dataset.msec === "chat")) return;
-    chatState.section = b.dataset.msec;
-    if (b.dataset.msec === "settings") chatState.setOpen = false;
-    renderChat();
-  });
+  $("#view").querySelectorAll("[data-msec]").forEach((b) => b.onclick = () => meetGo(b.dataset.msec));
   $("#presMine").onclick = presenceMenu;
   if (sec === "calendar") return renderMeetCalendar();
   if (sec === "teams") return renderMeetTeams();
@@ -21484,6 +21490,7 @@ async function openChat(id, quiet) {
   if (local) { d = local; d.local = false; }
   else try { d = await api("GET", "/chat?id=" + id); } catch (e) { if (!quiet) toast(e.message, true); chatState.current = null; drawChatList(); return; }
   chatState.data = d;
+  if (d.chat.kind !== "channel") chatState.lastChat = id;
   presCatchUp();
   const c = Object.assign({}, d.chat, { members: d.members, picture: d.picture || "" });
   // Someone from another organisation (another Ondura server): text only.
