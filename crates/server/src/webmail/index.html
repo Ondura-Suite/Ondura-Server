@@ -5116,12 +5116,12 @@ function openCategoryApplyMenu(anchor, onPick) {
   closeMenu();
   const r = anchor.getBoundingClientRect();
   const m = document.createElement("div"); m.id = "ctxMenu"; m.className = "glass ctxmenu catpick";
-  m.style.cssText = `position:fixed;top:${Math.min(r.bottom + 4, innerHeight - 320)}px;left:${Math.min(r.left, innerWidth - 260)}px;z-index:70`;
+  m.style.cssText = `position:fixed;top:${r.bottom + 4}px;left:${Math.min(r.left, innerWidth - 260)}px;z-index:70`;
   const rows = categories.length
     ? categories.map((c) => `<div class="catrow" data-cat="${esc(c.name)}"><span class="cdot" style="background:${CATEGORY_COLORS[c.color] || "#8a93a2"}"></span><span class="nm">${esc(c.name)}</span></div>`).join("")
     : `<div style="padding:10px 12px;color:var(--muted);font-size:13px">${esc(t("noCategories"))}</div>`;
   m.innerHTML = rows + `<div class="ctxsep"></div><div class="catrow" data-mgr="1"><span class="cdot" style="background:transparent">${icon("settings")}</span><span class="nm">${esc(t("manageCategories"))}</span></div>`;
-  document.body.appendChild(m);
+  document.body.appendChild(m); fitMenu(m);
   m.querySelectorAll("[data-cat]").forEach((el) => el.onclick = guard(async () => { closeMenu(); await onPick(el.dataset.cat); }));
   m.querySelector("[data-mgr]").onclick = (e) => { e.stopPropagation(); closeMenu(); openCategoryManager(); };
   armMenuClose();
@@ -5132,9 +5132,15 @@ function openMoveMenu(anchor, onPick) {
   const m = document.createElement("div"); m.id = "ctxMenu"; m.className = "glass ctxmenu";
   m.style.cssText = `position:fixed;top:${r.bottom + 4}px;left:${Math.min(r.left, innerWidth - 220)}px;z-index:60;min-width:200px;max-height:60vh;overflow:auto;padding:6px`;
   m.innerHTML = mailFolders().filter((f) => !curFolder || f.id !== curFolder.id).map((f) => `<div class="navitem" data-fid="${f.id}">${icon(f.role || "folder")}<span>${esc(folderLabel(f))}</span></div>`).join("");
-  document.body.appendChild(m);
+  document.body.appendChild(m); fitMenu(m);
   m.querySelectorAll("[data-fid]").forEach((e) => e.onclick = guard(async () => { closeMenu(); await onPick(+e.dataset.fid); }));
   armMenuClose();
+}
+// A menu that would reach out of the window moves up or to the left.
+function fitMenu(m) {
+  const box = m.getBoundingClientRect();
+  if (box.bottom > innerHeight - 8) m.style.top = Math.max(8, innerHeight - 8 - box.height) + "px";
+  if (box.right > innerWidth - 8) m.style.left = Math.max(8, innerWidth - 8 - box.width) + "px";
 }
 // A menu closes on the next click elsewhere. Only one such listener is ever
 // waiting, and it only closes the menu it was set up for, so a click that
@@ -5426,12 +5432,7 @@ function openMsgContext(ev, id) {
     { sep: true },
     { ic: "trash", label: t("delete"), danger: true, fn: () => actDelete(id) },
   ].filter(Boolean);
-  const m = document.createElement("div"); m.id = "ctxMenu"; m.className = "glass ctxmenu";
-  m.style.cssText = `position:fixed;top:${Math.min(ev.clientY, innerHeight - 340)}px;left:${Math.min(ev.clientX, innerWidth - 230)}px;z-index:70;min-width:212px;padding:6px`;
-  m.innerHTML = items.map((x, i) => x.sep ? '<div class="ctxsep"></div>' : `<div class="navitem ${x.danger ? "danger" : ""}" data-i="${i}">${icon(x.ic)}<span>${esc(x.label)}</span></div>`).join("");
-  document.body.appendChild(m);
-  m.querySelectorAll("[data-i]").forEach((el) => el.onclick = guard(async () => { const fn = items[+el.dataset.i].fn; closeMenu(); await fn(); }));
-  armMenuClose();
+  openMenu(ev, items);
 }
 // Popup to toggle categories on a message (stays open for multiple toggles).
 function openCategoryPicker(anchor, current, onToggle) {
@@ -5439,12 +5440,12 @@ function openCategoryPicker(anchor, current, onToggle) {
   const r = anchor.getBoundingClientRect ? anchor.getBoundingClientRect() : { bottom: anchor.clientY || 120, left: anchor.clientX || 120 };
   const set = new Set(current || []);
   const m = document.createElement("div"); m.id = "ctxMenu"; m.className = "glass ctxmenu catpick";
-  m.style.cssText = `position:fixed;top:${Math.min(r.bottom + 4, innerHeight - 340)}px;left:${Math.min(r.left, innerWidth - 260)}px;z-index:70`;
+  m.style.cssText = `position:fixed;top:${r.bottom + 4}px;left:${Math.min(r.left, innerWidth - 260)}px;z-index:70`;
   const rows = categories.length
     ? categories.map((c) => `<div class="catrow" data-cat="${esc(c.name)}"><span class="cdot" style="background:${CATEGORY_COLORS[c.color] || "#8a93a2"}"></span><span class="nm">${esc(c.name)}</span><span class="ck">${set.has(c.name) ? "✓" : ""}</span></div>`).join("")
     : `<div style="padding:10px 12px;color:var(--muted);font-size:13px">${esc(t("noCategories"))}</div>`;
   m.innerHTML = rows + `<div class="ctxsep"></div><div class="catrow" data-mgr="1"><span class="cdot" style="background:transparent">${icon("settings")}</span><span class="nm">${esc(t("manageCategories"))}</span></div>`;
-  document.body.appendChild(m);
+  document.body.appendChild(m); fitMenu(m);
   m.querySelectorAll("[data-cat]").forEach((el) => el.onclick = guard(async (e) => {
     e.stopPropagation();
     const name = el.dataset.cat;
@@ -10390,13 +10391,10 @@ function openMenu(ev, items) {
   closeMenu();
   items = items.filter(Boolean);
   const m = document.createElement("div"); m.id = "ctxMenu"; m.className = "glass ctxmenu";
-  m.style.cssText = `position:fixed;top:${Math.max(8, Math.min(ev.clientY, innerHeight - 40 - items.length * 38))}px;left:${Math.max(8, Math.min(ev.clientX, innerWidth - 230))}px;z-index:120;min-width:200px;padding:6px;max-height:calc(100vh - 16px);max-width:calc(100vw - 16px);box-sizing:border-box;overflow:auto`;
+  m.style.cssText = `position:fixed;top:${Math.max(8, ev.clientY)}px;left:${Math.max(8, Math.min(ev.clientX, innerWidth - 230))}px;z-index:120;min-width:200px;padding:6px;max-height:calc(100vh - 16px);max-width:calc(100vw - 16px);box-sizing:border-box;overflow:auto`;
   // `{ emojis, fn }` is a row of emoji buttons (fn gets the one picked).
   m.innerHTML = items.map((x, i) => x.sep ? '<div class="ctxsep"></div>' : x.emojis ? `<div class="ctxemojis">${x.emojis.map((e, k) => `<button data-i="${i}" data-k="${k}" title="${esc(x.label || "")}">${e}</button>`).join("")}</div>` : `<div class="navitem ${x.danger ? "danger" : ""}" data-i="${i}">${icon(x.ic)}<span>${esc(x.label)}</span></div>`).join("");
-  document.body.appendChild(m);
-  const box = m.getBoundingClientRect();
-  if (box.bottom > innerHeight - 8) m.style.top = Math.max(8, innerHeight - 8 - box.height) + "px";
-  if (box.right > innerWidth - 8) m.style.left = Math.max(8, innerWidth - 8 - box.width) + "px";
+  document.body.appendChild(m); fitMenu(m);
   m.querySelectorAll("[data-i]").forEach((el) => el.onclick = guard(async () => { const x = items[+el.dataset.i]; closeMenu(); await (x.emojis ? x.fn(x.emojis[+el.dataset.k]) : x.fn()); }));
   armMenuClose();
 }
