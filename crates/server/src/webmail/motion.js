@@ -297,7 +297,7 @@ const motion = (() => {
   // the first time. `steps`: movement of its own. A box with `data-stale`
   // still holds what it showed before.
   function settleFrame(F, box, moves) {
-    if (!box.firstElementChild || box.hasAttribute("data-stale")) return;
+    if (!box.firstElementChild || box.hasAttribute("data-stale") || box.firstElementChild.hasAttribute("data-away")) return;
     const show = F.show(box), was = F.shown;
     F.shown = show; F.el = box;
     if (was === show || show === null || was === undefined && F.quiet) return;
@@ -393,8 +393,40 @@ const motion = (() => {
     const now = el.getBoundingClientRect();
     if (able() && r.width && now.width) run(el, stretch(r.left - now.left, r.top - now.top, r.width / now.width, r.height / now.height), { duration: 340, easing: MOVE });
   }
+  // The page around a box changes at once (a side bar comes or goes), while
+  // what the box is to show is still on its way from the server. What it holds
+  // doesn't jump aside with the rest: it stays where it stood and fades. The
+  // next content replaces it; if none comes, it is shown again. `bar`: a side
+  // bar that goes with it (a copy of it fades, itself it is hidden at once).
+  function recede(box, bar) {
+    const kids = [...box.children], b = bar && able() && bar.getBoundingClientRect();
+    if (b && b.width && getComputedStyle(bar).position !== "fixed") {
+      const { ghost, back } = copy(bar), look = getComputedStyle(bar);
+      ghost.style.cssText = `position:fixed;box-sizing:border-box;overflow:hidden;isolation:isolate;display:${look.display};flex-direction:${look.flexDirection};gap:${look.gap};padding:${look.padding};left:${b.left}px;top:${b.top}px;width:${b.width}px;height:${b.height}px`;
+      document.body.append(ghost);
+      for (const [e, [x, y]] of back) { e.scrollLeft = x; e.scrollTop = y; }
+      run(ghost, [{ opacity: 0, offset: 1 }], { duration: 140, easing: "ease-out", fill: "forwards" });
+      setTimeout(() => ghost.remove(), 140);
+    }
+    if (!able() || !kids.length || kids[0].hasAttribute("data-away")) return;
+    const look = getComputedStyle(box), pane = document.createElement("div"), v = box.getBoundingClientRect();
+    const at = [v, ...kids.map((e) => e.getBoundingClientRect())], was = kids.map((e) => [e.style.cssText, e.inert]);
+    pane.style.cssText = `background:${look.backgroundImage} ${look.backgroundColor};box-shadow:${look.boxShadow};border-radius:${look.borderRadius}`;
+    box.prepend(pane);
+    const fades = [pane, ...kids].map((e, i) => {
+      const r = at[i], over = [v.top - r.top, r.right - v.right, r.bottom - v.bottom, v.left - r.left].map((d) => Math.max(0, d));
+      e.setAttribute("data-away", ""); e.inert = true;
+      e.style.cssText += `;position:fixed;margin:0;box-sizing:border-box;left:${r.left}px;top:${r.top}px;width:${r.width}px;height:${r.height}px;max-width:none` + (over.some((d) => d > 1) ? `;clip-path:inset(${over.map((d) => d + "px").join(" ")})` : "");
+      return run(e, [{ opacity: 0, offset: 1 }], { duration: 140, easing: "ease-out", fill: "forwards" });
+    });
+    setTimeout(() => {
+      if (!pane.isConnected) return;
+      pane.remove(); for (const f of fades) f.cancel();
+      kids.forEach((e, i) => { e.removeAttribute("data-away"); [e.style.cssText, e.inert] = was[i]; });
+    }, 5000);
+  }
   // The whole page fades from one look to another (theme, accent colour).
   // One that comes before the last has ended ends that one at once; its change is made all the same.
   function fade(change) { if (able() && document.startViewTransition) document.startViewTransition(change).ready.catch(() => {}); else change(); }
-  return { watch, able, run, resize, fade, ARRIVE, LEAVE, MOVE, POP };
+  return { watch, able, run, resize, recede, fade, ARRIVE, LEAVE, MOVE, POP };
 })();

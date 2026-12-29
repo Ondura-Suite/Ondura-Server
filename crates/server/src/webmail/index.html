@@ -875,7 +875,7 @@ html.popout #body { grid-template-columns: minmax(0, 1fr) !important; }
 /* Panes float in front of the ground with a gap between them. A view that has
    panes of its own leaves #view without one. */
 #view, .mailgrid > .list, .reader, .clist, .cdetail, .chatside, .chatmain, .meetbody > :not(.chatgrid), .dxmain, .dxdoc { border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); }
-#view:has(> :is(.mailgrid, .cgrid, .meetshell, .homewrap, .fmwrap, .dxgrid, .editor)) { background: none; box-shadow: none; border-radius: 0; overflow: visible; }
+#view:has(> :is(.mailgrid, .cgrid, .meetshell, .homewrap, .fmwrap, .dxgrid, .editor, [data-away])) { background: none; box-shadow: none; border-radius: 0; overflow: visible; }
 #view:has(> .fmwrap) { overflow-y: auto; }
 .mailgrid, .cgrid, .chatgrid, .dxgrid { gap: 8px; }
 :is(.list, .clist) > .hd { position: sticky; top: 0; z-index: 2; background: var(--head); -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); }
@@ -4998,6 +4998,9 @@ function render() {
   pwaLinks();
   const mailApp = inMailApp(view);
   const hasRail = mailApp || view === "sharepoint" || view === "files";
+  // Another app, or out of a document: what was shown makes room in its place.
+  // (An open document stays: nothing is drawn in its place.)
+  if (view !== "docview" && (view !== lastSearchView || $("#view > .editor"))) motion.recede($("#view"), hasRail ? null : $("#rail"));
   document.getElementById("app").classList.toggle("norail", !hasRail);
   document.getElementById("app").classList.toggle("hasrail", hasRail);
   document.getElementById("app").classList.remove("mrail");

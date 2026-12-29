@@ -326,6 +326,12 @@ Rules for it:
   `motion.js`.
 - Who has told their system to show less movement gets none.
 
+When another app is opened, the side bar changes at once while the content is
+still on its way from the server. `render()` lets what was shown fade where it
+stood (`motion.recede`), and the new content comes in when it is there. Code
+that draws a view after waiting for the server asks `leaving()` first: whoever
+has gone on to another app meanwhile must not get the last one drawn over it.
+
 ## Documentation
 
 The guides in `docs/` (and the README as the overview) are the documentation
